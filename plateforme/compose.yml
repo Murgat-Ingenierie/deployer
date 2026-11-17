@@ -56,6 +56,7 @@ services:
   oauth2-proxy-relue:
     <<: *oauth2
     container_name: oauth2-proxy-relue
+    profiles: [auth-relue]
     env_file:
       - path: /etc/deployer/secrets/oauth2-proxy-relue.env
         required: false

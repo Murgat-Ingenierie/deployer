@@ -15,13 +15,14 @@ erreurs=0
 voulues=" "
 journal() { echo "$(date '+%F %T') $*"; }
 
-# Accès : Keycloak dès que les secrets des deux oauth2-proxy sont posés et le realm renseigné ;
-# sinon, liste d'adresses autorisées (acces-ip.yml).
-acces=ip
-if [ -f "$SECRETS/oauth2-proxy.env" ] && [ -f "$SECRETS/oauth2-proxy-relue.env" ] && [[ "$KEYCLOAK_ISSUER" != *A_RENSEIGNER* ]]; then
-  acces=keycloak
-  export COMPOSE_PROFILES=auth
+# Accès : chaque protection (apps courantes, apps relues) passe sur Keycloak dès que le secret
+# de son client est posé ; sinon, seules les adresses IP_AUTORISEES passent.
+mode_prive=ip mode_relue=ip profils=""
+if [[ "$KEYCLOAK_ISSUER" != *A_RENSEIGNER* ]]; then
+  [ -f "$SECRETS/oauth2-proxy.env" ] && mode_prive=keycloak profils+="auth,"
+  [ -f "$SECRETS/oauth2-proxy-relue.env" ] && mode_relue=keycloak profils+="auth-relue,"
 fi
+export COMPOSE_PROFILES=${profils%,}
 # Certificats Let's Encrypt dès que les identifiants OVH sont posés ; sinon certificat auto-signé.
 resolveur=""
 [ -f "$SECRETS/traefik-ovh.env" ] && resolveur=ovh
@@ -70,20 +71,37 @@ $(tls "$zone")
 EOF
 }
 
-routes_auth() { # pages de connexion et de retour de Keycloak, une par instance d'oauth2-proxy
+acces() { # $1 middleware, $2 conteneur oauth2-proxy, $3 zone, $4 mode (ip ou keycloak)
+  if [ "$4" = ip ]; then
+    cat <<EOF
+http:
+  middlewares:
+    $1:
+      ipAllowList:
+        sourceRange: [$(printf '"%s", ' $IP_AUTORISEES | sed 's/, $//')]
+EOF
+    return
+  fi
+  # Chaque requête est vérifiée par oauth2-proxy ; auth.<zone> reçoit le retour de Keycloak.
   cat <<EOF
 http:
+  middlewares:
+    $1:
+      forwardAuth:
+        address: "http://$2:4180/"
+        trustForwardHeader: true
+        authResponseHeaders: ["X-Auth-Request-User", "X-Auth-Request-Email"]
   routers:
-    auth:
-      rule: "Host(\`auth.$DOMAINE_INTERNE\`)"
+    auth-$1:
+      rule: "Host(\`auth.$3\`)"
       entryPoints: [websecure]
-      service: oauth2-proxy
-$(tls "$DOMAINE_INTERNE")
-    auth-relue:
-      rule: "Host(\`auth.relue.$DOMAINE_INTERNE\`)"
-      entryPoints: [websecure]
-      service: oauth2-proxy-relue
-$(tls "relue.$DOMAINE_INTERNE")
+      service: $2
+$(tls "$3")
+  services:
+    $2:
+      loadBalancer:
+        servers:
+          - url: "http://$2:4180"
 EOF
 }
 
@@ -165,9 +183,9 @@ fi
 
 # 2. Traefik, oauth2-proxy et réglages d'accès.
 mkdir -p "$ROUTES"
-rm -f "$ROUTES/prive.yml" # ancien nom de acces.yml
-ecrire "$ROUTES/acces.yml" <"$RACINE/plateforme/dynamique/acces-$acces.yml"
-if [ "$acces" = keycloak ]; then routes_auth | ecrire "$ROUTES/auth.yml"; else rm -f "$ROUTES/auth.yml"; fi
+rm -f "$ROUTES/acces.yml" "$ROUTES/auth.yml" # anciens noms
+acces prive oauth2-proxy "$DOMAINE_INTERNE" "$mode_prive" | ecrire "$ROUTES/prive.yml"
+acces prive-relue oauth2-proxy-relue "relue.$DOMAINE_INTERNE" "$mode_relue" | ecrire "$ROUTES/prive-relue.yml"
 docker compose --env-file "$RACINE/plateforme/config.env" -f "$RACINE/plateforme/compose.yml" up -d --quiet-pull --remove-orphans >/dev/null 2>&1 ||
   { journal "Traefik ou oauth2-proxy ne démarre pas"; erreurs=1; }
 
