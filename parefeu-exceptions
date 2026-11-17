@@ -1,0 +1,2 @@
+# Destinations privées que les conteneurs peuvent joindre, une par ligne : « ip port ».
+# Keycloak passe par son adresse publique : aucune exception nécessaire pour l’instant.

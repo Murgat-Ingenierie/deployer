@@ -1,0 +1,8 @@
+{
+  "nom": "calcul-tva",
+  "image": "local/calcul-tva:essai",
+  "voie": "auto",
+  "donnees": false,
+  "proprietaire": "essai",
+  "revue_avant": "2026-12-31"
+}

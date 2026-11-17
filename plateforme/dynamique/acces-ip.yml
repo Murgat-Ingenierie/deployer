@@ -1,0 +1,13 @@
+# Accès aux apps non publiques tant que Keycloak n'est pas branché :
+# seules les adresses listées passent (synchro.sh bascule seul sur acces-keycloak.yml
+# dès que les secrets des deux oauth2-proxy sont posés).
+http:
+  middlewares:
+    prive:
+      ipAllowList:
+        sourceRange:
+          - "172.16.1.203/32"
+    prive-relue:
+      ipAllowList:
+        sourceRange:
+          - "172.16.1.203/32"

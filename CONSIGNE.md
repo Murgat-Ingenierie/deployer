@@ -1,0 +1,59 @@
+# Consigne : préparer une app pour la plateforme
+
+Tu prépares l'app du dossier courant pour qu'elle tourne sur notre plateforme. Tu ne changes pas ce que fait l'app : seulement ce qu'il faut pour qu'elle s'installe et démarre.
+
+## Ce que la plateforme impose
+
+Chaque app est lancée exactement ainsi :
+
+- un conteneur construit depuis le `Dockerfile` à la racine du dépôt ;
+- un utilisateur non root : l'image déclare `USER` avec un UID numérique non nul ;
+- un système de fichiers en lecture seule : seuls `/tmp` (temporaire, 64 Mo) et `/data` (persistant, s'il est déclaré) sont inscriptibles ;
+- aucune capacité Linux, 512 Mo de mémoire, 1 CPU ;
+- l'app écoute en HTTP sur le port 8080, et la variable `PORT` vaut 8080 ;
+- `GET /healthz` répond 200 quand l'app est prête.
+
+HTTPS, nom de domaine, connexion des utilisateurs et routage sont gérés par la plateforme. N'ajoute ni certificat, ni écran de connexion, ni étiquette `traefik`.
+
+## Ce que tu produis
+
+1. **`Dockerfile`** : image officielle avec une version précise (jamais `latest`), plusieurs étapes si utile, aucune dépendance de développement dans l'image finale, aucun secret.
+2. **`.dockerignore`** : exclut au moins `.git`, les dépendances installées localement, les bases de données et les fichiers de données.
+3. **`deploy.json`**, exactement de cette forme (JSON valide, sans commentaire) :
+
+   ```json
+   {
+     "nom": "suivi-conges",
+     "donnees": true,
+     "variables": [
+       {"nom": "SMTP_PASSWORD", "secret": true, "obligatoire": true, "description": "envoi des e-mails de confirmation"}
+     ],
+     "donnees_personnelles": true,
+     "justification": "stocke le nom des salariés et leurs dates de congés",
+     "sorties_reseau": ["smtp.exemple.fr"],
+     "remarques": "ce qu'un relecteur doit savoir"
+   }
+   ```
+
+   - `nom` : minuscules, chiffres et tirets.
+   - `donnees` : `true` si l'app écrit des données à garder ; elles vont alors dans `/data`.
+   - `variables` : toutes les variables d'environnement que l'app lit, `[]` s'il n'y en a pas.
+   - `donnees_personnelles` : `true` si l'app stocke ou affiche des informations sur des personnes (noms, e-mails, RH, clients…). Dans le doute, `true`.
+   - `sorties_reseau` : les services externes que l'app appelle, `[]` sinon.
+4. **Les modifications minimales du code** : écouter sur `PORT` (8080 par défaut), ajouter `/healthz`, écrire les données dans `DATA_DIR` (défaut `/data`), lire les secrets dans des variables d'environnement, désactiver tout mode debug.
+
+## Comment tu vérifies
+
+Lance `{{VERIFIER}} .` depuis le dossier de l'app. Il construit l'image, la lance avec les contraintes ci-dessus, puis vérifie `/healthz`, `/` et un redémarrage. Il affiche `OK`, ou `ECHEC : raison` suivi des journaux du conteneur. Corrige et relance jusqu'à `OK`, en 5 tentatives au plus.
+
+## Interdits
+
+- Changer les fonctionnalités de l'app ou ajouter des dépendances inutiles.
+- Écrire un secret, un mot de passe ou une clé dans un fichier.
+- Utiliser de vraies données personnelles : seulement des données d'essai fictives.
+- Modifier un fichier hors du dossier de l'app.
+- Si l'app n'est pas une app web capable de tourner dans un conteneur Linux (app mobile, de bureau, besoin d'un GPU…), ne produis rien et explique pourquoi.
+
+## Ta réponse finale
+
+En français et courte : techno détectée, fichiers créés ou modifiés, résultat du vérificateur, variables à fournir, données personnelles (oui ou non, et pourquoi), points d'attention pour le relecteur.

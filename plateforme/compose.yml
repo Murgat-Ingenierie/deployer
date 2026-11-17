@@ -1,0 +1,68 @@
+# Lancé par synchro.sh avec --env-file config.env.
+# Traefik n'a pas accès au socket Docker : ses routes sont des fichiers écrits par synchro.sh.
+# Les deux oauth2-proxy (profil « auth ») ne démarrent que lorsque leurs secrets sont posés.
+services:
+  traefik:
+    image: traefik:v3.7.19
+    container_name: traefik
+    restart: unless-stopped
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ports:
+      - "80:8000"
+      - "443:8443"
+    env_file:
+      - path: /etc/deployer/secrets/traefik-ovh.env
+        required: false
+    volumes:
+      - ./traefik.yml:/etc/traefik/traefik.yml:ro
+      - /var/lib/deployer/traefik:/routes:ro
+      - /var/lib/deployer/certs:/certs
+
+  # Apps internes (voie automatique), client Keycloak deployer-apps.
+  oauth2-proxy: &oauth2
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+    container_name: oauth2-proxy
+    profiles: [auth]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    env_file: # OAUTH2_PROXY_CLIENT_SECRET et OAUTH2_PROXY_COOKIE_SECRET
+      - path: /etc/deployer/secrets/oauth2-proxy.env
+        required: false
+    environment: &oauth2-env
+      OAUTH2_PROXY_PROVIDER: keycloak-oidc
+      OAUTH2_PROXY_OIDC_ISSUER_URL: ${KEYCLOAK_ISSUER}
+      OAUTH2_PROXY_CLIENT_ID: deployer-apps
+      OAUTH2_PROXY_REDIRECT_URL: https://auth.${DOMAINE_INTERNE}/oauth2/callback
+      OAUTH2_PROXY_COOKIE_DOMAINS: .${DOMAINE_INTERNE}
+      OAUTH2_PROXY_WHITELIST_DOMAINS: .${DOMAINE_INTERNE}
+      OAUTH2_PROXY_COOKIE_NAME: _deployer
+      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
+      OAUTH2_PROXY_REVERSE_PROXY: "true"
+      OAUTH2_PROXY_UPSTREAMS: static://202
+      OAUTH2_PROXY_EMAIL_DOMAINS: "*"
+      OAUTH2_PROXY_COOKIE_SECURE: "true"
+      OAUTH2_PROXY_COOKIE_REFRESH: 1h
+      OAUTH2_PROXY_COOKIE_EXPIRE: 12h
+      OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
+      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
+      OAUTH2_PROXY_SET_XAUTHREQUEST: "true"
+
+  # Apps à données personnelles (voie relue) : client et cookie à part, sur relue.<domaine>.
+  oauth2-proxy-relue:
+    <<: *oauth2
+    container_name: oauth2-proxy-relue
+    env_file:
+      - path: /etc/deployer/secrets/oauth2-proxy-relue.env
+        required: false
+    environment:
+      <<: *oauth2-env
+      OAUTH2_PROXY_CLIENT_ID: deployer-apps-relues
+      OAUTH2_PROXY_REDIRECT_URL: https://auth.relue.${DOMAINE_INTERNE}/oauth2/callback
+      OAUTH2_PROXY_COOKIE_DOMAINS: .relue.${DOMAINE_INTERNE}
+      OAUTH2_PROXY_WHITELIST_DOMAINS: .relue.${DOMAINE_INTERNE}
+      OAUTH2_PROXY_COOKIE_NAME: _deployer_relue

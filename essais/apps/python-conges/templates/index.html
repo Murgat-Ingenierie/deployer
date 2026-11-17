@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Demandes de congés</title></head>
+<body>
+  <h1>Demandes de congés</h1>
+  <form method="post" action="/demandes">
+    <input name="salarie" placeholder="Nom du salarié" required>
+    <input name="debut" type="date" required>
+    <input name="fin" type="date" required>
+    <button>Demander</button>
+  </form>
+  <table>
+    <tr><th>Salarié</th><th>Du</th><th>Au</th><th>Statut</th></tr>
+    {% for id, salarie, debut, fin, statut in demandes %}
+    <tr><td>{{ salarie }}</td><td>{{ debut }}</td><td>{{ fin }}</td><td>{{ statut }}</td></tr>
+    {% endfor %}
+  </table>
+</body>
+</html>

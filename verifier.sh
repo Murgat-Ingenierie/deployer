@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Vérifie qu'une app respecte les contraintes de la plateforme : construit l'image,
+# la lance comme le serveur le fera, puis teste /healthz, / et un redémarrage.
+# Usage : verifier.sh <dossier-de-l-app>    Sortie : OK, ou ECHEC : raison (code 1).
+set -euo pipefail
+
+dir=$(cd "${1:?usage : verifier.sh <dossier-de-l-app>}" && pwd)
+echec() { echo "ECHEC : $*"; exit 1; }
+
+[ -f "$dir/Dockerfile" ] || echec "Dockerfile manquant"
+[ -f "$dir/deploy.json" ] || echec "deploy.json manquant"
+grep -qiE '^[[:space:]]*LABEL[[:space:]].*traefik' "$dir/Dockerfile" && echec "étiquette traefik interdite dans le Dockerfile"
+
+# deploy.json : nom, besoin de /data, variables obligatoires (valeurs de test injectées).
+vars=$(python3 -I - "$dir/deploy.json" <<'PY'
+import json, re, shlex, sys
+try:
+    d = json.load(open(sys.argv[1]))
+except Exception as e:
+    sys.exit(f"ECHEC : deploy.json illisible ({e})")
+nom = d.get("nom", "")
+if not isinstance(nom, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", nom):
+    sys.exit("ECHEC : 'nom' doit être en minuscules, chiffres et tirets")
+for champ in ("donnees", "donnees_personnelles"):
+    if not isinstance(d.get(champ), bool):
+        sys.exit(f"ECHEC : '{champ}' doit valoir true ou false")
+if not isinstance(d.get("variables"), list) or not isinstance(d.get("sorties_reseau"), list):
+    sys.exit("ECHEC : 'variables' et 'sorties_reseau' doivent être des listes")
+envs = [v.get("nom", "") for v in d["variables"] if v.get("obligatoire")]
+if any(not re.fullmatch(r"[A-Z_][A-Z0-9_]*", e) for e in envs):
+    sys.exit("ECHEC : nom de variable invalide dans 'variables'")
+print(f"nom={shlex.quote(nom)}; donnees={'1' if d['donnees'] else ''}; envs=({' '.join(map(shlex.quote, envs))})")
+PY
+) || exit 1
+eval "$vars"
+
+image="verif-$nom:test"
+conteneur="verif-$nom-$$"
+journal=$(mktemp)
+data=$(mktemp -d)
+chmod 777 "$data" # test seulement : sur le serveur, /data appartient à l'UID de l'image
+trap 'docker rm -f "$conteneur" >/dev/null 2>&1 || true; rm -rf "$data" "$journal" 2>/dev/null || true' EXIT
+
+docker build -t "$image" "$dir" >"$journal" 2>&1 || { tail -40 "$journal"; echec "la construction de l'image échoue"; }
+
+utilisateur=$(docker image inspect -f '{{.Config.User}}' "$image")
+case "$utilisateur" in "" | root | 0 | 0:* | root:*) echec "l'image tourne en root (USER manquant ou root)" ;; esac
+docker image inspect -f '{{json .Config.Labels}}' "$image" | grep -qi traefik && echec "étiquette traefik interdite dans l'image"
+
+# Mêmes contraintes que sur le serveur.
+args=(--read-only --tmpfs /tmp:rw,size=64m --cap-drop ALL --security-opt no-new-privileges
+      --memory 512m --cpus 1 -e PORT=8080 -p 127.0.0.1::8080)
+[ -n "$donnees" ] && args+=(-v "$data:/data")
+for e in "${envs[@]}"; do args+=(-e "$e=valeur-de-test"); done
+
+journaux() { docker logs --tail 50 "$conteneur" 2>&1 || true; }
+attendre_sante() {
+  local port
+  for _ in $(seq 30); do
+    port=$(docker port "$conteneur" 8080/tcp 2>/dev/null | head -1 | sed 's/.*://')
+    [ -n "$port" ] && curl -fs -o /dev/null "http://127.0.0.1:$port/healthz" && echo "$port" && return 0
+    sleep 1
+  done
+  return 1
+}
+
+docker run -d --name "$conteneur" "${args[@]}" "$image" >/dev/null || echec "le conteneur ne démarre pas"
+port=$(attendre_sante) || { journaux; echec "/healthz ne répond pas 200 en 30 s"; }
+code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/")
+[ "$code" -lt 500 ] || { journaux; echec "/ répond $code"; }
+docker restart "$conteneur" >/dev/null
+attendre_sante >/dev/null || { journaux; echec "l'app ne redémarre pas"; }
+echo "OK"
