@@ -120,7 +120,7 @@ construire() { # $1 nom, $2 dépôt GitHub, $3 commit, $4 image à produire
   rm -rf "$src" && mkdir -p "$src" && git -C "$src" init -q
   if ! GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=$n GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="$entete" \
     git -C "$src" fetch -q --depth 1 "https://github.com/$2.git" "$3"; then
-    journal "$1 : récupération de $2@${3:0:12} impossible (dépôt privé sans jeton $SECRETS/github-lecture.token ?)"
+    journal "$1 : récupération de $2@${3:0:12} impossible (commit absent, ou dépôt privé sans jeton de lecture valide dans $SECRETS/github-lecture.token)"
     return 1
   fi
   git -C "$src" checkout -q FETCH_HEAD
