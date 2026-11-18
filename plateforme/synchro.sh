@@ -4,6 +4,10 @@
 # Lancé toutes les 5 minutes par deployer-synchro.timer, en root.
 set -uo pipefail
 
+# Une seule exécution à la fois : la minuterie et un lancement manuel peuvent se croiser.
+exec 9>/run/deployer-synchro.lock
+flock -n 9 || { echo "synchro déjà en cours"; exit 0; }
+
 RACINE=$(cd "$(dirname "$0")/.." && pwd)
 ROUTES=/var/lib/deployer/traefik
 SECRETS=/etc/deployer/secrets
