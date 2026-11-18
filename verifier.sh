@@ -19,8 +19,8 @@ try:
 except Exception as e:
     sys.exit(f"ECHEC : deploy.json illisible ({e})")
 nom = d.get("nom", "")
-if not isinstance(nom, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", nom):
-    sys.exit("ECHEC : 'nom' doit être en minuscules, chiffres et tirets")
+if not isinstance(nom, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", nom) or nom in ("auth", "relue"):
+    sys.exit("ECHEC : 'nom' doit être en minuscules, chiffres et tirets (auth et relue sont réservés)")
 for champ in ("donnees", "donnees_personnelles"):
     if not isinstance(d.get(champ), bool):
         sys.exit(f"ECHEC : '{champ}' doit valoir true ou false")
@@ -43,8 +43,9 @@ trap 'docker rm -f "$conteneur" >/dev/null 2>&1 || true; rm -rf "$data" "$journa
 
 docker build -t "$image" "$dir" >"$journal" 2>&1 || { tail -40 "$journal"; echec "la construction de l'image échoue"; }
 
+# Même règle que sur le serveur : un nom d'utilisateur (USER node) y serait refusé.
 utilisateur=$(docker image inspect -f '{{.Config.User}}' "$image")
-case "$utilisateur" in "" | root | 0 | 0:* | root:*) echec "l'image tourne en root (USER manquant ou root)" ;; esac
+[[ "${utilisateur%%:*}" =~ ^[1-9][0-9]*$ ]] || echec "l'image doit déclarer USER avec un UID numérique non nul (exemple : USER 1000), pas « ${utilisateur:-root} »"
 docker image inspect -f '{{json .Config.Labels}}' "$image" | grep -qi traefik && echec "étiquette traefik interdite dans l'image"
 
 # Mêmes contraintes que sur le serveur.

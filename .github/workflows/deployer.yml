@@ -1,0 +1,150 @@
+# Bouton « Déployer » : Actions → « Déployer une app » → Run workflow → nom du dépôt de l'app.
+# Claude prépare l'app (preparer.sh), verifier.sh tranche, la préparation est enregistrée dans
+# le dépôt de l'app, puis sa fiche (dépôt + commit figé) entre au catalogue : la VM construit
+# l'image et publie l'app à sa synchronisation suivante (5 minutes au plus).
+name: Déployer une app
+run-name: Déployer ${{ inputs.depot }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      depot:
+        description: "Dépôt GitHub de l'app (exemple : claude-murgat/heure-beaufort)"
+        required: true
+        type: string
+
+permissions:
+  contents: write # fiche de l'app ajoutée au catalogue de ce dépôt
+
+jobs:
+  deployer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      DEPOT: ${{ inputs.depot }}
+    steps:
+      - name: Récupérer la plateforme
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # aucun jeton sur le disque pendant que Claude travaille
+
+      - name: Récupérer l'app
+        env:
+          JETON: ${{ secrets.APPS_TOKEN }}
+        run: |
+          [[ "$DEPOT" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]] || { echo "## Nom de dépôt invalide : « $DEPOT » (attendu : propriétaire/nom)" >>"$GITHUB_STEP_SUMMARY"; exit 1; }
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$JETON" | base64 -w0)" \
+            clone -q "https://github.com/$DEPOT.git" "$RUNNER_TEMP/app" ||
+            { echo "## Dépôt introuvable ou inaccessible : $DEPOT" >>"$GITHUB_STEP_SUMMARY"; exit 1; }
+          # Historique git hors de portée de Claude (crochets, réglages) jusqu'à l'enregistrement.
+          mv "$RUNNER_TEMP/app/.git" "$RUNNER_TEMP/app.git"
+
+      - name: Claude prépare l'app
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DISABLE_AUTOUPDATER: 1
+        run: |
+          npm install -g --silent @anthropic-ai/claude-code@2.1.327
+          # Ce que Claude affirme n'engage rien : verifier.sh tranche à l'étape suivante.
+          ./preparer.sh "$RUNNER_TEMP/app" >"$RUNNER_TEMP/claude.json" || true
+          python3 - "$RUNNER_TEMP/claude.json" >>"$GITHUB_STEP_SUMMARY" <<'PY'
+          import json, sys
+          try:
+              d = json.load(open(sys.argv[1]))
+          except Exception:
+              d = {"result": "Claude n'a pas répondu : vérifier le secret ANTHROPIC_API_KEY du dépôt deployer."}
+          print("## Ce que Claude a fait\n")
+          print(d.get("result") or "(pas de réponse)")
+          print(f"\nCoût : {d.get('total_cost_usd') or 0:.2f} $\n")
+          PY
+
+      - name: Vérification indépendante
+        run: |
+          if ! ./verifier.sh "$RUNNER_TEMP/app" 2>&1 | tee "$RUNNER_TEMP/verif.txt"; then
+            echo "## Échec de la vérification : $(tail -n 1 "$RUNNER_TEMP/verif.txt")" >>"$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+      - name: Publier
+        env:
+          JETON_APP: ${{ secrets.APPS_TOKEN }}
+          JETON_DEPLOYER: ${{ github.token }}
+        run: |
+          auth() { echo "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$1" | base64 -w0)"; }
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          . plateforme/config.env
+
+          # 1. Préparation enregistrée dans le dépôt de l'app, historique remis en place.
+          app=(git --git-dir="$RUNNER_TEMP/app.git" --work-tree="$RUNNER_TEMP/app")
+          "${app[@]}" add -A
+          "${app[@]}" diff --cached --quiet ||
+            "${app[@]}" commit -q -m "Préparation pour la plateforme" -m "Co-Authored-By: Claude <noreply@anthropic.com>"
+          commit=$("${app[@]}" rev-parse HEAD)
+
+          # 2. Fiche du catalogue : dépôt et commit figés. Une app passée en revue le reste.
+          python3 - "$RUNNER_TEMP/app/deploy.json" "$commit" >"$RUNNER_TEMP/fiche.txt" <<'PY'
+          import datetime, json, os, re, sys
+          d, commit, depot = json.load(open(sys.argv[1])), sys.argv[2], os.environ["DEPOT"]
+          nom = d["nom"]
+          if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", nom):  # déjà vérifié par verifier.sh
+              sys.exit("nom invalide")
+          chemin = f"catalogue/{nom}.json"
+          ancienne = json.load(open(chemin)) if os.path.exists(chemin) else {}
+          if ancienne and ancienne.get("depot") != depot:
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as s:
+                  s.write(f"## Le nom « {nom} » est déjà pris par une autre app : change « nom » dans deploy.json, puis relance.\n")
+              sys.exit(1)
+          voie = ancienne.get("voie", "auto")
+          if d["donnees_personnelles"] and voie == "auto":
+              voie = "relue"
+          fiche = {
+              "nom": nom,
+              "depot": depot,
+              "commit": commit,
+              "voie": voie,
+              "donnees": d["donnees"],
+              "proprietaire": ancienne.get("proprietaire", os.environ["GITHUB_ACTOR"]),
+              "revue_avant": (datetime.date.today() + datetime.timedelta(days=182)).isoformat(),
+          }
+          with open(chemin, "w") as f:
+              json.dump(fiche, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+          print(nom, voie, ",".join(v["nom"] for v in d["variables"] if v.get("obligatoire")))
+          PY
+          read -r nom voie a_poser <"$RUNNER_TEMP/fiche.txt"
+
+          # 3. Envoi : l'app d'abord (la VM y récupère ce commit), puis le catalogue.
+          "${app[@]}" -c "$(auth "$JETON_APP")" push -q origin HEAD
+          git add "catalogue/$nom.json"
+          git diff --cached --quiet || git commit -q -m "Déploie $nom ($DEPOT@${commit:0:12})"
+          if [ "$voie" = auto ]; then
+            git -c "$(auth "$JETON_DEPLOYER")" pull -q --rebase origin main
+            git -c "$(auth "$JETON_DEPLOYER")" push -q origin HEAD
+            echo "NOM=$nom" >>"$GITHUB_ENV"
+          else
+            # Données personnelles ou app publique : un référent relit avant la mise en ligne.
+            git -c "$(auth "$JETON_DEPLOYER")" push -q -f origin "HEAD:refs/heads/revue/$nom"
+            {
+              echo "## En attente d'un référent"
+              echo "L'app est en voie « $voie » : un référent relit et fusionne [cette demande](https://github.com/$GITHUB_REPOSITORY/compare/main...revue/$nom?expand=1) avant sa mise en ligne."
+            } >>"$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -n "$a_poser" ]; then
+            echo "Variables à faire poser par un référent dans /etc/deployer/secrets/$nom.env sur la VM : $a_poser" >>"$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Attendre la mise en ligne
+        if: env.NOM != ''
+        run: |
+          . plateforme/config.env
+          url="https://$NOM.$DOMAINE_INTERNE"
+          # La VM synchronise toutes les 5 minutes puis construit l'image : 15 minutes au plus.
+          for _ in $(seq 45); do
+            case "$(curl -s -o /dev/null -w '%{http_code}' -m 10 "$url" || true)" in
+              2* | 3* | 401 | 403) echo "## En ligne : $url" >>"$GITHUB_STEP_SUMMARY"; exit 0 ;;
+            esac
+            sleep 20
+          done
+          echo "## $url ne répond pas après 15 minutes : transmets le lien de cette page à un référent." >>"$GITHUB_STEP_SUMMARY"
+          exit 1

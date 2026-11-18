@@ -109,8 +109,31 @@ $(tls "$3")
 EOF
 }
 
+construire() { # $1 nom, $2 dépôt GitHub, $3 commit, $4 image à produire
+  docker image inspect "$4" >/dev/null 2>&1 && return 0 # déjà construite
+  local src="/var/lib/deployer/sources/$1" n=0 entete="" sortie
+  # Jeton de lecture facultatif (dépôts publics). Passé par l'environnement : il n'apparaît
+  # ni dans la liste des processus ni dans .git/config.
+  if [ -f "$SECRETS/github-lecture.token" ]; then
+    n=1 entete="Authorization: Basic $(printf 'x-access-token:%s' "$(cat "$SECRETS/github-lecture.token")" | base64 -w0)"
+  fi
+  rm -rf "$src" && mkdir -p "$src" && git -C "$src" init -q
+  if ! GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=$n GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="$entete" \
+    git -C "$src" fetch -q --depth 1 "https://github.com/$2.git" "$3"; then
+    journal "$1 : récupération de $2@${3:0:12} impossible (dépôt privé sans jeton $SECRETS/github-lecture.token ?)"
+    return 1
+  fi
+  git -C "$src" checkout -q FETCH_HEAD
+  if ! sortie=$(docker build -q -t "$4" "$src" 2>&1); then
+    journal "$1 : construction de l'image impossible : $(tail -n 5 <<<"$sortie" | tr '\n' ' ')"
+    return 1
+  fi
+  rm -rf "$src"
+  journal "$1 : image construite depuis $2@${3:0:12}"
+}
+
 publier() { # $1 fiche du catalogue
-  local vars nom image voie donnees id utilisateur uid empreinte secrets args
+  local vars nom image voie donnees depot commit id utilisateur uid empreinte secrets args
   vars=$(python3 -I - "$1" "${DOMAINE_PUBLIC:-}" 2>&1 <<'PY'
 import datetime, json, re, shlex, sys
 fiche, domaine_public = sys.argv[1], sys.argv[2]
@@ -125,10 +148,18 @@ if not isinstance(nom, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", nom)
     refus("nom invalide")
 if f.get("voie") not in ("auto", "relue", "publique"):
     refus("voie invalide (auto, relue ou publique)")
-if not isinstance(f.get("image"), str) or not f["image"]:
-    refus("image manquante")
-if f["voie"] != "auto" and "sha256:" not in f["image"]:
-    refus("voie relue ou publique : image figée par empreinte sha256 obligatoire")
+depot, commit, image = f.get("depot", ""), f.get("commit", ""), f.get("image", "")
+if depot:
+    # App publiée depuis son code source : image construite sur la VM à ce commit précis.
+    if not isinstance(depot, str) or not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", depot):
+        refus("depot invalide (propriétaire/nom)")
+    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
+        refus("commit doit être une empreinte git complète (40 caractères)")
+    image = f"local/{nom}:{commit[:12]}"
+elif not isinstance(image, str) or not image:
+    refus("image ou depot manquant")
+elif f["voie"] != "auto" and "sha256:" not in image:
+    refus("voie relue ou publique : image figée par empreinte sha256 ou commit obligatoire")
 if f["voie"] == "publique" and not domaine_public:
     refus("voie publique : DOMAINE_PUBLIC non configuré")
 if not isinstance(f.get("donnees"), bool):
@@ -139,11 +170,12 @@ except ValueError:
     refus("revue_avant doit être une date AAAA-MM-JJ")
 if revue < datetime.date.today():
     refus(f"date de revue dépassée ({revue})")
-print(f"nom={nom} voie={f['voie']} donnees={'1' if f['donnees'] else ''} image={shlex.quote(f['image'])}")
+print(f"nom={nom} voie={f['voie']} donnees={'1' if f['donnees'] else ''} image={shlex.quote(image)} depot={shlex.quote(depot)} commit={commit}")
 PY
   ) || { journal "refusée : $vars"; return 1; }
   eval "$vars"
   voulues+="$nom "
+  if [ -n "$depot" ]; then construire "$nom" "$depot" "$commit" "$image" || return 1; fi
 
   case "$image" in
     local/* | sha256:*) ;; # image construite sur place : rien à télécharger
@@ -152,7 +184,7 @@ PY
   id=$(docker image inspect -f '{{.Id}}' "$image" 2>/dev/null) || { journal "$nom : image introuvable"; return 1; }
   utilisateur=$(docker image inspect -f '{{.Config.User}}' "$image")
   uid=${utilisateur%%:*}
-  [[ "$uid" =~ ^[0-9]+$ && "$uid" != 0 ]] || { journal "$nom : l'image doit déclarer un UID numérique non root"; return 1; }
+  [[ "$uid" =~ ^[1-9][0-9]*$ ]] || { journal "$nom : l'image doit déclarer un UID numérique non root"; return 1; }
   if docker image inspect -f '{{json .Config.Labels}}' "$image" | grep -qi traefik; then
     journal "$nom : étiquette traefik interdite dans l'image"
     return 1

@@ -9,18 +9,12 @@ racine=$(dirname "$ici")
 out="$ici/resultats"
 mkdir -p "$out"
 : >"$out/resume.txt"
-consigne=$(sed "s#{{VERIFIER}}#$racine/verifier.sh#g" "$racine/CONSIGNE.md")
 
 essai() {
   local nom=$1 travail="$out/$1" debut duree verdict=ECHEC
   rm -rf "$travail" && cp -r "$ici/apps/$nom" "$travail"
   debut=$(date +%s)
-  # Réglages utilisateur, plugins et serveurs MCP ignorés : on teste comme en CI.
-  (cd "$travail" && timeout 900 claude -p "$consigne" --output-format json \
-    --permission-mode acceptEdits --permission-prompts none \
-    --allowedTools "Bash($racine/verifier.sh *)" Read Edit Write Glob Grep \
-    --setting-sources project --strict-mcp-config --no-session-persistence \
-    --max-budget-usd 3) >"$out/$nom.claude.json" 2>"$out/$nom.claude.err"
+  timeout 900 "$racine/preparer.sh" "$travail" >"$out/$nom.claude.json" 2>"$out/$nom.claude.err"
   duree=$(($(date +%s) - debut))
   "$racine/verifier.sh" "$travail" >"$out/$nom.verif.log" 2>&1 && verdict=OK
   python3 -I - "$out/$nom.claude.json" "$nom" "$verdict" "$duree" >>"$out/resume.txt" <<'PY'
