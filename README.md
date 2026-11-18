@@ -9,7 +9,7 @@ Stratégie : [document partagé](https://claude.ai/artifact/5SdrWhAVJyC9ZmNaBusm
 2. Ouvrir [Actions → Déployer une app](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/deployer.yml),
    cliquer **Run workflow**, saisir le nom du dépôt, valider.
 3. Claude prépare l'app, `verifier.sh` la teste, la VM la construit et la publie. Le résumé de
-   l'exécution donne l'adresse (`https://<nom>.apps.charlesmurgat.com`, derrière Keycloak).
+   l'exécution donne l'adresse : `https://<nom du dépôt>.apps.charlesmurgat.com`, derrière Keycloak.
    Une app qui touche des données personnelles attend qu'un référent fusionne sa branche `revue/<nom>`.
 
 Après une modification de l'app, relancer le même bouton.

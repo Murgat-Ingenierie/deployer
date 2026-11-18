@@ -32,12 +32,15 @@ jobs:
         env:
           JETON: ${{ secrets.APPS_TOKEN }}
         run: |
-          [[ "$DEPOT" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]] || { echo "## Nom de dépôt invalide : « $DEPOT » (attendu : propriétaire/nom)" >>"$GITHUB_STEP_SUMMARY"; exit 1; }
+          [[ "$DEPOT" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]] || { echo "## Nom de dépôt invalide : « $DEPOT » (attendu : propriétaire/nom)" >>"$GITHUB_STEP_SUMMARY"; exit 1; }
+          # Le dossier porte le nom du dépôt : Claude en tire le nom de l'app, donc son adresse.
+          app="$RUNNER_TEMP/apps/${DEPOT#*/}"
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$JETON" | base64 -w0)" \
-            clone -q "https://github.com/$DEPOT.git" "$RUNNER_TEMP/app" ||
+            clone -q "https://github.com/$DEPOT.git" "$app" ||
             { echo "## Dépôt introuvable ou inaccessible : $DEPOT" >>"$GITHUB_STEP_SUMMARY"; exit 1; }
           # Historique git hors de portée de Claude (crochets, réglages) jusqu'à l'enregistrement.
-          mv "$RUNNER_TEMP/app/.git" "$RUNNER_TEMP/app.git"
+          mv "$app/.git" "$RUNNER_TEMP/app.git"
+          echo "APP=$app" >>"$GITHUB_ENV"
 
       - name: Claude prépare l'app
         env:
@@ -46,7 +49,7 @@ jobs:
         run: |
           npm install -g --silent @anthropic-ai/claude-code@2.1.327
           # Ce que Claude affirme n'engage rien : verifier.sh tranche à l'étape suivante.
-          ./preparer.sh "$RUNNER_TEMP/app" >"$RUNNER_TEMP/claude.json" || true
+          ./preparer.sh "$APP" >"$RUNNER_TEMP/claude.json" || true
           python3 - "$RUNNER_TEMP/claude.json" >>"$GITHUB_STEP_SUMMARY" <<'PY'
           import json, sys
           try:
@@ -60,7 +63,7 @@ jobs:
 
       - name: Vérification indépendante
         run: |
-          if ! ./verifier.sh "$RUNNER_TEMP/app" 2>&1 | tee "$RUNNER_TEMP/verif.txt"; then
+          if ! ./verifier.sh "$APP" 2>&1 | tee "$RUNNER_TEMP/verif.txt"; then
             echo "## Échec de la vérification : $(tail -n 1 "$RUNNER_TEMP/verif.txt")" >>"$GITHUB_STEP_SUMMARY"
             exit 1
           fi
@@ -76,14 +79,14 @@ jobs:
           . plateforme/config.env
 
           # 1. Préparation enregistrée dans le dépôt de l'app, historique remis en place.
-          app=(git --git-dir="$RUNNER_TEMP/app.git" --work-tree="$RUNNER_TEMP/app")
-          "${app[@]}" add -A
-          "${app[@]}" diff --cached --quiet ||
-            "${app[@]}" commit -q -m "Préparation pour la plateforme" -m "Co-Authored-By: Claude <noreply@anthropic.com>"
-          commit=$("${app[@]}" rev-parse HEAD)
+          git_app=(git --git-dir="$RUNNER_TEMP/app.git" --work-tree="$APP")
+          "${git_app[@]}" add -A
+          "${git_app[@]}" diff --cached --quiet ||
+            "${git_app[@]}" commit -q -m "Préparation pour la plateforme" -m "Co-Authored-By: Claude <noreply@anthropic.com>"
+          commit=$("${git_app[@]}" rev-parse HEAD)
 
           # 2. Fiche du catalogue : dépôt et commit figés. Une app passée en revue le reste.
-          python3 - "$RUNNER_TEMP/app/deploy.json" "$commit" >"$RUNNER_TEMP/fiche.txt" <<'PY'
+          python3 - "$APP/deploy.json" "$commit" >"$RUNNER_TEMP/fiche.txt" <<'PY'
           import datetime, json, os, re, sys
           d, commit, depot = json.load(open(sys.argv[1])), sys.argv[2], os.environ["DEPOT"]
           nom = d["nom"]
@@ -115,7 +118,7 @@ jobs:
           read -r nom voie a_poser <"$RUNNER_TEMP/fiche.txt"
 
           # 3. Envoi : l'app d'abord (la VM y récupère ce commit), puis le catalogue.
-          "${app[@]}" -c "$(auth "$JETON_APP")" push -q origin HEAD
+          "${git_app[@]}" -c "$(auth "$JETON_APP")" push -q origin HEAD
           git add "catalogue/$nom.json"
           git diff --cached --quiet || git commit -q -m "Déploie $nom ($DEPOT@${commit:0:12})"
           if [ "$voie" = auto ]; then

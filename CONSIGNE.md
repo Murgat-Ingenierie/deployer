@@ -35,7 +35,7 @@ HTTPS, nom de domaine, connexion des utilisateurs et routage sont gérés par la
    }
    ```
 
-   - `nom` : minuscules, chiffres et tirets.
+   - `nom` : le nom du dossier de l'app, ramené aux minuscules, chiffres et tirets (il donne l'adresse de l'app).
    - `donnees` : `true` si l'app écrit des données à garder ; elles vont alors dans `/data`.
    - `variables` : toutes les variables d'environnement que l'app lit, `[]` s'il n'y en a pas.
    - `donnees_personnelles` : `true` si l'app stocke ou affiche des informations sur des personnes (noms, e-mails, RH, clients…). Dans le doute, `true`.
