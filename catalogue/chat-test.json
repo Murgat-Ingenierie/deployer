@@ -1,0 +1,8 @@
+{
+  "nom": "chat-test",
+  "image": "local/chat-test:essai",
+  "voie": "auto",
+  "donnees": false,
+  "proprietaire": "essai",
+  "revue_avant": "2026-12-31"
+}
