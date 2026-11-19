@@ -1,9 +1,0 @@
-{
-  "nom": "suivi-conges",
-  "image": "sha256:ff6a4f822fe2d62006f0b467fa97595f2525e197111701e42b15c0e676fd5ef9",
-  "voie": "relue",
-  "donnees": true,
-  "proprietaire": "essai",
-  "revue_avant": "2026-12-31",
-  "active": false
-}
