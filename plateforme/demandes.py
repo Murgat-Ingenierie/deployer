@@ -1,10 +1,10 @@
 # Applique tout de suite les demandes du tableau de bord, sans attendre GitHub :
-# - pause, remise en ligne, suppression : un « forçage » que synchro.sh respecte tant que la fiche
-#   de l'app n'a pas changé (GitHub enregistre la même demande au catalogue en parallèle) ;
+# - pause, remise en ligne, suppression : un « forçage » que synchro.sh respecte jusqu'à ce que le
+#   catalogue dise la même chose (GitHub y enregistre la demande en parallèle), 15 minutes au plus ;
 # - clé ou réglage d'une app (« secret ») : écrit dans /etc/deployer/secrets/<nom>.env, jamais sur GitHub.
 # Lancé par deployer-demandes.path, en root. Le tableau (sans droits) ne fait que déposer des
 # fichiers JSON dans /var/lib/deployer/demandes ; tout est revérifié ici.
-import glob, hashlib, json, os, re, subprocess
+import glob, json, os, re, subprocess, time
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEMANDES, FORCAGES, SECRETS = "/var/lib/deployer/demandes", "/var/lib/deployer/forcages", "/etc/deployer/secrets"
@@ -42,10 +42,8 @@ for chemin in glob.glob(f"{DEMANDES}/*.json"):
             poser_secret(nom, fiche, demande.get("variable"), demande.get("valeur"))
             print(f"{nom} : {demande['variable']} renseignée (valeur masquée)", flush=True)
         elif action in ("desactiver", "reactiver", "supprimer"):
-            with open(fiche, "rb") as f:
-                empreinte = hashlib.sha256(f.read()).hexdigest()
-            with open(f"{FORCAGES}/{nom}.tmp", "w") as f:
-                json.dump({"action": action, "empreinte": empreinte}, f)
+            with open(f"{FORCAGES}/{nom}.tmp", "w") as f:  # la dernière demande pour une app l'emporte
+                json.dump({"action": action, "quand": time.time()}, f)
             os.replace(f"{FORCAGES}/{nom}.tmp", f"{FORCAGES}/{nom}.json")
             print(f"{nom} : {action}, appliqué tout de suite", flush=True)
         else:

@@ -1,7 +1,7 @@
 # Écrit l'état de la plateforme pour le tableau de bord : pour chaque app du catalogue, santé
 # (/healthz), conso (docker stats), techno (versions posées par l'image officielle) et fiche.
 # Lancé chaque minute par deployer-etat.timer, en root (accès à Docker) ; ne modifie rien d'autre.
-import datetime, glob, hashlib, json, os, re, socket, ssl, subprocess, time, urllib.error, urllib.request
+import datetime, glob, json, os, re, socket, ssl, subprocess, time, urllib.error, urllib.request
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SORTIE = "/var/lib/deployer/etat/etat.json"
@@ -133,14 +133,14 @@ for chemin in sorted(glob.glob(os.path.join(RACINE, "catalogue", "*.json"))):
         continue
     voie = fiche.get("voie")
     hote = f"{nom}.relue.{conf.get('DOMAINE_INTERNE')}" if voie == "relue" else f"{nom}.{conf.get('DOMAINE_INTERNE')}"
-    # Même règle que synchro.sh : une demande du tableau compte tant que la fiche n'a pas changé.
+    # Même règle que synchro.sh : une demande du tableau compte jusqu'à ce que le catalogue dise pareil.
     actif, forcage = fiche.get("active") is not False, None
     try:
         demande = json.load(open(f"/var/lib/deployer/forcages/{nom}.json"))
-        if demande.get("empreinte") == hashlib.sha256(open(chemin, "rb").read()).hexdigest():
-            forcage = demande.get("action")
-            actif = forcage == "reactiver"
-    except (OSError, ValueError, AttributeError):
+        voulu = demande.get("action") == "reactiver"
+        if time.time() - float(demande["quand"]) <= 900 and (demande.get("action") == "supprimer" or voulu != actif):
+            forcage, actif = demande.get("action"), voulu
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
         pass
     app = {"nom": nom, "url": f"https://{hote}", "voie": voie, "active": actif, "forcage": forcage,
            "proprietaire": fiche.get("proprietaire"), "depot": fiche.get("depot"), "commit": fiche.get("commit"),

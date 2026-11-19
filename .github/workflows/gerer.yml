@@ -25,6 +25,11 @@ on:
 permissions:
   contents: write # modifie la fiche de l'app dans le catalogue
 
+# Les demandes pour une même app s'enregistrent dans l'ordre : la dernière l'emporte.
+concurrency:
+  group: gerer-${{ inputs.nom }}
+  cancel-in-progress: false
+
 jobs:
   gerer:
     runs-on: ubuntu-latest

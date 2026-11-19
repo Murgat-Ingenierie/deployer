@@ -136,7 +136,7 @@ construire() { # $1 nom, $2 dépôt GitHub, $3 commit, $4 image à produire
 publier() { # $1 fiche du catalogue
   local vars nom image voie donnees depot commit actif id utilisateur uid empreinte secrets args
   vars=$(python3 -I - "$1" "$FORCAGES" 2>&1 <<'PY'
-import datetime, hashlib, json, os, re, shlex, sys
+import datetime, json, os, re, shlex, sys, time
 fiche, forcages = sys.argv[1], sys.argv[2]
 try:
     f = json.load(open(fiche))
@@ -170,18 +170,17 @@ except ValueError:
 if revue < datetime.date.today():
     refus(f"date de revue dépassée ({revue})")
 actif = f.get("active") is not False
-# Pause, remise en ligne ou suppression demandée au tableau : appliquée tout de suite, tant que la
-# fiche n'a pas changé. Dès que GitHub l'a enregistrée (ou que l'app est redéployée), le catalogue reprend la main.
+# Pause, remise en ligne ou suppression demandée au tableau : appliquée tout de suite, jusqu'à ce que
+# le catalogue dise la même chose (GitHub l'enregistre en parallèle) ; 15 minutes au plus, au cas où.
 forcage = os.path.join(forcages, f"{nom}.json")
 try:
     demande = json.load(open(forcage))
-    if demande.get("empreinte") != hashlib.sha256(open(fiche, "rb").read()).hexdigest():
+    voulu = demande.get("action") == "reactiver"
+    if time.time() - float(demande["quand"]) > 900 or (demande.get("action") != "supprimer" and voulu == actif):
         os.remove(forcage)
-    elif (demande.get("action") == "reactiver") == actif:
-        os.remove(forcage)  # le catalogue dit déjà la même chose
     else:
-        actif = demande.get("action") == "reactiver"
-except (OSError, ValueError, AttributeError):
+        actif = voulu
+except (OSError, ValueError, KeyError, AttributeError, TypeError):
     pass
 print(f"nom={nom} voie={f['voie']} donnees={'1' if f['donnees'] else ''} image={shlex.quote(image)} depot={shlex.quote(depot)} commit={commit}"
       f" actif={'1' if actif else ''}")
