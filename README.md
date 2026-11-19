@@ -35,7 +35,9 @@ plafond de dépense) et `APPS_TOKEN` (jeton du compte qui héberge les apps, con
 https://tableau.apps.charlesmurgat.com (salariés connectés) : chaque app avec sa santé (`/healthz`),
 sa techno, sa consommation (CPU, mémoire, données), son accès, son propriétaire et son code ; l'état
 de la plateforme et les derniers événements de publication. L'état est relevé chaque minute par
-`plateforme/etat.py` (minuteur `deployer-etat`).
+`plateforme/etat.py` (minuteur `deployer-etat`). Le tableau s'installe comme une application
+(PWA) : « Installer » dans la barre d'adresse sur ordinateur, « Ajouter à l'écran d'accueil » sur
+téléphone ; hors connexion, il affiche le dernier état connu.
 
 Les administrateurs du tableau peuvent désactiver, réactiver ou supprimer une app : le tableau lance
 le workflow [Gérer une app](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/gerer.yml)

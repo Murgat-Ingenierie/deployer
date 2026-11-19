@@ -2,7 +2,7 @@
 # à GitHub (workflow « Gérer une app ») les désactivations et suppressions demandées par ses
 # administrateurs. L'identité vient de Keycloak : Traefik efface l'en-tête X-Auth-Request-Email
 # venu du navigateur, puis le pose d'après oauth2-proxy.
-import json, os, urllib.error, urllib.request
+import json, os, re, urllib.error, urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 ETAT = "/etat/etat.json"
@@ -10,6 +10,8 @@ DEPOT = "Murgat-Ingenierie/deployer"
 ACTIONS = {"desactiver", "reactiver", "supprimer"}
 ADMINS = {e.lower() for e in os.environ.get("ADMINS", "").split()}
 JETON = os.environ.get("GITHUB_TOKEN", "")
+# Seuls ces fichiers du dossier sont servis (pas ce script) ; l'application installable (PWA) en a besoin.
+FICHIERS = re.compile(r"/(index\.html|manifest\.webmanifest|sw\.js|police\.woff2|police-licence\.txt|icones/[a-z0-9-]+\.(svg|png))")
 
 
 def lire_etat():
@@ -21,6 +23,9 @@ def lire_etat():
 
 
 class Tableau(SimpleHTTPRequestHandler):
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".webmanifest": "application/manifest+json",
+                      ".js": "text/javascript", ".woff2": "font/woff2", ".svg": "image/svg+xml", ".txt": "text/plain; charset=utf-8"}
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=os.path.dirname(os.path.abspath(__file__)), **kwargs)
 
@@ -45,10 +50,16 @@ class Tableau(SimpleHTTPRequestHandler):
         if self.path == "/etat.json":
             return self.json(200, {**lire_etat(), "moi": {"email": self.email(), "admin": self.admin(),
                                                           "actions_configurees": bool(JETON)}})
-        if self.path not in ("/", "/index.html"):  # rien d'autre du dossier n'est servi (pas même ce script)
+        if self.path == "/":
+            self.path = "/index.html"
+        if not FICHIERS.fullmatch(self.path):
             return self.json(404, {"erreur": "introuvable"})
-        self.path = "/index.html"
         return super().do_GET()
+
+    def end_headers(self):
+        if self.command == "GET" and FICHIERS.fullmatch(self.path):
+            self.send_header("Cache-Control", "no-cache")  # le service worker garde ses propres copies
+        super().end_headers()
 
     def do_POST(self):
         if self.path != "/action":

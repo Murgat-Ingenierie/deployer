@@ -2,195 +2,538 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Apps déployées</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Apps Charles Murgat</title>
+  <meta name="description" content="L'état des apps de la plateforme : en ligne, en panne ou en pause.">
+  <meta name="theme-color" content="#EEF1EF" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0F1514" media="(prefers-color-scheme: dark)">
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+  <link rel="icon" href="/icones/icone.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icones/apple-touch-icon.png">
+  <link rel="preload" href="/police.woff2" as="font" type="font/woff2" crossorigin>
   <style>
-    :root { --fond: #f6f7f9; --carte: #fff; --texte: #1d2430; --doux: #5d6878; --ligne: #e2e6ec;
-            --ok: #1d7a46; --ok-fond: #e3f4ea; --ko: #b42318; --ko-fond: #fde8e6; --gris: #5d6878; --gris-fond: #eceff3;
-            --attention: #8a5a00; --attention-fond: #fdf1d8; --lien: #1f5fbf; }
+    @font-face {
+      font-family: "Atkinson Hyperlegible Next";
+      src: url("/police.woff2") format("woff2");
+      font-weight: 200 800;
+      font-display: swap;
+    }
+    :root {
+      color-scheme: light dark;
+      --encre: #141A19;
+      --brume: #56605D;
+      --galet: #EEF1EF;
+      --ecume: #FFFFFF;
+      --trait: #D7DEDB;
+      --vif: #17784A;
+      --alerte: #B42318;
+      --pause: #646E6A;
+      --attente: #8F5400;
+      --sur-encre: #EEF1EF;
+    }
     @media (prefers-color-scheme: dark) {
-      :root { --fond: #12161c; --carte: #1a2029; --texte: #e6e9ee; --doux: #9aa4b2; --ligne: #2b3340;
-              --ok: #6fd39a; --ok-fond: #173526; --ko: #ff8f84; --ko-fond: #3d1c19; --gris: #9aa4b2; --gris-fond: #262d38;
-              --attention: #f3c15c; --attention-fond: #3a2e12; --lien: #8cb8ff; }
+      :root {
+        --encre: #E9F0EE;
+        --brume: #A3B0AC;
+        --galet: #0F1514;
+        --ecume: #172120;
+        --trait: #2A3633;
+        --vif: #57CC90;
+        --alerte: #FF8B80;
+        --pause: #9BA7A3;
+        --attente: #F0B451;
+        --sur-encre: #0F1514;
+      }
     }
     * { box-sizing: border-box; }
-    body { margin: 0; padding: 24px 16px; background: var(--fond); color: var(--texte);
-           font: 14px/1.45 system-ui, sans-serif; }
-    main { max-width: 1280px; margin: 0 auto; }
-    h1 { font-size: 1.5rem; margin: 0 0 4px; }
-    h2 { font-size: 1.05rem; margin: 28px 0 8px; }
-    .resume { color: var(--doux); margin: 0 0 16px; }
-    .carte { background: var(--carte); border: 1px solid var(--ligne); border-radius: 10px; overflow-x: auto; }
-    table { border-collapse: collapse; width: 100%; }
-    th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--ligne); white-space: nowrap; vertical-align: top; }
-    th { font-size: 12px; text-transform: uppercase; letter-spacing: .03em; color: var(--doux); font-weight: 600; }
-    tr:last-child td { border-bottom: 0; }
-    a { color: var(--lien); text-decoration: none; }
-    a:hover { text-decoration: underline; }
-    .pastille { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
-    .ok { color: var(--ok); background: var(--ok-fond); }
-    .ko { color: var(--ko); background: var(--ko-fond); }
-    .gris { color: var(--gris); background: var(--gris-fond); }
-    .attention { color: var(--attention); background: var(--attention-fond); }
-    .doux { color: var(--doux); font-size: 12px; }
-    button { font: inherit; font-size: 12px; padding: 3px 9px; border-radius: 6px; border: 1px solid var(--ligne);
-             background: var(--carte); color: var(--texte); cursor: pointer; margin-right: 4px; }
-    button.danger { color: var(--ko); border-color: var(--ko); }
-    button:disabled { opacity: .5; cursor: default; }
-    #message { margin: 0 0 16px; padding: 10px 12px; border-radius: 8px; display: none; }
-    ul { margin: 0; padding: 10px 12px 10px 28px; }
-    li { font-family: ui-monospace, monospace; font-size: 12px; padding: 2px 0; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      background: var(--galet);
+      color: var(--encre);
+      font: 400 16px/1.5 "Atkinson Hyperlegible Next", system-ui, sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    main {
+      max-width: 880px;
+      margin: 0 auto;
+      padding: max(20px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 64px max(16px, env(safe-area-inset-left));
+    }
+    a { color: inherit; text-underline-offset: 3px; }
+    :focus-visible { outline: 3px solid var(--encre); outline-offset: 3px; border-radius: 4px; }
+
+    /* En-tête : la marque Charles Murgat, et de quoi agir sur la page. */
+    .entete { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .marque { height: 34px; width: auto; flex: none; }
+    .entete__nom { font-weight: 700; font-size: 18px; margin: 0; flex: 1 1 auto; }
+    .entete__liens { display: flex; gap: 16px; align-items: center; font-size: 14px; }
+    .qui { color: var(--brume); font-size: 14px; flex-basis: 100%; margin: -4px 0 0 46px; }
+
+    /* La réponse : la seule chose en grand. */
+    .reponse { margin: 40px 0 0; }
+    .reponse h1 {
+      font-size: clamp(36px, 7vw, 56px);
+      line-height: 1.05;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin: 0;
+    }
+    .reponse[data-ton="alerte"] h1 { color: var(--alerte); }
+    .reponse[data-ton="attente"] h1 { color: var(--attente); }
+    .reponse p { margin: 12px 0 0; font-size: 18px; color: var(--brume); max-width: 60ch; }
+    .vague {
+      height: 20px;
+      margin: 28px 0 8px;
+      background: var(--encre);
+      -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='20' viewBox='0 0 80 20'%3E%3Cpath d='M-40 10 Q-20 2 0 10 T40 10 T80 10 T120 10' fill='none' stroke='black' stroke-width='6'/%3E%3C/svg%3E") repeat-x left center / 80px 20px;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='20' viewBox='0 0 80 20'%3E%3Cpath d='M-40 10 Q-20 2 0 10 T40 10 T80 10 T120 10' fill='none' stroke='black' stroke-width='6'/%3E%3C/svg%3E") repeat-x left center / 80px 20px;
+    }
+
+    /* Bandeaux : demande en cours, hors connexion, session expirée. */
+    .bandeau {
+      margin: 16px 0 0;
+      padding: 12px 16px;
+      border-radius: 10px;
+      background: var(--ecume);
+      border-left: 6px solid var(--attente);
+    }
+    .bandeau[data-ton="alerte"] { border-left-color: var(--alerte); }
+    .bandeau[data-ton="vif"] { border-left-color: var(--vif); }
+    .bandeau button { margin-left: 8px; }
+
+    /* Les apps, rangées par état. */
+    h2 { font-size: 20px; font-weight: 700; margin: 40px 0 12px; }
+    h2 .nombre { color: var(--brume); font-weight: 400; }
+    .apps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+    .app {
+      background: var(--ecume);
+      border-radius: 12px;
+      border-left: 8px solid var(--couleur, var(--pause));
+      padding: 16px 18px;
+    }
+    .app[data-etat="ok"] { --couleur: var(--vif); }
+    .app[data-etat="panne"] { --couleur: var(--alerte); }
+    .app[data-etat="pause"] { --couleur: var(--pause); }
+    .app[data-attente] { border-left-color: var(--attente); } /* la demande en cours se voit au bord ; l'état reste juste */
+    .app__ligne { display: flex; gap: 16px; align-items: flex-start; }
+    .app__texte { flex: 1 1 auto; min-width: 0; }
+    .app__nom { margin: 0; font-size: 21px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+    .app__etat { margin: 4px 0 0; }
+    .etat { font-weight: 700; color: var(--couleur); }
+    .etat::before {
+      content: "";
+      display: inline-block;
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      background: currentColor;
+      margin-right: 7px;
+      vertical-align: 1px;
+    }
+    .app__conso { margin: 6px 0 0; font-size: 14px; color: var(--brume); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .jauge { width: 120px; height: 6px; border-radius: 3px; background: var(--trait); overflow: hidden; }
+    .jauge span { display: block; height: 100%; min-width: 3px; background: var(--brume); }
+
+    .bouton, button {
+      font: inherit;
+      font-weight: 700;
+      font-size: 15px;
+      border-radius: 999px;
+      padding: 9px 18px;
+      cursor: pointer;
+      border: 2px solid var(--encre);
+      background: transparent;
+      color: var(--encre);
+      text-decoration: none;
+      display: inline-block;
+      white-space: nowrap;
+    }
+    .bouton--plein { background: var(--encre); color: var(--sur-encre); }
+    .bouton--danger { border-color: var(--alerte); color: var(--alerte); }
+    .bouton--danger.bouton--plein { background: var(--alerte); color: #fff; }
+    .lien-bouton { border: 0; padding: 0; font-weight: 700; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; border-radius: 4px; }
+
+    details > summary { cursor: pointer; font-weight: 700; width: fit-content; }
+    .app__details { margin-top: 10px; font-size: 15px; }
+    .app__details > summary { font-size: 14px; color: var(--brume); }
+    .faits { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; margin: 12px 0 0; }
+    .faits dt { color: var(--brume); }
+    .faits dd { margin: 0; overflow-wrap: anywhere; }
+    .avertissement { color: var(--attente); font-weight: 700; }
+    .app__actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--trait); }
+
+    .bloc { background: var(--ecume); border-radius: 12px; padding: 14px 18px; margin-top: 40px; }
+    .bloc > summary { font-size: 18px; }
+    .services, .historique { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+    .services li { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .historique li { display: grid; grid-template-columns: 7.5em 1fr; gap: 12px; font-size: 15px; }
+    .historique time { color: var(--brume); }
+    .vide { color: var(--brume); }
+
+    dialog {
+      border: 0;
+      border-radius: 16px;
+      padding: 24px;
+      max-width: min(460px, calc(100vw - 32px));
+      background: var(--ecume);
+      color: var(--encre);
+    }
+    dialog::backdrop { background: rgb(15 21 20 / 0.55); }
+    dialog h2 { margin: 0 0 8px; font-size: 22px; }
+    dialog p { margin: 0; color: var(--brume); }
+    .dialogue__boutons { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 22px; }
+
+    @media (max-width: 560px) {
+      .app__ligne { flex-direction: column; gap: 12px; }
+      .app__ligne .bouton { width: 100%; text-align: center; }
+      .faits { grid-template-columns: 1fr; gap: 2px; }
+      .faits dd { margin-bottom: 8px; }
+      .qui { margin-left: 0; }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .app, .bandeau { transition: border-color .4s; }
+    }
   </style>
 </head>
 <body>
 <main>
-  <h1>Apps déployées</h1>
-  <p class="resume" id="resume">Chargement…</p>
-  <p id="message" role="status"></p>
-  <div class="carte">
-    <table>
-      <thead><tr id="entetes"></tr></thead>
-      <tbody id="apps"></tbody>
-    </table>
-  </div>
-  <h2>Plateforme</h2>
-  <div class="carte">
-    <table>
-      <thead><tr><th scope="col">Composant</th><th scope="col">État</th><th scope="col">CPU</th><th scope="col">Mémoire</th><th scope="col">Démarré</th></tr></thead>
-      <tbody id="plateforme"></tbody>
-    </table>
-  </div>
-  <h2>Derniers événements de publication</h2>
-  <div class="carte"><ul id="evenements"></ul></div>
-</main>
-<script>
-  const ACCES = { auto: 'Keycloak', relue: 'Keycloak (relue)', publique: 'Public' };
-  let admin = false;
+  <header class="entete">
+    <svg class="marque" viewBox="0 0 129.63 141.23" aria-hidden="true" fill="currentColor"><g><g><g><circle cx="117.08" cy="17.18" r="3.52"></circle><circle cx="13.01" cy="104.27" r="3.52"></circle><path d="M129.54,72.55c0-.65-.15-.77-.77-.47C126.9,73,125,74,123.16,75c-3.21,1.79-6.44,3.55-9.73,5.22a47.37,47.37,0,0,1-7.06,2.85A41.14,41.14,0,0,1,98,84.78a43.69,43.69,0,0,1-10.35-.09,38.59,38.59,0,0,1-9.59-2.48,59.09,59.09,0,0,1-6.29-2.93c-3.38-1.86-6.68-3.82-10.05-5.7a58.35,58.35,0,0,0-7.17-3.44,49.86,49.86,0,0,0-17.47-3.46,58.67,58.67,0,0,0-9.37.58,49.7,49.7,0,0,0-14.8,4.66c-4.29,2-8.25,4.63-12.38,7a.85.85,0,0,0-.51.9c0,3.34,0,6.69,0,10,0,.21-.08.47.22.67a5.23,5.23,0,0,1,1.39-.83,19.86,19.86,0,0,0,2.58-1.26c1.45-1,3-1.75,4.52-2.65C10,85,11.38,84.3,12.66,83.51A46.82,46.82,0,0,1,22.33,79a35.1,35.1,0,0,1,4.89-1.27,37.72,37.72,0,0,1,5.7-.77A45.24,45.24,0,0,1,43,77.48a46.47,46.47,0,0,1,9.29,2.7c1.62.66,3.15,1.49,4.71,2.29a59.14,59.14,0,0,1,5.19,2.86c2.65,1.7,5.45,3.14,8.23,4.59a47.48,47.48,0,0,0,12.15,4.29,37.15,37.15,0,0,0,6.54.9,90.36,90.36,0,0,0,9.16-.1,47.28,47.28,0,0,0,7.59-1.23,58.32,58.32,0,0,0,14.3-5.71c2.93-1.59,5.83-3.22,8.75-4.79a1,1,0,0,0,.65-1Q129.51,77.4,129.54,72.55Z"></path><path d="M129.54,103.43c0-3.37,0-6.75,0-10.11,0-.41-.12-.49-.51-.32-2.54,1.19-5,2.39-7.47,3.77-3,1.7-5.9,3.38-9,4.89a51.1,51.1,0,0,1-7.74,2.82,37.79,37.79,0,0,1-10,1.47,42.59,42.59,0,0,1-14.08-1.83,52.33,52.33,0,0,1-8.6-3.67c-2.63-1.37-5.12-3-7.7-4.42a39.68,39.68,0,0,0-4.76-2.6c-1.88-.78-3.67-1.77-5.59-2.5a51.23,51.23,0,0,0-9.65-2.63,50.73,50.73,0,0,0-6.73-.63,52.46,52.46,0,0,0-12.93,1.08,48,48,0,0,0-5.89,1.63c-1.51.54-2.93,1.24-4.41,1.81a38.39,38.39,0,0,0-4,1.94c-2.75,1.42-5.28,3.21-8.07,4.55-.72.35-1.36.86-2,1.26-.34.19-.31.49-.31.78v10.11c0,.4,0,.65.57.34C3,110,5.35,108.72,7.64,107.33c.45-.26.59-.42.29-.92a4.68,4.68,0,0,1,.14-5.16c2.21-3.43,7.58-3.7,10.34-.51a14.48,14.48,0,0,1,3,5.57,33.94,33.94,0,0,1,1.12,7.12l-.46,6.67a36.8,36.8,0,0,1-1.1,4.84c-.12.42,0,.48.34.61a40.93,40.93,0,0,0,8.76,2.28c1.19.17,1.17.19,1.45-.89A43.53,43.53,0,0,0,33,117.53c.4-6.5-.15-12.84-3.23-18.79-.18-.35-.22-.54.3-.55s1.17-.12,1.75-.18a42.62,42.62,0,0,1,19.57,2.7,88.37,88.37,0,0,1,12,6.26,82.65,82.65,0,0,0,11.34,5.75,50.56,50.56,0,0,1,13.26-3c1.82-.16,3.68-.24,5.51-.24,1.19,0,2.4,0,3.6.1a54.45,54.45,0,0,1,13.67,2.51c.56.18,1.12.38,1.69.59l1.89-.74c1.52-.6,3-1.31,4.43-2,1-.48,1.87-1,2.78-1.54,2.5-1.47,5.06-2.82,7.61-4.2A.81.81,0,0,0,129.54,103.43Z"></path><path d="M129.53,130.73c0-1.82,0-3.31,0-4.79a1.21,1.21,0,0,0-.67-1.31c-.35-.19-.74-.32-1.09-.52-1.33-.77-2.67-1.5-4-2.23-2.3-1.24-4.56-2.57-6.93-3.71-1.87-.89-3.77-1.72-5.73-2.43l-.58-.2c-.35-.13-.7-.24-1-.36-.93-.29-1.86-.56-2.79-.8l-.17,0a52.18,52.18,0,0,0-9.65-1.45c-1.14-.06-2.27-.1-3.41-.1-1.74,0-3.47.08-5.21.23a49.63,49.63,0,0,0-17.61,5.09c-4.38,2.15-8.5,4.74-12.81,7-.22.13-.44.26-.67.38a43.56,43.56,0,0,1-41,.9c-2.47-1.24-4.85-2.62-7.22-4-1.4-.83-2.75-1.74-4.23-2.44-1.27-.63-2.51-1.33-3.74-2-.24-.13-.38-.4-.74-.24s-.21.43-.21.66c0,3.27,0,6.52,0,9.8a1,1,0,0,0,.64,1,34.62,34.62,0,0,1,3.15,1.79c1.55.83,3,1.8,4.57,2.67,2.42,1.39,5,2.55,7.48,3.73A40.54,40.54,0,0,0,23.67,140a37.11,37.11,0,0,0,8.08,1.12,76,76,0,0,0,8.67,0A62.87,62.87,0,0,0,47.11,140a46.62,46.62,0,0,0,11.83-4.27c2.23-1.14,4.51-2.25,6.64-3.56,1.53-.92,3.06-1.84,4.59-2.73a58.56,58.56,0,0,1,5.28-2.74,41.14,41.14,0,0,1,8.25-2.8,52.24,52.24,0,0,1,7-1,32,32,0,0,1,7.38.2c1.9.28,3.8.54,5.66,1a45.69,45.69,0,0,1,10,3.69c2.51,1.21,4.89,2.66,7.31,4,1.61.89,3.18,1.83,4.82,2.66a24.85,24.85,0,0,0,3.18,1.47c.33.12.64.12.59-.29C129.4,133.89,129.63,132.14,129.53,130.73Z"></path><path d="M0,48.49c1.15-.59,2.27-1,3.33-1.64,3.46-2.06,7-4,10.5-6a45.9,45.9,0,0,1,5.51-2.68,37.93,37.93,0,0,1,8.56-2.49A63.74,63.74,0,0,1,35.36,35a39,39,0,0,1,4.82.29,32.43,32.43,0,0,1,4.19.54A45.48,45.48,0,0,1,54.44,39.2a11.19,11.19,0,0,1,1.57.73c1.42.94,3,1.74,4.44,2.58,1.83,1,3.62,2.14,5.48,3.15s3.47,2,5.32,2.78,3.83,1.63,5.81,2.31a50.14,50.14,0,0,0,5.56,1.59,36.71,36.71,0,0,0,7.26.82A82.92,82.92,0,0,0,99.21,53a52.75,52.75,0,0,0,8-1.48c5.37-1.39,10.23-3.87,15-6.46,2.2-1.18,4.35-2.44,6.53-3.65a1.09,1.09,0,0,0,.72-1.11c0-3,0-6,0-9,0-1.33,0-1.33-1.26-.85a5.89,5.89,0,0,0-.59.21c-3.36,1.82-6.71,3.66-10.06,5.49a70,70,0,0,1-8.38,4c-.65.26-1.33.52-2,.73s-1.39.45-2.1.64A40.5,40.5,0,0,1,96.63,43,43.69,43.69,0,0,1,80.7,41.28,56.27,56.27,0,0,1,69,35.87c-3.74-2.17-7.42-4.42-11.34-6.28a49.76,49.76,0,0,0-23.88-4.78,49.31,49.31,0,0,0-16.31,3.24,77.67,77.67,0,0,0-10.6,5.2c-2.13,1.24-4.24,2.53-6.36,3.8a.83.83,0,0,0-.51.76C0,41.34,0,44.86,0,48.49Z"></path><path d="M129.54,51.55c0-.68-.19-.74-.77-.45-2.19,1.06-4.35,2.15-6.47,3.31-2.41,1.33-4.8,2.71-7.27,4-2.11,1.06-4.22,2.09-6.43,3a39.26,39.26,0,0,1-11.14,2.56,43.15,43.15,0,0,1-16.68-1.64,46.45,46.45,0,0,1-5.06-2c-1.43-.63-2.81-1.35-4.17-2.08-1.93-1-3.8-2.14-5.63-3.34-1-.62-2.15-1.11-3.2-1.72a53,53,0,0,0-5.44-2.83,35.32,35.32,0,0,0-4.77-1.89c-1.72-.49-3.41-1.08-5.15-1.48a55.94,55.94,0,0,0-10.23-1.22,54,54,0,0,0-6.61.26A46,46,0,0,0,20,48.11a48.83,48.83,0,0,0-6.55,2.61c-1.36.67-2.77,1.27-4.06,2-1.06.57-2.11,1.27-3.16,1.87a37.79,37.79,0,0,1-5.21,3,1.34,1.34,0,0,0-.95,1.48c.08,1.52,0,3.06,0,4.6s0,3.36,0,5.06c0,.55.18.67.7.41,1.12-.58,2.3-1.08,3.39-1.7,2.17-1.24,4.28-2.58,6.48-3.79,1.69-.94,3.42-1.85,5.12-2.78a52.32,52.32,0,0,1,4.83-2.2A40.28,40.28,0,0,1,34.5,55.93a46.21,46.21,0,0,1,6.1.28,36.77,36.77,0,0,1,8.06,1.66,51.79,51.79,0,0,1,10.77,5c2.15,1.3,4.35,2.54,6.54,3.79,1,.59,2.17,1,3.18,1.67a29.62,29.62,0,0,0,4.63,2.27,46,46,0,0,0,5.63,1.91,47.35,47.35,0,0,0,6.34,1.35,47.65,47.65,0,0,0,6.09.38,59.32,59.32,0,0,0,10.06-.53,48.1,48.1,0,0,0,8.68-2.23c1.62-.63,3.31-1.12,4.84-1.9,1.93-1,3.9-1.89,5.77-3,2.54-1.5,5.18-2.87,7.78-4.29a.89.89,0,0,0,.57-.9C129.53,58.08,129.52,54.82,129.54,51.55Z"></path><path d="M129.52,22.58c0-3.16,0-6.33,0-9.5,0-.87-.49-1.17-1.15-1.46a6.29,6.29,0,0,1-.71-.3c-2-1.15-4.08-2.31-6.13-3.44a64.08,64.08,0,0,0-6.15-3.2c-1.68-.69-3.35-1.42-5.09-2A53.5,53.5,0,0,0,96.17.07,56.7,56.7,0,0,0,86,.48,48.55,48.55,0,0,0,71.68,4.64c-3.83,1.77-7.42,3.94-11,6.05q-1.95,1.11-3.92,2.19a45.19,45.19,0,0,1-10.4,4.21A41.3,41.3,0,0,1,34.91,18.3a41.81,41.81,0,0,1-5.48-.38,40.91,40.91,0,0,1-11.26-3.4c-2.48-1.17-4.88-2.43-7.25-3.78-3.39-1.9-6.66-4-10.2-5.66C.21,4.84,0,4.76,0,5.45c0,3.34,0,6.69,0,10a.93.93,0,0,0,.57.91c3.33,1.6,6.3,3.77,9.61,5.4,2.09,1,4.11,2.2,6.25,3.11A50.94,50.94,0,0,1,30.2,21.68c1.82-.16,3.67-.24,5.5-.24,1.2,0,2.41,0,3.6.1A55,55,0,0,1,53,24.05c.71.23,1.43.49,2.16.77l1.8-.77c4.51-2,8.68-4.67,13-7.12a51.55,51.55,0,0,1,12.32-5.35,43.31,43.31,0,0,1,9.93-1.39,45.34,45.34,0,0,1,7.72.44c.29,0,1-.11.59.66A30.75,30.75,0,0,0,97,24.91a43.33,43.33,0,0,0,1.36,14.16c.15.62.46.7,1,.6a40.41,40.41,0,0,0,8.76-2.25c.52-.21.67-.4.52-1a31.18,31.18,0,0,1-1-6.73c0-1.68,0-3.37,0-5,.11-.86.19-1.72.33-2.58a22.05,22.05,0,0,1,1-3.87,13,13,0,0,1,2-3.84,7.4,7.4,0,0,1,2.78-2.35,6.92,6.92,0,0,1,7.19.85,5,5,0,0,1,1.29,6.33c-.11.17-.17.3.06.44a15.4,15.4,0,0,0,1.31.85c1.67.89,3.46,1.56,5.07,2.55.21.14.46.33.73.19S129.52,22.81,129.52,22.58Z"></path></g></g></g></svg>
+    <p class="entete__nom">Apps Charles Murgat</p>
+    <div class="entete__liens">
+      <a href="https://github.com/Murgat-Ingenierie/deployer/actions/workflows/deployer.yml" target="_blank" rel="noopener">Déployer une app</a>
+      <button class="lien-bouton" id="actualiser" type="button">Actualiser</button>
+    </div>
+    <p class="qui" id="qui" hidden></p>
+  </header>
 
-  function el(tag, texte, classe) {
+  <section class="reponse" id="reponse" aria-live="polite">
+    <h1 id="titre">Chargement…</h1>
+    <p id="detail"></p>
+  </section>
+  <div id="bandeaux" aria-live="polite"></div>
+  <div class="vague" aria-hidden="true"></div>
+
+  <div id="groupes"></div>
+
+  <details class="bloc" id="bloc-plateforme">
+    <summary id="resume-plateforme">Plateforme</summary>
+    <ul class="services" id="services"></ul>
+  </details>
+  <details class="bloc">
+    <summary>Historique des publications (24 heures)</summary>
+    <ul class="historique" id="historique"></ul>
+  </details>
+</main>
+
+<dialog id="dialogue">
+  <form method="dialog">
+    <h2 id="dialogue-titre"></h2>
+    <p id="dialogue-texte"></p>
+    <div class="dialogue__boutons">
+      <button value="annuler" class="bouton">Annuler</button>
+      <button value="ok" id="dialogue-ok" class="bouton bouton--plein"></button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+  const VERBES = {
+    desactiver: { bouton: 'Mettre en pause', demande: 'Mise en pause demandée', titre: n => `Mettre ${n} en pause ?`,
+                  texte: "L'app s'arrête et son adresse ne répond plus. Rien n'est effacé : elle pourra être remise en ligne ici." },
+    reactiver: { bouton: 'Remettre en ligne', demande: 'Remise en ligne demandée', titre: n => `Remettre ${n} en ligne ?`,
+                 texte: "L'app redémarre dans les 5 minutes, à la même adresse." },
+    supprimer: { bouton: 'Supprimer', demande: 'Suppression demandée', titre: n => `Supprimer ${n} ?`,
+                 texte: "L'app est retirée de la plateforme et son adresse ne répond plus. Ses données restent sur la VM. Pour la retrouver, il faudra la redéployer avec « Déployer une app »." },
+  };
+  const PUBLIC = { auto: 'pour les salariés connectés', relue: 'pour les salariés connectés (données personnelles)', publique: 'pour tout le monde, sans connexion' };
+  const QUI_PEUT = { auto: 'Les salariés, après connexion Keycloak', relue: 'Les salariés, après connexion Keycloak (app relue : données personnelles)', publique: 'Tout le monde, sans connexion' };
+  const SERVICES = { traefik: 'Aiguillage des adresses (Traefik)', 'oauth2-proxy': 'Connexion des salariés (oauth2-proxy)',
+                     'oauth2-proxy-relue': 'Connexion aux apps relues (oauth2-proxy)', 'deployer-redis': 'Sessions de connexion (Redis)',
+                     'deployer-tableau': 'Ce tableau de bord' };
+  const nombre = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
+  const dateCourte = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+  const heure = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  const jourHeure = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+  let etat = null;
+  let horsLigne = false;
+  let sessionExpiree = false;
+  let message = null;
+
+  // Petits outils d'affichage : tout le texte passe par textContent, jamais par du HTML.
+  function el(tag, attributs = {}, ...enfants) {
     const e = document.createElement(tag);
-    if (texte !== undefined && texte !== null) e.textContent = texte;
-    if (classe) e.className = classe;
+    for (const [cle, valeur] of Object.entries(attributs)) {
+      if (cle === 'class') e.className = valeur;
+      else if (cle === 'dataset') Object.assign(e.dataset, valeur);
+      else if (cle.startsWith('on')) e.addEventListener(cle.slice(2), valeur);
+      else e.setAttribute(cle, valeur);
+    }
+    for (const enfant of enfants) if (enfant !== null && enfant !== undefined && enfant !== false) e.append(enfant);
     return e;
   }
-  function cellule(ligne, contenu) {
-    const td = el('td');
-    if (contenu instanceof Node) td.append(contenu); else td.textContent = contenu ?? '—';
-    ligne.append(td);
-    return td;
+  function pluriel(n, mot, motPluriel = mot + 's') { return `${n} ${n > 1 ? motPluriel : mot}`; }
+  function duree(secondes) {
+    const s = Math.max(0, Math.round(secondes));
+    if (s < 60) return pluriel(s, 'seconde');
+    if (s < 3600) return pluriel(Math.round(s / 60), 'minute');
+    if (s < 86400) return pluriel(Math.round(s / 3600), 'heure');
+    return pluriel(Math.round(s / 86400), 'jour');
   }
-  function depuis(iso) {
-    if (!iso || iso.startsWith('0001')) return '—';
-    const s = Math.max(0, (Date.now() - new Date(iso)) / 1000);
-    if (s < 3600) return `${Math.round(s / 60)} min`;
-    if (s < 86400) return `${Math.round(s / 3600)} h`;
-    return `${Math.round(s / 86400)} j`;
+  function depuis(iso) { return (Date.now() - new Date(iso)) / 1000; }
+  function octets(texte) { // « 7.492MiB » -> octets
+    const m = /([\d.]+)\s*([KMGT]?i?B)/i.exec(texte || '');
+    if (!m) return null;
+    const puissance = { B: 0, KB: 1, KIB: 1, MB: 2, MIB: 2, GB: 3, GIB: 3, TB: 4, TIB: 4 }[m[2].toUpperCase()];
+    return parseFloat(m[1]) * 1024 ** (puissance ?? 0);
   }
-  function octets(n) {
-    if (n === undefined || n === null) return '—';
-    const u = ['o', 'Ko', 'Mo', 'Go']; let i = 0;
-    while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
-    return `${n.toFixed(i ? 1 : 0)} ${u[i]}`;
+  function taille(n) {
+    if (n === null || n === undefined) return '—';
+    if (n < 1024 * 1024) return `${nombre.format(n / 1024)} Ko`;
+    if (n < 1024 ** 3) return `${nombre.format(n / 1024 ** 2)} Mo`;
+    return `${nombre.format(n / 1024 ** 3)} Go`;
   }
-  function pastilleSante(app) {
-    if (app.sante === 'ok') return el('span', `OK · ${app.latence_ms} ms`, 'pastille ok');
-    if (app.sante === 'désactivée') return el('span', 'Désactivée', 'pastille gris');
-    if (app.sante === 'absente') return el('span', 'Absente', 'pastille attention');
-    return el('span', `En panne : ${app.sante}`, 'pastille ko');
+  function processeur(texte) {
+    const v = parseFloat(texte);
+    if (Number.isNaN(v)) return '—';
+    return v < 1 ? 'moins de 1 %' : `${Math.round(v)} %`;
+  }
+  function technoSimple(techno) {
+    if (!techno) return '';
+    const [nom] = techno.split(' ');
+    return { nginx: 'Site statique', Node: 'App Node.js', Python: 'App Python', Go: 'App Go', PHP: 'App PHP',
+             Ruby: 'App Ruby', Java: 'App Java', '.NET': 'App .NET', Bun: 'App Bun', Deno: 'App Deno' }[nom] || `App ${nom}`;
   }
 
-  async function agir(app, action) {
-    const libelle = { desactiver: 'Désactiver', reactiver: 'Réactiver', supprimer: 'Supprimer' }[action];
-    const suite = action === 'supprimer'
-      ? "\n\nLa fiche sort du catalogue : l'app est arrêtée et son adresse ne répond plus. Ses données restent sur la VM."
-      : action === 'desactiver' ? "\n\nL'app est arrêtée ; on pourra la réactiver ici." : '';
-    if (!confirm(`${libelle} « ${app.nom} » ?${suite}`)) return;
-    const message = document.getElementById('message');
+  // Demandes envoyées depuis ce navigateur, affichées jusqu'à ce que la VM les applique.
+  function lireDemandes() { try { return JSON.parse(localStorage.getItem('demandes') || '{}'); } catch { return {}; } }
+  function ecrireDemandes(d) { try { localStorage.setItem('demandes', JSON.stringify(d)); } catch {} }
+  function demandesEnCours(apps) {
+    const demandes = lireDemandes();
+    for (const [nom, d] of Object.entries(demandes)) {
+      const app = apps.find(a => a.nom === nom);
+      const appliquee = d.action === 'supprimer' ? !app
+        : d.action === 'desactiver' ? app && !app.active
+        : app && app.active && app.sante === 'ok';
+      if (appliquee || depuis(d.quand) > 15 * 60) delete demandes[nom];
+    }
+    ecrireDemandes(demandes);
+    return demandes;
+  }
+
+  function classer(app) {
+    if (!app.active) return 'pause';
+    return app.sante === 'ok' ? 'ok' : 'panne';
+  }
+  function phraseEtat(app) {
+    if (!app.active) return ['En pause', "Mise en pause depuis le tableau de bord. Rien n'est effacé."];
+    if (app.sante === 'ok') return ['En ligne', ''];
+    if (app.sante === 'absente') return ['Pas démarrée', "La VM n'a pas pu la lancer : la raison est dans l'historique des publications, plus bas."];
+    if (app.sante === 'ne répond pas') return ['En panne', "L'app ne répond plus."];
+    if ((app.sante || '').startsWith('répond')) return ['En panne', `L'app répond par une erreur (${app.sante.replace('répond ', 'code ')}).`];
+    if (app.sante === 'restarting') return ['En panne', "L'app redémarre en boucle : elle plante à chaque démarrage."];
+    return ['En panne', `L'app est arrêtée (${app.sante}).`];
+  }
+
+  function carteApp(app, demande) {
+    const etatApp = classer(app);
+    const [mot, explication] = phraseEtat(app);
+    const usage = octets(app.memoire);
+    const limite = octets((app.memoire || '').split(' / ')[1]);
+    const simple = technoSimple(app.techno);
+    const resume = `${simple ? simple + ', ' : ''}${PUBLIC[app.voie] || ''}.`.replace(/^p/, 'P');
+
+    const ligneEtat = el('p', { class: 'app__etat' }, el('span', { class: 'etat' }, `${mot}.`), ' ', explication || resume);
+    const texte = el('div', { class: 'app__texte' }, el('p', { class: 'app__nom' }, app.nom), ligneEtat);
+    if (demande) {
+      const v = VERBES[demande.action];
+      texte.append(el('p', { class: 'app__etat avertissement' },
+        `${v.demande} il y a ${duree(depuis(demande.quand))}. La VM l'applique en 5 minutes au plus.`));
+    }
+    if (app.revue_avant) {
+      const jours = Math.ceil((new Date(app.revue_avant) - Date.now()) / 86400000);
+      if (jours <= 30) texte.append(el('p', { class: 'app__etat avertissement' },
+        `À revoir avant le ${dateCourte.format(new Date(app.revue_avant))} (dans ${pluriel(Math.max(jours, 0), 'jour')}) : sans redéploiement, l'app sera retirée.`));
+    }
+    if (app.active && usage !== null && limite) {
+      const part = Math.min(100, usage / limite * 100);
+      texte.append(el('p', { class: 'app__conso' },
+        `Mémoire : ${taille(usage)} sur ${taille(limite)}`,
+        el('span', { class: 'jauge', role: 'img', 'aria-label': `${Math.round(part)} % de la mémoire autorisée` },
+          el('span', { style: `width:${part.toFixed(1)}%` }))));
+    }
+
+    const ligne = el('div', { class: 'app__ligne' }, texte);
+    if (etatApp !== 'pause' && app.sante !== 'absente') ligne.append(el('a', { class: 'bouton bouton--plein', href: app.url, target: '_blank', rel: 'noopener' }, 'Ouvrir'));
+
+    const faits = el('dl', { class: 'faits' });
+    const fait = (terme, ...valeur) => faits.append(el('dt', {}, terme), el('dd', {}, ...valeur));
+    fait('Adresse', el('a', { href: app.url, target: '_blank', rel: 'noopener' }, app.url.replace('https://', '')));
+    fait('Qui peut l\'ouvrir', QUI_PEUT[app.voie] || app.voie);
+    if (app.techno) fait('Techno', app.techno);
+    if (app.latence_ms !== undefined && app.latence_ms !== null) fait('Temps de réponse', `${app.latence_ms} ms`);
+    if (app.active && app.cpu) fait('Processeur', processeur(app.cpu));
+    if (app.active && usage !== null) fait('Mémoire', `${taille(usage)} sur ${taille(limite)} autorisés`);
+    if (app.donnees) fait('Données gardées', taille(app.taille_donnees));
+    if (app.etat === 'running' && app.depuis) {
+      fait('En ligne depuis', duree(depuis(app.depuis)) + (app.redemarrages ? `, ${pluriel(app.redemarrages, 'redémarrage')}` : ''));
+    }
+    if (app.proprietaire) fait('Propriétaire', app.proprietaire);
+    if (app.depot) {
+      fait('Code', el('a', { href: `https://github.com/${app.depot}/commit/${app.commit}`, target: '_blank', rel: 'noopener' },
+        `${app.depot}, version ${(app.commit || '').slice(0, 7)}`));
+    } else if (app.image) fait('Image', app.image);
+    if (app.revue_avant) {
+      const jours = Math.ceil((new Date(app.revue_avant) - Date.now()) / 86400000);
+      const date = dateCourte.format(new Date(app.revue_avant));
+      fait('À revoir avant le', jours <= 30
+        ? el('span', { class: 'avertissement' }, `${date} : dans ${pluriel(Math.max(jours, 0), 'jour')}. Sans redéploiement d'ici là, l'app sera retirée.`)
+        : date);
+    }
+
+    const details = el('details', { class: 'app__details' }, el('summary', {}, 'Détails'), faits);
+    if (etat.moi && etat.moi.admin && !demande) {
+      const actions = el('div', { class: 'app__actions' });
+      const action = (nom, classe) => actions.append(el('button', { type: 'button', class: classe, onclick: () => confirmer(app, nom) }, VERBES[nom].bouton));
+      action(app.active ? 'desactiver' : 'reactiver', 'bouton');
+      action('supprimer', 'bouton bouton--danger');
+      details.append(actions);
+    }
+
+    const attributs = { class: 'app', dataset: { etat: etatApp } };
+    if (demande) attributs.dataset.attente = '1';
+    return el('li', attributs, ligne, details);
+  }
+
+  function afficher() {
+    if (!etat) return;
+    const apps = etat.apps || [];
+    const demandes = demandesEnCours(apps);
+    const groupes = { panne: [], ok: [], pause: [] };
+    for (const app of [...apps].sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))) groupes[classer(app)].push(app);
+
+    // La réponse en une phrase.
+    const age = etat.genere ? depuis(etat.genere) : Infinity;
+    const verifie = Number.isFinite(age) ? `Vérifié il y a ${duree(age)}.` : '';
+    const reponse = document.getElementById('reponse');
+    let titre, detail, ton = '';
+    if (age > 180) {
+      titre = "L'état n'est plus à jour.";
+      detail = `Dernier relevé à ${heure.format(new Date(etat.genere))} : le relevé de la VM (minuteur deployer-etat) ne tourne plus.`;
+      ton = 'attente';
+    } else if (!apps.length) {
+      titre = 'Aucune app déployée.';
+      detail = 'Pour en publier une : « Déployer une app », en haut de la page.';
+    } else if (groupes.panne.length) {
+      titre = groupes.panne.length === 1 ? `${groupes.panne[0].nom} ne fonctionne pas.` : `${groupes.panne.length} apps ne fonctionnent pas.`;
+      detail = `${groupes.ok.length ? `Les autres sont en ligne (${groupes.ok.length}). ` : ''}${verifie}`;
+      ton = 'alerte';
+    } else {
+      titre = 'Tout fonctionne.';
+      detail = `${pluriel(groupes.ok.length, 'app')} en ligne${groupes.pause.length ? `, ${groupes.pause.length} en pause` : ''}. ${verifie}`;
+    }
+    document.getElementById('titre').textContent = titre;
+    document.getElementById('detail').textContent = detail;
+    reponse.dataset.ton = ton;
+
+    // Bandeaux.
+    const bandeaux = [];
+    if (sessionExpiree) {
+      bandeaux.push(el('p', { class: 'bandeau', dataset: { ton: 'alerte' } }, 'La session a expiré. ',
+        el('button', { type: 'button', class: 'lien-bouton', onclick: () => location.reload() }, 'Se reconnecter')));
+    } else if (horsLigne) {
+      bandeaux.push(el('p', { class: 'bandeau' }, `Hors connexion : dernier état connu, relevé à ${heure.format(new Date(etat.genere))}.`));
+    }
+    if (message) bandeaux.push(el('p', { class: 'bandeau', dataset: { ton: message.ton } }, message.texte));
+    document.getElementById('bandeaux').replaceChildren(...bandeaux);
+
+    // Les apps, par état : les problèmes d'abord.
+    const titres = { panne: 'En panne', ok: 'En ligne', pause: 'En pause' };
+    const zone = document.getElementById('groupes');
+    zone.replaceChildren(...['panne', 'ok', 'pause'].filter(g => groupes[g].length).flatMap(g => [
+      el('h2', {}, titres[g], ' ', el('span', { class: 'nombre' }, `(${groupes[g].length})`)),
+      el('ul', { class: 'apps' }, ...groupes[g].map(app => carteApp(app, demandes[app.nom]))),
+    ]));
+
+    // Plateforme et historique.
+    const services = etat.plateforme || [];
+    const arretes = services.filter(s => s.etat !== 'running' && !(s.nom === 'oauth2-proxy-relue' && s.etat === 'absente'));
+    document.getElementById('resume-plateforme').textContent = arretes.length
+      ? `Plateforme : ${pluriel(arretes.length, 'service arrêté', 'services arrêtés')}` : 'Plateforme : tout fonctionne';
+    if (arretes.length) document.getElementById('bloc-plateforme').open = true;
+    document.getElementById('services').replaceChildren(...services.map(s => el('li', {},
+      el('span', {}, SERVICES[s.nom] || s.nom),
+      el('span', { class: s.etat === 'running' ? '' : 'avertissement' },
+        s.etat === 'running' ? `En marche, ${taille(octets(s.memoire))} de mémoire` : s.etat === 'absente' ? 'Absent' : `Arrêté (${s.etat})`))));
+    const evenements = etat.evenements || [];
+    document.getElementById('historique').replaceChildren(...(evenements.length ? evenements.map(ligne => {
+      const quand = new Date(ligne.slice(0, 19).replace(' ', 'T'));
+      const aujourdhui = quand.toDateString() === new Date().toDateString();
+      return el('li', {}, el('time', { datetime: quand.toISOString() }, aujourdhui ? heure.format(quand) : jourHeure.format(quand)),
+        el('span', {}, ligne.slice(20)));
+    }) : [el('li', { class: 'vide' }, 'Aucune publication ces dernières 24 heures.')]));
+
+    const qui = document.getElementById('qui');
+    if (etat.moi && etat.moi.email) {
+      qui.hidden = false;
+      qui.textContent = `Connecté : ${etat.moi.email}${etat.moi.admin ? ' (administrateur)' : ''}`;
+    }
+  }
+
+  function confirmer(app, action) {
+    const v = VERBES[action];
+    const dialogue = document.getElementById('dialogue');
+    document.getElementById('dialogue-titre').textContent = v.titre(app.nom);
+    document.getElementById('dialogue-texte').textContent = v.texte;
+    const ok = document.getElementById('dialogue-ok');
+    ok.textContent = action === 'supprimer' ? `Supprimer ${app.nom}` : v.bouton;
+    ok.className = action === 'supprimer' ? 'bouton bouton--plein bouton--danger' : 'bouton bouton--plein';
+    dialogue.onclose = () => { if (dialogue.returnValue === 'ok') envoyer(app, action); };
+    dialogue.returnValue = '';
+    dialogue.showModal();
+  }
+
+  async function envoyer(app, action) {
+    const v = VERBES[action];
     try {
       const rep = await fetch('/action', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Tableau': '1' },
                                            body: JSON.stringify({ nom: app.nom, action }) });
-      const corps = await rep.json();
+      const corps = await rep.json().catch(() => ({}));
       if (!rep.ok) throw new Error(corps.erreur || `erreur ${rep.status}`);
-      message.className = 'ok';
-      message.textContent = `Demande envoyée : ${libelle.toLowerCase()} « ${app.nom} ». La VM l'applique en 5 minutes au plus.`;
+      ecrireDemandes({ ...lireDemandes(), [app.nom]: { action, quand: new Date().toISOString() } });
+      message = { ton: 'vif', texte: `${v.demande} pour ${app.nom}. La VM l'applique en 5 minutes au plus.` };
     } catch (e) {
-      message.className = 'ko';
-      message.textContent = `${libelle} « ${app.nom} » : ${e.message}`;
+      message = { ton: 'alerte', texte: `${v.bouton} ${app.nom} : la demande n'est pas partie (${e.message}). Réessayer dans un instant.` };
     }
-    message.style.display = 'block';
-  }
-
-  function afficher(etat) {
-    admin = etat.moi && etat.moi.admin;
-    const colonnes = ['App', 'Santé', 'Techno', 'CPU', 'Mémoire', 'En ligne depuis', 'Accès', 'Propriétaire', 'Code', 'Revue avant'];
-    if (admin) colonnes.push('Actions');
-    document.getElementById('entetes').replaceChildren(...colonnes.map(c => { const th = el('th', c); th.scope = 'col'; return th; }));
-
-    const corps = document.getElementById('apps');
-    corps.replaceChildren();
-    for (const app of etat.apps) {
-      const tr = el('tr');
-      const lien = el('a', app.nom); lien.href = app.url; lien.target = '_blank'; lien.rel = 'noopener';
-      const nom = el('div'); nom.append(lien);
-      if (app.donnees) nom.append(el('div', `données : ${octets(app.taille_donnees)}`, 'doux'));
-      cellule(tr, nom);
-      cellule(tr, pastilleSante(app));
-      cellule(tr, app.techno || '—');
-      cellule(tr, app.cpu);
-      const mem = el('div', app.memoire ? app.memoire.split(' / ')[0] : '—');
-      if (app.memoire_pct) mem.append(el('div', `${app.memoire_pct} de ${app.memoire.split(' / ')[1]}`, 'doux'));
-      cellule(tr, mem);
-      const vie = el('div', app.etat === 'running' ? depuis(app.depuis) : '—');
-      if (app.redemarrages) vie.append(el('div', `${app.redemarrages} redémarrage(s)`, 'doux'));
-      cellule(tr, vie);
-      cellule(tr, ACCES[app.voie] || app.voie);
-      cellule(tr, app.proprietaire);
-      if (app.depot) {
-        const code = el('a', `${app.depot}@${(app.commit || '').slice(0, 7)}`);
-        code.href = `https://github.com/${app.depot}/commit/${app.commit}`; code.target = '_blank'; code.rel = 'noopener';
-        cellule(tr, code);
-      } else cellule(tr, app.image || '—');
-      const jours = app.revue_avant ? (new Date(app.revue_avant) - Date.now()) / 86400000 : Infinity;
-      cellule(tr, jours < 30 ? el('span', app.revue_avant, 'pastille attention') : app.revue_avant);
-      if (admin) {
-        const actions = el('div');
-        const bouton = (texte, action, classe) => { const b = el('button', texte, classe); b.onclick = () => agir(app, action); actions.append(b); };
-        if (app.active) bouton('Désactiver', 'desactiver'); else bouton('Réactiver', 'reactiver');
-        bouton('Supprimer', 'supprimer', 'danger');
-        cellule(tr, actions);
-      }
-      corps.append(tr);
-    }
-
-    document.getElementById('plateforme').replaceChildren(...etat.plateforme.map(c => {
-      const tr = el('tr');
-      cellule(tr, c.nom);
-      cellule(tr, el('span', c.etat === 'running' ? 'En marche' : c.etat, `pastille ${c.etat === 'running' ? 'ok' : c.etat === 'absente' ? 'gris' : 'ko'}`));
-      cellule(tr, c.cpu); cellule(tr, c.memoire ? c.memoire.split(' / ')[0] : '—');
-      cellule(tr, c.etat === 'running' ? depuis(c.depuis) : '—');
-      return tr;
-    }));
-    document.getElementById('evenements').replaceChildren(...(etat.evenements.length ? etat.evenements : ['Aucun événement ces dernières 24 h.']).map(l => el('li', l)));
-
-    const enLigne = etat.apps.filter(a => a.sante === 'ok').length;
-    const enPanne = etat.apps.filter(a => a.active && a.sante !== 'ok').length;
-    const age = etat.genere ? (Date.now() - new Date(etat.genere)) / 1000 : Infinity;
-    let resume = `${etat.apps.length} app(s) · ${enLigne} en bonne santé · ${enPanne} en panne ou absente(s) · état vérifié il y a ${Math.round(age)} s`;
-    if (age > 180) resume += ' (plus à jour : le minuteur deployer-etat ne tourne plus)';
-    if (etat.moi && !admin) resume += etat.moi.actions_configurees ? ' · lecture seule' : ' · actions non configurées';
-    document.getElementById('resume').textContent = resume;
+    afficher();
   }
 
   async function charger() {
     try {
-      const rep = await fetch('/etat.json', { cache: 'no-store' });
-      afficher(await rep.json());
-    } catch (e) {
-      document.getElementById('resume').textContent = `Impossible de lire l'état : ${e.message}`;
+      const rep = await fetch('/etat.json', { cache: 'no-store', redirect: 'manual' });
+      if (rep.type === 'opaqueredirect' || rep.status === 0 || rep.status === 401 || rep.status === 403) {
+        sessionExpiree = true;
+      } else if (rep.ok) {
+        etat = await rep.json();
+        horsLigne = rep.headers.get('X-Hors-Ligne') === '1';
+        sessionExpiree = false;
+      }
+    } catch {
+      horsLigne = true;
     }
+    if (!etat) {
+      document.getElementById('titre').textContent = sessionExpiree ? 'La session a expiré.' : 'Tableau injoignable.';
+      document.getElementById('detail').textContent = sessionExpiree ? 'Recharger la page pour se reconnecter.' : 'Vérifier la connexion, puis actualiser.';
+      return;
+    }
+    afficher();
   }
+
+  document.getElementById('actualiser').addEventListener('click', () => { message = null; charger(); });
   charger();
   setInterval(charger, 30000);
+  setInterval(afficher, 10000); // « vérifié il y a… » reste juste entre deux relevés
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 </script>
 </body>
 </html>

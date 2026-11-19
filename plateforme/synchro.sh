@@ -240,7 +240,8 @@ http:
         referrerPolicy: strict-origin-when-cross-origin
         customFrameOptionsValue: SAMEORIGIN
 EOF
-# Tableau de bord des apps (plateforme/tableau), pour les salariés connectés.
+# Tableau de bord des apps (plateforme/tableau), pour les salariés connectés. Son manifeste et ses
+# icônes restent publics : le navigateur les lit sans cookie pour installer l'application.
 ecrire "$ROUTES/tableau.yml" <<EOF
 http:
   routers:
@@ -249,6 +250,12 @@ http:
       entryPoints: [websecure]
       service: tableau
       middlewares: [securite, prive]
+$(tls "$DOMAINE_INTERNE")
+    tableau-public:
+      rule: "Host(\`tableau.$DOMAINE_INTERNE\`) && (Path(\`/manifest.webmanifest\`) || PathPrefix(\`/icones/\`))"
+      entryPoints: [websecure]
+      service: tableau
+      middlewares: [securite]
 $(tls "$DOMAINE_INTERNE")
   services:
     tableau:
