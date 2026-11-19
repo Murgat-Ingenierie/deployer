@@ -1,0 +1,29 @@
+{
+  "nom": "pisciculture-news",
+  "depot": "claude-murgat/pisciculture-news",
+  "commit": "514aca317d382d216b26c56d3be72558780285de",
+  "voie": "publique",
+  "donnees": true,
+  "proprietaire": "MurgatAdmin",
+  "variables": [
+    {
+      "nom": "COUCHDB_URL",
+      "secret": true,
+      "obligatoire": false,
+      "description": "adresse d'une base CouchDB facultative, avec identifiants (http://utilisateur:mot_de_passe@hote:5984). Laisser vide : les articles et les likes restent dans /data"
+    },
+    {
+      "nom": "PORT",
+      "secret": false,
+      "obligatoire": false,
+      "description": "port d'écoute de l'API, 8080 dans l'image : ne pas modifier"
+    },
+    {
+      "nom": "DATA_DIR",
+      "secret": false,
+      "obligatoire": false,
+      "description": "dossier des données persistantes, /data dans l'image : ne pas modifier"
+    }
+  ],
+  "revue_avant": "2027-05-20"
+}
