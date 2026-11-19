@@ -36,6 +36,14 @@ le serveur regarde si le dépôt de chaque app a un nouveau commit et relance al
 la nouvelle version est en ligne 5 à 10 minutes après l'envoi. Une app relue ou publique attend
 toujours qu'un référent fusionne sa branche `revue/<nom>`. Le bouton reste utilisable à la main.
 
+## Alertes dans le chat
+
+Le serveur annonce dans le salon `support-dev` de MurgaChat (réservé aux admins) les apps mises en
+ligne, avec les liens de l'app, de son code et de sa page du tableau, les déploiements en échec
+(sur GitHub ou sur le serveur) et les relectures à faire (`plateforme/alertes.py`, à chaque
+synchronisation). Il passe par `POST /support/deploy` du chat, avec le même secret que les alertes
+de disque du serveur TSE, rangé dans `/etc/deployer/secrets/chat.env` (`CHAT_URL`, `CHAT_TOKEN`).
+
 ## Faire publier une app par Claude
 
 `GUIDE-CLAUDE.md` est la consigne à donner au Claude de la personne qui a fait l'app : il prépare
