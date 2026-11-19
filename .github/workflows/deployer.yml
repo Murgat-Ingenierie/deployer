@@ -39,11 +39,6 @@ jobs:
           JETON: ${{ secrets.APPS_TOKEN }}
         run: |
           [[ "$DEPOT" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]] || { echo "## Nom de dépôt invalide : « $DEPOT » (attendu : propriétaire/nom)" >>"$GITHUB_STEP_SUMMARY"; exit 1; }
-          . plateforme/config.env
-          if [ "$ACCES" = public ] && [ -z "$DOMAINE_PUBLIC" ]; then
-            echo "## Les apps publiques ne sont pas encore ouvertes sur la plateforme : relance avec l'accès keycloak." >>"$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
           # Le dossier porte le nom du dépôt : Claude en tire le nom de l'app, donc son adresse.
           app="$RUNNER_TEMP/apps/${DEPOT#*/}"
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$JETON" | base64 -w0)" \
@@ -154,7 +149,7 @@ jobs:
             # Données personnelles ou app publique : un référent relit avant la mise en ligne.
             git -c "$(auth "$JETON_DEPLOYER")" push -q -f origin "HEAD:refs/heads/revue/$nom"
             url="https://$nom.relue.$DOMAINE_INTERNE (salariés, après connexion)"
-            [ "$voie" = publique ] && url="https://$nom.$DOMAINE_PUBLIC (tout Internet, sans connexion)"
+            [ "$voie" = publique ] && url="https://$nom.$DOMAINE_INTERNE (tout Internet, sans connexion)"
             {
               echo "## En attente d'un référent"
               echo "L'app est en voie « $voie » : un référent relit et fusionne [cette demande](https://github.com/$GITHUB_REPOSITORY/compare/main...revue/$nom?expand=1). Elle sera ensuite en ligne sur $url."

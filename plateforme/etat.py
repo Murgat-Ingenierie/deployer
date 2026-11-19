@@ -132,8 +132,7 @@ for chemin in sorted(glob.glob(os.path.join(RACINE, "catalogue", "*.json"))):
     except (ValueError, KeyError, OSError):
         continue
     voie = fiche.get("voie")
-    hote = {"relue": f"{nom}.relue.{conf.get('DOMAINE_INTERNE')}",
-            "publique": f"{nom}.{conf.get('DOMAINE_PUBLIC')}"}.get(voie, f"{nom}.{conf.get('DOMAINE_INTERNE')}")
+    hote = f"{nom}.relue.{conf.get('DOMAINE_INTERNE')}" if voie == "relue" else f"{nom}.{conf.get('DOMAINE_INTERNE')}"
     app = {"nom": nom, "url": f"https://{hote}", "voie": voie, "active": fiche.get("active") is not False,
            "proprietaire": fiche.get("proprietaire"), "depot": fiche.get("depot"), "commit": fiche.get("commit"),
            "revue_avant": fiche.get("revue_avant"), "donnees": fiche.get("donnees")}
@@ -191,7 +190,6 @@ reglages = {
     "certificats_ovh": os.path.exists(f"{secrets}/traefik-ovh.env"),
     "jeton_lecture": os.path.exists(f"{secrets}/github-lecture.token"),
     "domaine_interne": conf.get("DOMAINE_INTERNE"),
-    "domaine_public": conf.get("DOMAINE_PUBLIC") or None,
     "supervision": bool(conf.get("HEARTBEAT_URL")),
     "sauvegardes": os.path.exists("/etc/systemd/system/deployer-sauvegarde.timer"),
 }

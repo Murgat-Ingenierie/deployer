@@ -10,9 +10,7 @@ Stratégie : [document partagé](https://claude.ai/artifact/5SdrWhAVJyC9ZmNaBusm
    cliquer **Run workflow**, saisir le nom du dépôt, choisir l'accès, valider :
    - `keycloak` (par défaut) : `https://<nom du dépôt>.apps.charlesmurgat.com`, pour les salariés
      après connexion, depuis Internet sans VPN ;
-   - `public` : `https://<nom du dépôt>.public.charlesmurgat.com`, pour tout Internet sans connexion,
-     sur un domaine à part pour que le cookie Keycloak des salariés ne lui soit jamais envoyé
-     (ouvert quand `DOMAINE_PUBLIC` est renseigné dans `plateforme/config.env`).
+   - `public` : la même adresse, ouverte à tout Internet sans connexion, après relecture par un référent.
 3. Le code est d'abord passé à gitleaks (un secret écrit dans le code bloque le déploiement).
    Claude prépare ensuite l'app, `verifier.sh` la teste, la VM la construit et la publie, et le
    résumé de l'exécution donne l'adresse. Une app publique, ou qui touche des données personnelles,

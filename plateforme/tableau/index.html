@@ -576,8 +576,6 @@
         : 'Aucune sauvegarde : les données des apps (dossier /srv/apps du serveur) ne sont copiées nulle part. Une panne du disque les ferait perdre.'],
       [r.supervision, "Alerte si la publication s'arrête", r.supervision ? 'Uptime Kuma reçoit un signal de vie à chaque publication.'
         : "Personne n'est prévenu si la publication automatique s'arrête. Renseigner HEARTBEAT_URL dans plateforme/config.env (sonde « push » d'Uptime Kuma)."],
-      [Boolean(r.domaine_public), 'Apps publiques (sans connexion)', r.domaine_public ? `Ouvertes sur *.${r.domaine_public}.`
-        : "Pas encore ouvertes : il faut créer le domaine *.public.charlesmurgat.com (DNS chez OVH, relais du VPS). Le bouton « Déployer » refuse l'accès public en attendant."],
       [r.keycloak, 'Connexion Keycloak des apps', r.keycloak ? `Les apps de *.${r.domaine_interne} demandent une connexion Keycloak.` : 'Pas branchée : seules quelques adresses du réseau passent.'],
       [r.keycloak_relue, 'Connexion Keycloak des apps relues', r.keycloak_relue ? 'Les apps à données personnelles ont leur propre connexion.' : 'Pas branchée.'],
       [r.certificats_ovh, 'Certificats HTTPS automatiques', r.certificats_ovh ? "Obtenus et renouvelés seuls (Let's Encrypt, DNS OVH)." : 'Pas branchés : certificat auto-signé.'],

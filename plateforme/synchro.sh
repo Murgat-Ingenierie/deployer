@@ -13,7 +13,7 @@ ROUTES=/var/lib/deployer/traefik
 SECRETS=/etc/deployer/secrets
 DONNEES=/srv/apps
 # shellcheck source=config.env
-. "$RACINE/plateforme/config.env" # DOMAINE_INTERNE, DOMAINE_PUBLIC, KEYCLOAK_ISSUER, HEARTBEAT_URL
+. "$RACINE/plateforme/config.env" # DOMAINE_INTERNE, KEYCLOAK_ISSUER, HEARTBEAT_URL
 
 erreurs=0
 voulues=" "
@@ -56,7 +56,7 @@ route() { # $1 nom, $2 voie
   local hote="$1.$DOMAINE_INTERNE" zone="$DOMAINE_INTERNE" mw="securite, prive"
   case "$2" in
     relue) hote="$1.relue.$DOMAINE_INTERNE" zone="relue.$DOMAINE_INTERNE" mw="securite, prive-relue" ;;
-    publique) hote="$1.$DOMAINE_PUBLIC" zone="$DOMAINE_PUBLIC" mw="securite" ;;
+    publique) mw="securite" ;; # même domaine, sans Keycloak ; un référent l'a relue avant
   esac
   cat <<EOF
 http:
@@ -134,9 +134,9 @@ construire() { # $1 nom, $2 dépôt GitHub, $3 commit, $4 image à produire
 
 publier() { # $1 fiche du catalogue
   local vars nom image voie donnees depot commit actif id utilisateur uid empreinte secrets args
-  vars=$(python3 -I - "$1" "${DOMAINE_PUBLIC:-}" 2>&1 <<'PY'
+  vars=$(python3 -I - "$1" 2>&1 <<'PY'
 import datetime, json, re, shlex, sys
-fiche, domaine_public = sys.argv[1], sys.argv[2]
+fiche = sys.argv[1]
 try:
     f = json.load(open(fiche))
 except Exception as e:
@@ -160,8 +160,6 @@ elif not isinstance(image, str) or not image:
     refus("image ou depot manquant")
 elif f["voie"] != "auto" and "sha256:" not in image:
     refus("voie relue ou publique : image figée par empreinte sha256 ou commit obligatoire")
-if f["voie"] == "publique" and not domaine_public:
-    refus("voie publique : DOMAINE_PUBLIC non configuré")
 if not isinstance(f.get("donnees"), bool):
     refus("donnees doit valoir true ou false")
 try:
