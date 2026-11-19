@@ -53,10 +53,10 @@ EOF
 }
 
 route() { # $1 nom, $2 voie
-  local hote="$1.$DOMAINE_INTERNE" zone="$DOMAINE_INTERNE" mw="prive"
+  local hote="$1.$DOMAINE_INTERNE" zone="$DOMAINE_INTERNE" mw="securite, prive"
   case "$2" in
-    relue) hote="$1.relue.$DOMAINE_INTERNE" zone="relue.$DOMAINE_INTERNE" mw="prive-relue" ;;
-    publique) hote="$1.$DOMAINE_PUBLIC" zone="$DOMAINE_PUBLIC" mw="" ;;
+    relue) hote="$1.relue.$DOMAINE_INTERNE" zone="relue.$DOMAINE_INTERNE" mw="securite, prive-relue" ;;
+    publique) hote="$1.$DOMAINE_PUBLIC" zone="$DOMAINE_PUBLIC" mw="securite" ;;
   esac
   cat <<EOF
 http:
@@ -222,6 +222,18 @@ mkdir -p "$ROUTES"
 rm -f "$ROUTES/acces.yml" "$ROUTES/auth.yml" # anciens noms
 acces prive oauth2-proxy "$DOMAINE_INTERNE" "$mode_prive" | ecrire "$ROUTES/prive.yml"
 acces prive-relue oauth2-proxy-relue "relue.$DOMAINE_INTERNE" "$mode_relue" | ecrire "$ROUTES/prive-relue.yml"
+# En-têtes de sécurité sur les réponses de toutes les apps (HTTPS imposé, pas de devinette de type,
+# pas d'intégration dans un site tiers).
+ecrire "$ROUTES/securite.yml" <<'EOF'
+http:
+  middlewares:
+    securite:
+      headers:
+        stsSeconds: 31536000
+        contentTypeNosniff: true
+        referrerPolicy: strict-origin-when-cross-origin
+        customFrameOptionsValue: SAMEORIGIN
+EOF
 docker compose --env-file "$RACINE/plateforme/config.env" -f "$RACINE/plateforme/compose.yml" up -d --quiet-pull --remove-orphans >/dev/null 2>&1 ||
   { journal "Traefik ou oauth2-proxy ne démarre pas"; erreurs=1; }
 

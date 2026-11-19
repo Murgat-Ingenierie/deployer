@@ -7,12 +7,23 @@ Stratégie : [document partagé](https://claude.ai/artifact/5SdrWhAVJyC9ZmNaBusm
 
 1. L'app est dans un dépôt GitHub, par exemple `claude-murgat/heure-beaufort`.
 2. Ouvrir [Actions → Déployer une app](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/deployer.yml),
-   cliquer **Run workflow**, saisir le nom du dépôt, valider.
-3. Claude prépare l'app, `verifier.sh` la teste, la VM la construit et la publie. Le résumé de
-   l'exécution donne l'adresse : `https://<nom du dépôt>.apps.charlesmurgat.com`, derrière Keycloak.
-   Une app qui touche des données personnelles attend qu'un référent fusionne sa branche `revue/<nom>`.
+   cliquer **Run workflow**, saisir le nom du dépôt, choisir l'accès, valider :
+   - `keycloak` (par défaut) : `https://<nom du dépôt>.apps.charlesmurgat.com`, pour les salariés
+     après connexion, depuis Internet sans VPN ;
+   - `public` : `https://<nom du dépôt>.public.charlesmurgat.com`, pour tout Internet sans connexion,
+     sur un domaine à part pour que le cookie Keycloak des salariés ne lui soit jamais envoyé
+     (ouvert quand `DOMAINE_PUBLIC` est renseigné dans `plateforme/config.env`).
+3. Le code est d'abord passé à gitleaks (un secret écrit dans le code bloque le déploiement).
+   Claude prépare ensuite l'app, `verifier.sh` la teste, la VM la construit et la publie, et le
+   résumé de l'exécution donne l'adresse. Une app publique, ou qui touche des données personnelles,
+   attend qu'un référent fusionne sa branche `revue/<nom>`.
 
-Après une modification de l'app, relancer le même bouton.
+Toutes les technos qui tournent dans un conteneur Linux passent : site statique (servi par nginx),
+Node, Python… Les WebSockets passent par le port de l'app. Toutes les réponses reçoivent des
+en-têtes de sécurité (HTTPS imposé, pas d'intégration dans un site tiers).
+
+Claude Haiku 5.5 prépare l'app (environ 0,005 $ par app d'essai) ; Claude Sonnet 5.5 reprend
+seulement si le vérificateur échoue encore. Après une modification de l'app, relancer le même bouton.
 
 Secrets du dépôt (Settings → Secrets and variables → Actions) : `ANTHROPIC_API_KEY` (clé avec
 plafond de dépense) et `APPS_TOKEN` (jeton du compte qui héberge les apps, contenu en lecture et

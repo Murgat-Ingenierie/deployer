@@ -10,7 +10,7 @@ Chaque app est lancée exactement ainsi :
 - un utilisateur non root : l'image déclare `USER` avec un UID numérique non nul ;
 - un système de fichiers en lecture seule : seuls `/tmp` (temporaire, 64 Mo) et `/data` (persistant, s'il est déclaré) sont inscriptibles ;
 - aucune capacité Linux, 512 Mo de mémoire, 1 CPU ;
-- l'app écoute en HTTP sur le port 8080, et la variable `PORT` vaut 8080 ;
+- l'app écoute en HTTP sur le port 8080, et la variable `PORT` vaut 8080 ; les WebSockets passent par ce même port ;
 - `GET /healthz` répond 200 quand l'app est prête.
 
 HTTPS, nom de domaine, connexion des utilisateurs et routage sont gérés par la plateforme. N'ajoute ni certificat, ni écran de connexion, ni étiquette `traefik`.
@@ -41,6 +41,10 @@ HTTPS, nom de domaine, connexion des utilisateurs et routage sont gérés par la
    - `donnees_personnelles` : `true` si l'app stocke ou affiche des informations sur des personnes (noms, e-mails, RH, clients…). Dans le doute, `true`.
    - `sorties_reseau` : les services externes que l'app appelle, `[]` sinon.
 4. **Les modifications minimales du code** : écouter sur `PORT` (8080 par défaut), ajouter `/healthz`, écrire les données dans `DATA_DIR` (défaut `/data`), lire les secrets dans des variables d'environnement, désactiver tout mode debug.
+
+## Tes outils
+
+Tu lis et modifies les fichiers avec les outils de fichiers. Dans le shell, seules passent `{{VERIFIER}} .` et des lectures d'une seule commande (`ls`, `find .`, `grep`, `cat`), sans `&&`, `;`, `|`, redirection ni script : toute autre commande est refusée, inutile d'essayer.
 
 ## Comment tu vérifies
 
