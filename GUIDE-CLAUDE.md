@@ -40,7 +40,7 @@ Elle n'est peut-être pas développeuse : fais le maximum toi-même, explique si
 - Avec Claude Code, connecté au compte claude-murgat :
   `gh repo create claude-murgat/<nom> --private --source . --push`.
 - Messages de commit courts et clairs, en français.
-- Pour une mise à jour : pousser sur le même dépôt.
+- Pour une mise à jour : pousser sur le même dépôt ; la plateforme redéploie d'elle-même.
 
 ## 4. Dire à la personne ce qui reste à faire
 
@@ -52,4 +52,5 @@ Elle n'est peut-être pas développeuse : fais le maximum toi-même, explique si
    valeurs dans la page de l'app, section « Clés et réglages » :
    https://tableau.apps.charlesmurgat.com/#/apps/<nom>. Donne-lui la liste exacte (nom, à quoi ça
    sert, où l'obtenir). Les valeurs restent sur le serveur : elles ne vont jamais sur GitHub.
-3. **Mettre à jour** plus tard : pousser les changements, puis relancer le même bouton.
+3. **Mettre à jour** plus tard : pousser les changements sur le même dépôt, c'est tout. La
+   plateforme repère le nouveau commit et redéploie l'app d'elle-même en 5 à 10 minutes.

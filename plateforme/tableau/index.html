@@ -351,6 +351,9 @@
   }
   const manquantes = app => (app.variables || []).filter(v => v.obligatoire && !(app.renseignees || []).includes(v.nom)).map(v => v.nom);
   const phraseManque = noms => `À renseigner : ${noms.join(', ')}. Sans ${noms.length > 1 ? 'ces réglages' : 'ce réglage'}, l'app ne peut pas fonctionner (page de l'app, « Clés et réglages »).`;
+  // Nouvelle version poussée sur GitHub et redéployée toute seule : affichée pendant une heure au plus.
+  const nouvelle = app => app.nouvelle_version && Date.now() / 1000 - app.nouvelle_version.quand < 3600;
+  const phraseNouvelle = app => `Nouvelle version repérée sur GitHub il y a ${duree(Date.now() / 1000 - app.nouvelle_version.quand)} : déploiement automatique en cours (5 à 10 minutes).`;
   const phraseDemande = d => `${VERBES[d.action].demande} il y a ${duree(depuis(d.quand))}. Le serveur l'applique dans quelques secondes.`;
   const phraseRevue = r => `À revoir avant le ${r.date} (dans ${pluriel(Math.max(r.jours, 0), 'jour')}) : sans redéploiement, l'app sera retirée.`;
 
@@ -417,6 +420,7 @@
       demande ? el('p', { class: 'ligne avertissement' }, phraseDemande(demande)) : null,
       r && r.jours <= 30 ? el('p', { class: 'ligne avertissement' }, phraseRevue(r)) : null,
       manquantes(app).length ? el('p', { class: 'ligne avertissement' }, phraseManque(manquantes(app))) : null,
+      nouvelle(app) ? el('p', { class: 'ligne avertissement' }, phraseNouvelle(app)) : null,
       app.active && mem ? el('p', { class: 'ligne petit' }, `Mémoire : ${taille(mem.usage)} sur ${taille(mem.limite)}`,
         el('span', { class: 'mini-jauge', role: 'img', 'aria-label': `${Math.round(mem.part)} % de la mémoire autorisée` }, el('span', { style: `width:${mem.part.toFixed(1)}%` }))) : null);
     const boutons = el('div', { class: 'app__boutons' },
@@ -440,7 +444,8 @@
     tete.append(el('p', {}, el('span', { class: 'etat' }, `${mot}.`), ' ', explication || resumeApp(app)),
       demande ? el('p', { class: 'avertissement' }, phraseDemande(demande)) : '',
       r && r.jours <= 30 ? el('p', { class: 'avertissement' }, phraseRevue(r)) : '',
-      manquantes(app).length ? el('p', { class: 'avertissement' }, phraseManque(manquantes(app))) : '');
+      manquantes(app).length ? el('p', { class: 'avertissement' }, phraseManque(manquantes(app))) : '',
+      nouvelle(app) ? el('p', { class: 'avertissement' }, phraseNouvelle(app)) : '');
     if (etatApp !== 'pause' && app.sante !== 'absente') {
       tete.append(el('div', { class: 'actions-haut' }, lienExterne(app.url, "Ouvrir l'app", { class: 'bouton bouton--plein', dataset: { cle: 'ouvrir' } })));
     }

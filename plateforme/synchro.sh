@@ -301,10 +301,13 @@ for f in "$ROUTES"/app-*.yml; do
   case "$voulues" in *" ${nom#app-} "*) ;; *) rm -f "$f" ;; esac
 done
 
-# 5. Disque : images inutilisées depuis plus de 3 jours.
+# 5. Mises à jour automatiques : un nouveau commit sur le dépôt d'une app relance son déploiement.
+python3 -I "$RACINE/plateforme/surveiller.py" || erreurs=1
+
+# 6. Disque : images inutilisées depuis plus de 3 jours.
 docker image prune -af --filter "until=72h" >/dev/null 2>&1 || true
 
-# 6. Signal de vie pour la supervision (Uptime Kuma, sonde « push »).
+# 7. Signal de vie pour la supervision (Uptime Kuma, sonde « push »).
 if [ -n "${HEARTBEAT_URL:-}" ]; then
   statut=up
   [ "$erreurs" = 0 ] || statut=down

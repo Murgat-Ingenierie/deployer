@@ -28,6 +28,14 @@ plafond de dépense) et `APPS_TOKEN` (jeton du compte qui héberge les apps, con
 écriture). Pour les dépôts privés, la VM lit le code avec `/etc/deployer/secrets/github-lecture.token`
 (jeton en lecture seule).
 
+## Mettre à jour une app
+
+Pousser les changements sur le dépôt de l'app (branche principale) suffit : toutes les 5 minutes,
+le serveur regarde si le dépôt de chaque app a un nouveau commit et relance alors le bouton
+« Déployer » pour elle (`plateforme/surveiller.py`). Le tableau affiche « Nouvelle version repérée » ;
+la nouvelle version est en ligne 5 à 10 minutes après l'envoi. Une app relue ou publique attend
+toujours qu'un référent fusionne sa branche `revue/<nom>`. Le bouton reste utilisable à la main.
+
 ## Faire publier une app par Claude
 
 `GUIDE-CLAUDE.md` est la consigne à donner au Claude de la personne qui a fait l'app : il prépare

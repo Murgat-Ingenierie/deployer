@@ -1,0 +1,61 @@
+# Mises à jour automatiques : quand le dépôt GitHub d'une app reçoit un nouveau commit sur sa branche
+# principale, relance pour elle le bouton « Déployer » (même chemin qu'un clic : secrets cherchés,
+# préparation, vérification, fiche mise à jour). Lancé par synchro.sh à chaque passage, en root.
+# Rien sans le jeton GitHub du tableau (lancer des workflows) : les mises à jour restent alors manuelles.
+import base64, glob, json, os, re, subprocess, time, urllib.error, urllib.request
+
+RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SECRETS, SUIVI = "/etc/deployer/secrets", "/var/lib/deployer/auto"
+ATTENTE = 20 * 60  # un déploiement dure quelques minutes : pas de deuxième relance avant
+
+
+def jeton_actions():
+    try:
+        for ligne in open(f"{SECRETS}/tableau.env"):
+            if ligne.startswith("GITHUB_TOKEN="):
+                return ligne.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    return ""
+
+
+def tete(depot):  # dernier commit de la branche principale, lu avec le jeton de lecture s'il existe
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_COUNT": "0"}
+    if os.path.exists(f"{SECRETS}/github-lecture.token"):
+        jeton = open(f"{SECRETS}/github-lecture.token").read().strip()
+        entete = "Authorization: Basic " + base64.b64encode(f"x-access-token:{jeton}".encode()).decode()
+        env.update({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.extraHeader", "GIT_CONFIG_VALUE_0": entete})
+    sortie = subprocess.run(["git", "ls-remote", f"https://github.com/{depot}.git", "HEAD"],
+                            env=env, capture_output=True, text=True, timeout=30).stdout.split()
+    return sortie[0] if sortie else None
+
+
+jeton = jeton_actions()
+if not jeton:
+    raise SystemExit(0)
+os.makedirs(SUIVI, mode=0o755, exist_ok=True)
+for chemin in sorted(glob.glob(f"{RACINE}/catalogue/*.json")):
+    try:
+        fiche = json.load(open(chemin))
+        nom, depot = fiche["nom"], fiche.get("depot")
+        if not depot or fiche.get("active") is False or not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", depot):
+            continue
+        commit = tete(depot)
+        if not commit or commit == fiche.get("commit"):
+            continue
+        suivi = f"{SUIVI}/{nom}.json"
+        deja = json.load(open(suivi)) if os.path.exists(suivi) else {}
+        if deja.get("commit") == commit or time.time() - deja.get("quand", 0) < ATTENTE:
+            continue
+        acces = "public" if fiche.get("voie") == "publique" else "keycloak"
+        requete = urllib.request.Request(
+            "https://api.github.com/repos/Murgat-Ingenierie/deployer/actions/workflows/deployer.yml/dispatches",
+            method="POST", data=json.dumps({"ref": "main", "inputs": {"depot": depot, "acces": acces}}).encode(),
+            headers={"Authorization": f"Bearer {jeton}", "Accept": "application/vnd.github+json",
+                     "X-GitHub-Api-Version": "2022-11-28"})
+        urllib.request.urlopen(requete, timeout=15).close()
+        with open(suivi, "w") as f:
+            json.dump({"commit": commit, "quand": time.time()}, f)
+        print(f"{nom} : nouvelle version {commit[:12]} sur {depot}, déploiement relancé", flush=True)
+    except (OSError, ValueError, KeyError, urllib.error.URLError, subprocess.SubprocessError) as e:
+        print(f"{os.path.basename(chemin)} : mise à jour automatique impossible ({e})", flush=True)

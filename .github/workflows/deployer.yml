@@ -111,7 +111,7 @@ jobs:
               sys.exit("nom invalide")
           chemin = f"catalogue/{nom}.json"
           ancienne = json.load(open(chemin)) if os.path.exists(chemin) else {}
-          if ancienne and ancienne.get("depot") != depot:
+          if ancienne.get("depot") and ancienne["depot"] != depot:  # une app d'essai sans dépôt peut être remplacée
               with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as s:
                   s.write(f"## Le nom « {nom} » est déjà pris par une autre app : change « nom » dans deploy.json, puis relance.\n")
               sys.exit(1)
@@ -127,7 +127,7 @@ jobs:
               "commit": commit,
               "voie": voie,
               "donnees": d["donnees"],
-              "proprietaire": ancienne.get("proprietaire", os.environ["GITHUB_ACTOR"]),
+              "proprietaire": ancienne.get("proprietaire") if ancienne.get("depot") else os.environ["GITHUB_ACTOR"],
               # Noms et descriptions des réglages attendus ; les valeurs se posent dans le tableau de bord.
               "variables": [{"nom": v["nom"], "secret": bool(v.get("secret")), "obligatoire": bool(v.get("obligatoire")),
                              "description": str(v.get("description") or "")[:200]}

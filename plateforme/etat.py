@@ -154,6 +154,12 @@ for chemin in sorted(glob.glob(os.path.join(RACINE, "catalogue", "*.json"))):
         app["renseignees"] = sorted({l.split("=", 1)[0] for l in open(f"/etc/deployer/secrets/{nom}.env").read().splitlines() if "=" in l})
     except OSError:
         app["renseignees"] = []
+    try:  # nouvelle version repérée sur GitHub, en cours de déploiement (surveiller.py)
+        suivi = json.load(open(f"/var/lib/deployer/auto/{nom}.json"))
+        if suivi.get("commit") != fiche.get("commit"):
+            app["nouvelle_version"] = {"commit": suivi["commit"], "quand": suivi["quand"]}
+    except (OSError, ValueError, KeyError):
+        pass
     app.update(conteneur(f"app-{nom}", stats))
     image = docker("inspect", "-f", "{{.Config.Image}}", f"app-{nom}").strip()
     app["image"], app["techno"] = image, techno(image) if image else ""
