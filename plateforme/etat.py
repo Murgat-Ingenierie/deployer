@@ -1,7 +1,7 @@
 # Écrit l'état de la plateforme pour le tableau de bord : pour chaque app du catalogue, santé
 # (/healthz), conso (docker stats), techno (versions posées par l'image officielle) et fiche.
 # Lancé chaque minute par deployer-etat.timer, en root (accès à Docker) ; ne modifie rien d'autre.
-import datetime, glob, json, os, re, subprocess, time, urllib.error, urllib.request
+import datetime, glob, json, os, re, socket, ssl, subprocess, time, urllib.error, urllib.request
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SORTIE = "/var/lib/deployer/etat/etat.json"
@@ -54,9 +54,60 @@ def conteneur(nom, stats):
     if not c:
         return {"etat": "absente"}
     s = stats.get(nom, {})
-    return {"etat": c["State"]["Status"], "depuis": c["State"]["StartedAt"], "redemarrages": c["RestartCount"],
+    return {"etat": c["State"]["Status"], "depuis": c["State"]["StartedAt"], "cree": c["Created"], "redemarrages": c["RestartCount"],
             "cpu": s.get("CPUPerc"), "memoire": s.get("MemUsage"), "memoire_pct": s.get("MemPerc"),
             "ip": next((n["IPAddress"] for n in c["NetworkSettings"]["Networks"].values() if n.get("IPAddress")), None)}
+
+
+def processeur():  # occupation sur une seconde, tous processeurs confondus, d'après /proc/stat
+    def lire():
+        v = [int(x) for x in open("/proc/stat").readline().split()[1:]]
+        return sum(v), v[3] + v[4]  # total, inactif (idle + iowait)
+    total1, inactif1 = lire()
+    time.sleep(1)
+    total2, inactif2 = lire()
+    return round(100 * (1 - (inactif2 - inactif1) / max(total2 - total1, 1)), 1)
+
+
+def memoire():
+    m = {}
+    for ligne in open("/proc/meminfo"):
+        cle, valeur = ligne.split(":", 1)
+        m[cle] = int(valeur.split()[0]) * 1024
+    return {"total": m["MemTotal"], "disponible": m["MemAvailable"], "echange_total": m["SwapTotal"], "echange_libre": m["SwapFree"]}
+
+
+def disques():
+    vus, liste = set(), []
+    for point in ("/", "/var/lib/docker", "/srv"):
+        if not os.path.exists(point) or os.stat(point).st_dev in vus:
+            continue
+        vus.add(os.stat(point).st_dev)
+        f = os.statvfs(point)
+        total = f.f_blocks * f.f_frsize
+        liste.append({"point": point, "total": total, "utilise": total - f.f_bfree * f.f_frsize, "disponible": f.f_bavail * f.f_frsize})
+    return liste
+
+
+def taille_docker(texte):  # « 1.321GB » : unités décimales de docker system df
+    m = re.match(r"([\d.]+)\s*([kMGT]?B)", texte or "")
+    return float(m.group(1)) * {"B": 1, "kB": 1e3, "MB": 1e6, "GB": 1e9, "TB": 1e12}[m.group(2)] if m else None
+
+
+def certificat(hote):  # fin de validité du certificat que voient les navigateurs (celui du VPS)
+    try:
+        contexte = ssl.create_default_context()
+        with socket.create_connection((hote, 443), timeout=5) as brut, contexte.wrap_socket(brut, server_hostname=hote) as tls:
+            fin = ssl.cert_time_to_seconds(tls.getpeercert()["notAfter"])
+        return datetime.datetime.fromtimestamp(fin, datetime.timezone.utc).isoformat()
+    except (OSError, KeyError, ValueError):
+        return None
+
+
+def systemd(unite, *proprietes):
+    sortie = subprocess.run(["systemctl", "show", "--timestamp=unix", unite, "--property=" + ",".join(proprietes)],
+                            capture_output=True, text=True, timeout=30).stdout
+    return dict(l.split("=", 1) for l in sortie.splitlines() if "=" in l)
 
 
 conf = {}
@@ -89,6 +140,8 @@ for chemin in sorted(glob.glob(os.path.join(RACINE, "catalogue", "*.json"))):
     app.update(conteneur(f"app-{nom}", stats))
     image = docker("inspect", "-f", "{{.Config.Image}}", f"app-{nom}").strip()
     app["image"], app["techno"] = image, techno(image) if image else ""
+    if image:
+        app["image_taille"] = int(docker("image", "inspect", "-f", "{{.Size}}", image).strip() or 0)
     if not app["active"]:
         app["sante"] = "désactivée"
     elif app["etat"] == "running" and app.get("ip"):
@@ -106,14 +159,48 @@ for nom in PLATEFORME:
     composant.pop("ip", None)
     plateforme.append(composant)
 
-journal = subprocess.run(["journalctl", "-u", "deployer-synchro.service", "--since", "-24h", "-o", "cat", "--no-pager"],
+journal = subprocess.run(["journalctl", "-u", "deployer-synchro.service", "--since", "-7d", "-o", "cat", "--no-pager"],
                          capture_output=True, text=True, timeout=30).stdout
-evenements = [l for l in journal.splitlines() if re.match(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} ", l)][-15:]
+evenements = [l for l in journal.splitlines() if re.match(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} ", l)][-80:]
+
+secrets = "/etc/deployer/secrets"
+synchro = systemd("deployer-synchro.service", "Result", "ExecMainExitTimestamp")
+os_release = dict(l.strip().split("=", 1) for l in open("/etc/os-release") if "=" in l)
+serveur = {
+    "nom": os.uname().nodename,
+    "adresse": (subprocess.run(["hostname", "-I"], capture_output=True, text=True).stdout.split() or [None])[0],
+    "systeme": os_release.get("PRETTY_NAME", "").strip('"'),
+    "noyau": os.uname().release,
+    "docker": docker("version", "--format", "{{.Server.Version}}").strip(),
+    "processeurs": os.cpu_count(),
+    "charge": [round(c, 2) for c in os.getloadavg()],
+    "processeur_pct": processeur(),
+    "memoire": memoire(),
+    "disques": disques(),
+    "allume_depuis_s": float(open("/proc/uptime").read().split()[0]),
+    "redemarrage_requis": os.path.exists("/run/reboot-required"),
+    "certificat_https": certificat(f"tableau.{conf.get('DOMAINE_INTERNE')}"),
+    "donnees_apps": taille("/srv/apps") if os.path.isdir("/srv/apps") else 0,
+    "docker_disque": {d.get("Type"): taille_docker(d.get("Size")) for d in
+                      (json.loads(l) for l in docker("system", "df", "--format", "{{json .}}").splitlines() if l.strip())},
+    "synchro": {"resultat": synchro.get("Result"), "fin": synchro.get("ExecMainExitTimestamp", "").lstrip("@") or None},
+}
+reglages = {
+    "keycloak": os.path.exists(f"{secrets}/oauth2-proxy.env"),
+    "keycloak_relue": os.path.exists(f"{secrets}/oauth2-proxy-relue.env"),
+    "certificats_ovh": os.path.exists(f"{secrets}/traefik-ovh.env"),
+    "jeton_lecture": os.path.exists(f"{secrets}/github-lecture.token"),
+    "domaine_interne": conf.get("DOMAINE_INTERNE"),
+    "domaine_public": conf.get("DOMAINE_PUBLIC") or None,
+    "supervision": bool(conf.get("HEARTBEAT_URL")),
+    "sauvegardes": os.path.exists("/etc/systemd/system/deployer-sauvegarde.timer"),
+}
 
 os.makedirs(os.path.dirname(SORTIE), mode=0o755, exist_ok=True)
 temporaire = SORTIE + ".tmp"
 with open(temporaire, "w") as f:
     json.dump({"genere": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
-               "apps": apps, "plateforme": plateforme, "evenements": evenements[::-1]}, f, ensure_ascii=False)
+               "apps": apps, "plateforme": plateforme, "evenements": evenements[::-1],
+               "serveur": serveur, "reglages": reglages}, f, ensure_ascii=False)
 os.chmod(temporaire, 0o644)
 os.replace(temporaire, SORTIE)

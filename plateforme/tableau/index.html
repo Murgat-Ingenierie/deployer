@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Apps Charles Murgat</title>
-  <meta name="description" content="L'état des apps de la plateforme : en ligne, en panne ou en pause.">
+  <meta name="description" content="Les apps de la plateforme et le serveur qui les fait tourner : état, consommation, réglages.">
   <meta name="theme-color" content="#EEF1EF" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0F1514" media="(prefers-color-scheme: dark)">
   <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
@@ -30,6 +30,8 @@
       --pause: #646E6A;
       --attente: #8F5400;
       --sur-encre: #EEF1EF;
+      /* La vague du logo Charles Murgat : séparateur et repère de la section ouverte. */
+      --vague: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='20' viewBox='0 0 80 20'%3E%3Cpath d='M-40 10 Q-20 2 0 10 T40 10 T80 10 T120 10' fill='none' stroke='black' stroke-width='6'/%3E%3C/svg%3E");
     }
     @media (prefers-color-scheme: dark) {
       :root {
@@ -54,225 +56,216 @@
       font: 400 16px/1.5 "Atkinson Hyperlegible Next", system-ui, sans-serif;
       font-variant-numeric: tabular-nums;
     }
-    main {
-      max-width: 880px;
-      margin: 0 auto;
-      padding: max(20px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 64px max(16px, env(safe-area-inset-left));
-    }
     a { color: inherit; text-underline-offset: 3px; }
-    :focus-visible { outline: 3px solid var(--encre); outline-offset: 3px; border-radius: 4px; }
+    :focus-visible { outline: 3px solid var(--encre); outline-offset: 3px; border-radius: 6px; }
+    h1:focus { outline: none; }
 
-    /* En-tête : la marque Charles Murgat, et de quoi agir sur la page. */
-    .entete { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-    .marque { height: 34px; width: auto; flex: none; }
-    .entete__nom { font-weight: 700; font-size: 18px; margin: 0; flex: 1 1 auto; }
-    .entete__liens { display: flex; gap: 16px; align-items: center; font-size: 14px; }
-    .qui { color: var(--brume); font-size: 14px; flex-basis: 100%; margin: -4px 0 0 46px; }
-
-    /* La réponse : la seule chose en grand. */
-    .reponse { margin: 40px 0 0; }
-    .reponse h1 {
-      font-size: clamp(36px, 7vw, 56px);
-      line-height: 1.05;
-      font-weight: 800;
-      letter-spacing: -0.02em;
-      margin: 0;
+    /* Barre du haut : la marque et le menu des quatre sections. */
+    .barre { position: sticky; top: 0; z-index: 5; background: var(--galet); }
+    .barre__dedans {
+      max-width: 960px; margin: 0 auto; display: flex; align-items: center; gap: 16px;
+      padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 12px max(16px, env(safe-area-inset-left));
     }
-    .reponse[data-ton="alerte"] h1 { color: var(--alerte); }
-    .reponse[data-ton="attente"] h1 { color: var(--attente); }
-    .reponse p { margin: 12px 0 0; font-size: 18px; color: var(--brume); max-width: 60ch; }
+    .marque-lien { display: flex; align-items: center; gap: 10px; margin-right: auto; text-decoration: none; font-weight: 700; font-size: 18px; }
+    .marque { height: 32px; width: auto; flex: none; }
+    .menu { display: flex; gap: 4px; }
+    .menu a {
+      position: relative; display: flex; align-items: center; gap: 8px;
+      padding: 8px 12px 12px; border-radius: 10px;
+      color: var(--brume); font-weight: 700; text-decoration: none;
+    }
+    .menu a:hover { color: var(--encre); }
+    .menu a[aria-current="page"] { color: var(--encre); }
+    .menu a[aria-current="page"]::after {
+      content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 8px;
+      background: currentColor;
+      -webkit-mask: var(--vague) repeat-x left center / 32px 8px;
+      mask: var(--vague) repeat-x left center / 32px 8px;
+    }
+    .menu svg { width: 20px; height: 20px; flex: none; }
+
+    main { max-width: 960px; margin: 0 auto; padding: 8px max(16px, env(safe-area-inset-right)) 72px max(16px, env(safe-area-inset-left)); }
+
+    /* La phrase-réponse de chaque section : la seule chose en grand. */
+    .phrase { margin: 28px 0 0; }
+    .phrase h1 { font-size: clamp(34px, 6.5vw, 54px); line-height: 1.06; font-weight: 800; letter-spacing: -0.02em; margin: 0; overflow-wrap: anywhere; }
+    .phrase[data-ton="alerte"] h1 { color: var(--alerte); }
+    .phrase[data-ton="attente"] h1 { color: var(--attente); }
+    .phrase > p { margin: 10px 0 0; font-size: 18px; color: var(--brume); max-width: 62ch; }
     .vague {
-      height: 20px;
-      margin: 28px 0 8px;
-      background: var(--encre);
-      -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='20' viewBox='0 0 80 20'%3E%3Cpath d='M-40 10 Q-20 2 0 10 T40 10 T80 10 T120 10' fill='none' stroke='black' stroke-width='6'/%3E%3C/svg%3E") repeat-x left center / 80px 20px;
-      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='20' viewBox='0 0 80 20'%3E%3Cpath d='M-40 10 Q-20 2 0 10 T40 10 T80 10 T120 10' fill='none' stroke='black' stroke-width='6'/%3E%3C/svg%3E") repeat-x left center / 80px 20px;
+      height: 20px; margin: 26px 0 4px; background: var(--encre);
+      -webkit-mask: var(--vague) repeat-x left center / 80px 20px;
+      mask: var(--vague) repeat-x left center / 80px 20px;
     }
+    .retour { display: inline-block; margin-top: 20px; font-weight: 700; }
 
-    /* Bandeaux : demande en cours, hors connexion, session expirée. */
-    .bandeau {
-      margin: 16px 0 0;
-      padding: 12px 16px;
-      border-radius: 10px;
-      background: var(--ecume);
-      border-left: 6px solid var(--attente);
-    }
+    .bandeau { margin: 14px 0 0; padding: 12px 16px; border-radius: 12px; background: var(--ecume); border-left: 6px solid var(--attente); }
     .bandeau[data-ton="alerte"] { border-left-color: var(--alerte); }
     .bandeau[data-ton="vif"] { border-left-color: var(--vif); }
-    .bandeau button { margin-left: 8px; }
 
-    /* Les apps, rangées par état. */
-    h2 { font-size: 20px; font-weight: 700; margin: 40px 0 12px; }
+    h2 { font-size: 21px; font-weight: 700; margin: 36px 0 12px; }
     h2 .nombre { color: var(--brume); font-weight: 400; }
+    .panneau { background: var(--ecume); border-radius: 16px; padding: 18px 20px; }
+    .note { color: var(--brume); font-size: 15px; margin: 8px 0 0; max-width: 64ch; }
+    .panneau > .note:first-child { margin-top: 0; }
+
+    /* Les apps : une ligne chacune, le bord dit l'état. */
     .apps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-    .app {
-      background: var(--ecume);
-      border-radius: 12px;
-      border-left: 8px solid var(--couleur, var(--pause));
-      padding: 16px 18px;
-    }
-    .app[data-etat="ok"] { --couleur: var(--vif); }
-    .app[data-etat="panne"] { --couleur: var(--alerte); }
-    .app[data-etat="pause"] { --couleur: var(--pause); }
-    .app[data-attente] { border-left-color: var(--attente); } /* la demande en cours se voit au bord ; l'état reste juste */
-    .app__ligne { display: flex; gap: 16px; align-items: flex-start; }
+    .app { background: var(--ecume); border-radius: 12px; border-left: 8px solid var(--couleur, var(--pause)); padding: 16px 18px; display: flex; gap: 16px; align-items: flex-start; }
+    .app[data-etat="ok"], .titre-app[data-etat="ok"] { --couleur: var(--vif); }
+    .app[data-etat="panne"], .titre-app[data-etat="panne"] { --couleur: var(--alerte); }
+    .app[data-etat="pause"], .titre-app[data-etat="pause"] { --couleur: var(--pause); }
+    .app[data-attente] { border-left-color: var(--attente); }
     .app__texte { flex: 1 1 auto; min-width: 0; }
     .app__nom { margin: 0; font-size: 21px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
-    .app__etat { margin: 4px 0 0; }
+    .app__nom a { text-decoration: none; }
+    .app__nom a:hover { text-decoration: underline; }
+    .ligne { margin: 4px 0 0; }
+    .petit { font-size: 14px; color: var(--brume); }
     .etat { font-weight: 700; color: var(--couleur); }
-    .etat::before {
-      content: "";
-      display: inline-block;
-      width: 10px; height: 10px;
-      border-radius: 50%;
-      background: currentColor;
-      margin-right: 7px;
-      vertical-align: 1px;
-    }
-    .app__conso { margin: 6px 0 0; font-size: 14px; color: var(--brume); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .jauge { width: 120px; height: 6px; border-radius: 3px; background: var(--trait); overflow: hidden; }
-    .jauge span { display: block; height: 100%; min-width: 3px; background: var(--brume); }
+    .etat::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: currentColor; margin-right: 7px; vertical-align: 1px; }
+    .avertissement { color: var(--attente); font-weight: 700; }
+    .app__boutons { display: flex; gap: 8px; flex: none; }
+    .mini-jauge { display: inline-block; width: 110px; height: 6px; border-radius: 3px; background: var(--trait); overflow: hidden; vertical-align: middle; margin-left: 8px; }
+    .mini-jauge span { display: block; height: 100%; min-width: 3px; background: var(--brume); }
 
-    .bouton, button {
-      font: inherit;
-      font-weight: 700;
-      font-size: 15px;
-      border-radius: 999px;
-      padding: 9px 18px;
-      cursor: pointer;
-      border: 2px solid var(--encre);
-      background: transparent;
-      color: var(--encre);
-      text-decoration: none;
-      display: inline-block;
-      white-space: nowrap;
+    /* Page d'une app. */
+    .titre-app .etat { font-size: 18px; }
+    .titre-app .actions-haut { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+    .faits { display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px; margin: 0; }
+    .faits dt { color: var(--brume); }
+    .faits dd { margin: 0; overflow-wrap: anywhere; }
+    .gerer { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+    .espace { margin-top: 18px; }
+
+    /* Jauges du serveur. */
+    .jauge + .jauge { margin-top: 18px; }
+    .jauge__titre { display: flex; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; }
+    .jauge__titre strong { font-weight: 700; }
+    .jauge__barre { height: 10px; border-radius: 5px; background: var(--trait); overflow: hidden; margin-top: 6px; }
+    .jauge__barre span { display: block; height: 100%; min-width: 4px; border-radius: 5px; background: var(--vif); }
+    .jauge[data-niveau="attente"] .jauge__barre span { background: var(--attente); }
+    .jauge[data-niveau="alerte"] .jauge__barre span { background: var(--alerte); }
+    .barres { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+    .barres li { display: grid; grid-template-columns: minmax(110px, 300px) 1fr 6em; gap: 12px; align-items: center; }
+    .barre-seule { height: 8px; border-radius: 4px; background: var(--trait); overflow: hidden; }
+    .barre-seule span { display: block; height: 100%; min-width: 3px; background: var(--brume); }
+    .valeur { text-align: right; }
+
+    /* Historique et réglages. */
+    .jour { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+    .jour li { display: grid; grid-template-columns: 4.5em 1fr; gap: 12px; }
+    .jour time { color: var(--brume); }
+    .rate { color: var(--alerte); font-weight: 700; }
+    .reglage { display: grid; grid-template-columns: 7.5em 1fr; gap: 4px 16px; padding: 16px 0; border-top: 1px solid var(--trait); }
+    .reglage:first-child { border-top: 0; padding-top: 0; }
+    .reglage:last-child { padding-bottom: 0; }
+    .reglage h3 { margin: 0; font-size: 17px; }
+    .reglage p { margin: 4px 0 0; color: var(--brume); }
+    .reglage ol { margin: 8px 0 0; padding-left: 20px; color: var(--brume); }
+    .statut { font-weight: 700; font-size: 14px; padding: 3px 10px; border-radius: 999px; width: fit-content; height: fit-content; white-space: nowrap; }
+    .statut[data-ton="vif"] { color: var(--vif); background: color-mix(in srgb, var(--vif) 13%, transparent); }
+    .statut[data-ton="attente"] { color: var(--attente); background: color-mix(in srgb, var(--attente) 15%, transparent); }
+
+    .bouton {
+      font: inherit; font-weight: 700; font-size: 15px; line-height: 1.2;
+      display: inline-block; white-space: nowrap; text-align: center; text-decoration: none; cursor: pointer;
+      border-radius: 999px; padding: 9px 18px; border: 2px solid var(--encre); background: transparent; color: var(--encre);
     }
     .bouton--plein { background: var(--encre); color: var(--sur-encre); }
     .bouton--danger { border-color: var(--alerte); color: var(--alerte); }
     .bouton--danger.bouton--plein { background: var(--alerte); color: #fff; }
-    .lien-bouton { border: 0; padding: 0; font-weight: 700; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; border-radius: 4px; }
-
-    details > summary { cursor: pointer; font-weight: 700; width: fit-content; }
-    .app__details { margin-top: 10px; font-size: 15px; }
-    .app__details > summary { font-size: 14px; color: var(--brume); }
-    .faits { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; margin: 12px 0 0; }
-    .faits dt { color: var(--brume); }
-    .faits dd { margin: 0; overflow-wrap: anywhere; }
-    .avertissement { color: var(--attente); font-weight: 700; }
-    .app__actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--trait); }
-
-    .bloc { background: var(--ecume); border-radius: 12px; padding: 14px 18px; margin-top: 40px; }
-    .bloc > summary { font-size: 18px; }
-    .services, .historique { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
-    .services li { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-    .historique li { display: grid; grid-template-columns: 7.5em 1fr; gap: 12px; font-size: 15px; }
-    .historique time { color: var(--brume); }
     .vide { color: var(--brume); }
 
-    dialog {
-      border: 0;
-      border-radius: 16px;
-      padding: 24px;
-      max-width: min(460px, calc(100vw - 32px));
-      background: var(--ecume);
-      color: var(--encre);
-    }
+    dialog { border: 0; border-radius: 18px; padding: 24px; max-width: min(480px, calc(100vw - 32px)); background: var(--ecume); color: var(--encre); }
     dialog::backdrop { background: rgb(15 21 20 / 0.55); }
     dialog h2 { margin: 0 0 8px; font-size: 22px; }
-    dialog p { margin: 0; color: var(--brume); }
-    .dialogue__boutons { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 22px; }
+    dialog p { margin: 0 0 8px; color: var(--brume); }
+    dialog ol { margin: 8px 0; padding-left: 22px; color: var(--brume); }
+    .dialogue__boutons { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 20px; }
 
-    @media (max-width: 560px) {
-      .app__ligne { flex-direction: column; gap: 12px; }
-      .app__ligne .bouton { width: 100%; text-align: center; }
-      .faits { grid-template-columns: 1fr; gap: 2px; }
-      .faits dd { margin-bottom: 8px; }
-      .qui { margin-left: 0; }
-    }
-    @media (prefers-reduced-motion: no-preference) {
-      .app, .bandeau { transition: border-color .4s; }
+    @media (max-width: 759px) {
+      .menu {
+        position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; justify-content: space-around;
+        background: var(--ecume); border-top: 1px solid var(--trait);
+        padding: 4px max(4px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
+      }
+      .menu a { flex: 1 1 0; flex-direction: column; gap: 2px; font-size: 12px; padding: 10px 4px 6px; }
+      .menu a[aria-current="page"]::after { top: 0; bottom: auto; left: 28%; right: 28%; }
+      main { padding-bottom: 104px; }
+      .app { flex-direction: column; gap: 12px; }
+      .app__boutons { width: 100%; }
+      .app__boutons .bouton { flex: 1 1 0; }
+      .faits { grid-template-columns: 1fr; gap: 0; }
+      .faits dd { margin-bottom: 10px; }
+      .barres li { grid-template-columns: 1fr 5.5em; }
+      .barre-seule { grid-column: 1 / -1; grid-row: 2; }
+      .reglage { grid-template-columns: 1fr; }
     }
   </style>
 </head>
 <body>
-<main>
-  <header class="entete">
-    <svg class="marque" viewBox="0 0 129.63 141.23" aria-hidden="true" fill="currentColor"><g><g><g><circle cx="117.08" cy="17.18" r="3.52"></circle><circle cx="13.01" cy="104.27" r="3.52"></circle><path d="M129.54,72.55c0-.65-.15-.77-.77-.47C126.9,73,125,74,123.16,75c-3.21,1.79-6.44,3.55-9.73,5.22a47.37,47.37,0,0,1-7.06,2.85A41.14,41.14,0,0,1,98,84.78a43.69,43.69,0,0,1-10.35-.09,38.59,38.59,0,0,1-9.59-2.48,59.09,59.09,0,0,1-6.29-2.93c-3.38-1.86-6.68-3.82-10.05-5.7a58.35,58.35,0,0,0-7.17-3.44,49.86,49.86,0,0,0-17.47-3.46,58.67,58.67,0,0,0-9.37.58,49.7,49.7,0,0,0-14.8,4.66c-4.29,2-8.25,4.63-12.38,7a.85.85,0,0,0-.51.9c0,3.34,0,6.69,0,10,0,.21-.08.47.22.67a5.23,5.23,0,0,1,1.39-.83,19.86,19.86,0,0,0,2.58-1.26c1.45-1,3-1.75,4.52-2.65C10,85,11.38,84.3,12.66,83.51A46.82,46.82,0,0,1,22.33,79a35.1,35.1,0,0,1,4.89-1.27,37.72,37.72,0,0,1,5.7-.77A45.24,45.24,0,0,1,43,77.48a46.47,46.47,0,0,1,9.29,2.7c1.62.66,3.15,1.49,4.71,2.29a59.14,59.14,0,0,1,5.19,2.86c2.65,1.7,5.45,3.14,8.23,4.59a47.48,47.48,0,0,0,12.15,4.29,37.15,37.15,0,0,0,6.54.9,90.36,90.36,0,0,0,9.16-.1,47.28,47.28,0,0,0,7.59-1.23,58.32,58.32,0,0,0,14.3-5.71c2.93-1.59,5.83-3.22,8.75-4.79a1,1,0,0,0,.65-1Q129.51,77.4,129.54,72.55Z"></path><path d="M129.54,103.43c0-3.37,0-6.75,0-10.11,0-.41-.12-.49-.51-.32-2.54,1.19-5,2.39-7.47,3.77-3,1.7-5.9,3.38-9,4.89a51.1,51.1,0,0,1-7.74,2.82,37.79,37.79,0,0,1-10,1.47,42.59,42.59,0,0,1-14.08-1.83,52.33,52.33,0,0,1-8.6-3.67c-2.63-1.37-5.12-3-7.7-4.42a39.68,39.68,0,0,0-4.76-2.6c-1.88-.78-3.67-1.77-5.59-2.5a51.23,51.23,0,0,0-9.65-2.63,50.73,50.73,0,0,0-6.73-.63,52.46,52.46,0,0,0-12.93,1.08,48,48,0,0,0-5.89,1.63c-1.51.54-2.93,1.24-4.41,1.81a38.39,38.39,0,0,0-4,1.94c-2.75,1.42-5.28,3.21-8.07,4.55-.72.35-1.36.86-2,1.26-.34.19-.31.49-.31.78v10.11c0,.4,0,.65.57.34C3,110,5.35,108.72,7.64,107.33c.45-.26.59-.42.29-.92a4.68,4.68,0,0,1,.14-5.16c2.21-3.43,7.58-3.7,10.34-.51a14.48,14.48,0,0,1,3,5.57,33.94,33.94,0,0,1,1.12,7.12l-.46,6.67a36.8,36.8,0,0,1-1.1,4.84c-.12.42,0,.48.34.61a40.93,40.93,0,0,0,8.76,2.28c1.19.17,1.17.19,1.45-.89A43.53,43.53,0,0,0,33,117.53c.4-6.5-.15-12.84-3.23-18.79-.18-.35-.22-.54.3-.55s1.17-.12,1.75-.18a42.62,42.62,0,0,1,19.57,2.7,88.37,88.37,0,0,1,12,6.26,82.65,82.65,0,0,0,11.34,5.75,50.56,50.56,0,0,1,13.26-3c1.82-.16,3.68-.24,5.51-.24,1.19,0,2.4,0,3.6.1a54.45,54.45,0,0,1,13.67,2.51c.56.18,1.12.38,1.69.59l1.89-.74c1.52-.6,3-1.31,4.43-2,1-.48,1.87-1,2.78-1.54,2.5-1.47,5.06-2.82,7.61-4.2A.81.81,0,0,0,129.54,103.43Z"></path><path d="M129.53,130.73c0-1.82,0-3.31,0-4.79a1.21,1.21,0,0,0-.67-1.31c-.35-.19-.74-.32-1.09-.52-1.33-.77-2.67-1.5-4-2.23-2.3-1.24-4.56-2.57-6.93-3.71-1.87-.89-3.77-1.72-5.73-2.43l-.58-.2c-.35-.13-.7-.24-1-.36-.93-.29-1.86-.56-2.79-.8l-.17,0a52.18,52.18,0,0,0-9.65-1.45c-1.14-.06-2.27-.1-3.41-.1-1.74,0-3.47.08-5.21.23a49.63,49.63,0,0,0-17.61,5.09c-4.38,2.15-8.5,4.74-12.81,7-.22.13-.44.26-.67.38a43.56,43.56,0,0,1-41,.9c-2.47-1.24-4.85-2.62-7.22-4-1.4-.83-2.75-1.74-4.23-2.44-1.27-.63-2.51-1.33-3.74-2-.24-.13-.38-.4-.74-.24s-.21.43-.21.66c0,3.27,0,6.52,0,9.8a1,1,0,0,0,.64,1,34.62,34.62,0,0,1,3.15,1.79c1.55.83,3,1.8,4.57,2.67,2.42,1.39,5,2.55,7.48,3.73A40.54,40.54,0,0,0,23.67,140a37.11,37.11,0,0,0,8.08,1.12,76,76,0,0,0,8.67,0A62.87,62.87,0,0,0,47.11,140a46.62,46.62,0,0,0,11.83-4.27c2.23-1.14,4.51-2.25,6.64-3.56,1.53-.92,3.06-1.84,4.59-2.73a58.56,58.56,0,0,1,5.28-2.74,41.14,41.14,0,0,1,8.25-2.8,52.24,52.24,0,0,1,7-1,32,32,0,0,1,7.38.2c1.9.28,3.8.54,5.66,1a45.69,45.69,0,0,1,10,3.69c2.51,1.21,4.89,2.66,7.31,4,1.61.89,3.18,1.83,4.82,2.66a24.85,24.85,0,0,0,3.18,1.47c.33.12.64.12.59-.29C129.4,133.89,129.63,132.14,129.53,130.73Z"></path><path d="M0,48.49c1.15-.59,2.27-1,3.33-1.64,3.46-2.06,7-4,10.5-6a45.9,45.9,0,0,1,5.51-2.68,37.93,37.93,0,0,1,8.56-2.49A63.74,63.74,0,0,1,35.36,35a39,39,0,0,1,4.82.29,32.43,32.43,0,0,1,4.19.54A45.48,45.48,0,0,1,54.44,39.2a11.19,11.19,0,0,1,1.57.73c1.42.94,3,1.74,4.44,2.58,1.83,1,3.62,2.14,5.48,3.15s3.47,2,5.32,2.78,3.83,1.63,5.81,2.31a50.14,50.14,0,0,0,5.56,1.59,36.71,36.71,0,0,0,7.26.82A82.92,82.92,0,0,0,99.21,53a52.75,52.75,0,0,0,8-1.48c5.37-1.39,10.23-3.87,15-6.46,2.2-1.18,4.35-2.44,6.53-3.65a1.09,1.09,0,0,0,.72-1.11c0-3,0-6,0-9,0-1.33,0-1.33-1.26-.85a5.89,5.89,0,0,0-.59.21c-3.36,1.82-6.71,3.66-10.06,5.49a70,70,0,0,1-8.38,4c-.65.26-1.33.52-2,.73s-1.39.45-2.1.64A40.5,40.5,0,0,1,96.63,43,43.69,43.69,0,0,1,80.7,41.28,56.27,56.27,0,0,1,69,35.87c-3.74-2.17-7.42-4.42-11.34-6.28a49.76,49.76,0,0,0-23.88-4.78,49.31,49.31,0,0,0-16.31,3.24,77.67,77.67,0,0,0-10.6,5.2c-2.13,1.24-4.24,2.53-6.36,3.8a.83.83,0,0,0-.51.76C0,41.34,0,44.86,0,48.49Z"></path><path d="M129.54,51.55c0-.68-.19-.74-.77-.45-2.19,1.06-4.35,2.15-6.47,3.31-2.41,1.33-4.8,2.71-7.27,4-2.11,1.06-4.22,2.09-6.43,3a39.26,39.26,0,0,1-11.14,2.56,43.15,43.15,0,0,1-16.68-1.64,46.45,46.45,0,0,1-5.06-2c-1.43-.63-2.81-1.35-4.17-2.08-1.93-1-3.8-2.14-5.63-3.34-1-.62-2.15-1.11-3.2-1.72a53,53,0,0,0-5.44-2.83,35.32,35.32,0,0,0-4.77-1.89c-1.72-.49-3.41-1.08-5.15-1.48a55.94,55.94,0,0,0-10.23-1.22,54,54,0,0,0-6.61.26A46,46,0,0,0,20,48.11a48.83,48.83,0,0,0-6.55,2.61c-1.36.67-2.77,1.27-4.06,2-1.06.57-2.11,1.27-3.16,1.87a37.79,37.79,0,0,1-5.21,3,1.34,1.34,0,0,0-.95,1.48c.08,1.52,0,3.06,0,4.6s0,3.36,0,5.06c0,.55.18.67.7.41,1.12-.58,2.3-1.08,3.39-1.7,2.17-1.24,4.28-2.58,6.48-3.79,1.69-.94,3.42-1.85,5.12-2.78a52.32,52.32,0,0,1,4.83-2.2A40.28,40.28,0,0,1,34.5,55.93a46.21,46.21,0,0,1,6.1.28,36.77,36.77,0,0,1,8.06,1.66,51.79,51.79,0,0,1,10.77,5c2.15,1.3,4.35,2.54,6.54,3.79,1,.59,2.17,1,3.18,1.67a29.62,29.62,0,0,0,4.63,2.27,46,46,0,0,0,5.63,1.91,47.35,47.35,0,0,0,6.34,1.35,47.65,47.65,0,0,0,6.09.38,59.32,59.32,0,0,0,10.06-.53,48.1,48.1,0,0,0,8.68-2.23c1.62-.63,3.31-1.12,4.84-1.9,1.93-1,3.9-1.89,5.77-3,2.54-1.5,5.18-2.87,7.78-4.29a.89.89,0,0,0,.57-.9C129.53,58.08,129.52,54.82,129.54,51.55Z"></path><path d="M129.52,22.58c0-3.16,0-6.33,0-9.5,0-.87-.49-1.17-1.15-1.46a6.29,6.29,0,0,1-.71-.3c-2-1.15-4.08-2.31-6.13-3.44a64.08,64.08,0,0,0-6.15-3.2c-1.68-.69-3.35-1.42-5.09-2A53.5,53.5,0,0,0,96.17.07,56.7,56.7,0,0,0,86,.48,48.55,48.55,0,0,0,71.68,4.64c-3.83,1.77-7.42,3.94-11,6.05q-1.95,1.11-3.92,2.19a45.19,45.19,0,0,1-10.4,4.21A41.3,41.3,0,0,1,34.91,18.3a41.81,41.81,0,0,1-5.48-.38,40.91,40.91,0,0,1-11.26-3.4c-2.48-1.17-4.88-2.43-7.25-3.78-3.39-1.9-6.66-4-10.2-5.66C.21,4.84,0,4.76,0,5.45c0,3.34,0,6.69,0,10a.93.93,0,0,0,.57.91c3.33,1.6,6.3,3.77,9.61,5.4,2.09,1,4.11,2.2,6.25,3.11A50.94,50.94,0,0,1,30.2,21.68c1.82-.16,3.67-.24,5.5-.24,1.2,0,2.41,0,3.6.1A55,55,0,0,1,53,24.05c.71.23,1.43.49,2.16.77l1.8-.77c4.51-2,8.68-4.67,13-7.12a51.55,51.55,0,0,1,12.32-5.35,43.31,43.31,0,0,1,9.93-1.39,45.34,45.34,0,0,1,7.72.44c.29,0,1-.11.59.66A30.75,30.75,0,0,0,97,24.91a43.33,43.33,0,0,0,1.36,14.16c.15.62.46.7,1,.6a40.41,40.41,0,0,0,8.76-2.25c.52-.21.67-.4.52-1a31.18,31.18,0,0,1-1-6.73c0-1.68,0-3.37,0-5,.11-.86.19-1.72.33-2.58a22.05,22.05,0,0,1,1-3.87,13,13,0,0,1,2-3.84,7.4,7.4,0,0,1,2.78-2.35,6.92,6.92,0,0,1,7.19.85,5,5,0,0,1,1.29,6.33c-.11.17-.17.3.06.44a15.4,15.4,0,0,0,1.31.85c1.67.89,3.46,1.56,5.07,2.55.21.14.46.33.73.19S129.52,22.81,129.52,22.58Z"></path></g></g></g></svg>
-    <p class="entete__nom">Apps Charles Murgat</p>
-    <div class="entete__liens">
-      <a href="https://github.com/Murgat-Ingenierie/deployer/actions/workflows/deployer.yml" target="_blank" rel="noopener">Déployer une app</a>
-      <button class="lien-bouton" id="actualiser" type="button">Actualiser</button>
-    </div>
-    <p class="qui" id="qui" hidden></p>
-  </header>
+<header class="barre">
+  <div class="barre__dedans">
+    <a class="marque-lien" href="#/apps"><svg class="marque" viewBox="0 0 129.63 141.23" aria-hidden="true" fill="currentColor"><g><g><g><circle cx="117.08" cy="17.18" r="3.52"></circle><circle cx="13.01" cy="104.27" r="3.52"></circle><path d="M129.54,72.55c0-.65-.15-.77-.77-.47C126.9,73,125,74,123.16,75c-3.21,1.79-6.44,3.55-9.73,5.22a47.37,47.37,0,0,1-7.06,2.85A41.14,41.14,0,0,1,98,84.78a43.69,43.69,0,0,1-10.35-.09,38.59,38.59,0,0,1-9.59-2.48,59.09,59.09,0,0,1-6.29-2.93c-3.38-1.86-6.68-3.82-10.05-5.7a58.35,58.35,0,0,0-7.17-3.44,49.86,49.86,0,0,0-17.47-3.46,58.67,58.67,0,0,0-9.37.58,49.7,49.7,0,0,0-14.8,4.66c-4.29,2-8.25,4.63-12.38,7a.85.85,0,0,0-.51.9c0,3.34,0,6.69,0,10,0,.21-.08.47.22.67a5.23,5.23,0,0,1,1.39-.83,19.86,19.86,0,0,0,2.58-1.26c1.45-1,3-1.75,4.52-2.65C10,85,11.38,84.3,12.66,83.51A46.82,46.82,0,0,1,22.33,79a35.1,35.1,0,0,1,4.89-1.27,37.72,37.72,0,0,1,5.7-.77A45.24,45.24,0,0,1,43,77.48a46.47,46.47,0,0,1,9.29,2.7c1.62.66,3.15,1.49,4.71,2.29a59.14,59.14,0,0,1,5.19,2.86c2.65,1.7,5.45,3.14,8.23,4.59a47.48,47.48,0,0,0,12.15,4.29,37.15,37.15,0,0,0,6.54.9,90.36,90.36,0,0,0,9.16-.1,47.28,47.28,0,0,0,7.59-1.23,58.32,58.32,0,0,0,14.3-5.71c2.93-1.59,5.83-3.22,8.75-4.79a1,1,0,0,0,.65-1Q129.51,77.4,129.54,72.55Z"></path><path d="M129.54,103.43c0-3.37,0-6.75,0-10.11,0-.41-.12-.49-.51-.32-2.54,1.19-5,2.39-7.47,3.77-3,1.7-5.9,3.38-9,4.89a51.1,51.1,0,0,1-7.74,2.82,37.79,37.79,0,0,1-10,1.47,42.59,42.59,0,0,1-14.08-1.83,52.33,52.33,0,0,1-8.6-3.67c-2.63-1.37-5.12-3-7.7-4.42a39.68,39.68,0,0,0-4.76-2.6c-1.88-.78-3.67-1.77-5.59-2.5a51.23,51.23,0,0,0-9.65-2.63,50.73,50.73,0,0,0-6.73-.63,52.46,52.46,0,0,0-12.93,1.08,48,48,0,0,0-5.89,1.63c-1.51.54-2.93,1.24-4.41,1.81a38.39,38.39,0,0,0-4,1.94c-2.75,1.42-5.28,3.21-8.07,4.55-.72.35-1.36.86-2,1.26-.34.19-.31.49-.31.78v10.11c0,.4,0,.65.57.34C3,110,5.35,108.72,7.64,107.33c.45-.26.59-.42.29-.92a4.68,4.68,0,0,1,.14-5.16c2.21-3.43,7.58-3.7,10.34-.51a14.48,14.48,0,0,1,3,5.57,33.94,33.94,0,0,1,1.12,7.12l-.46,6.67a36.8,36.8,0,0,1-1.1,4.84c-.12.42,0,.48.34.61a40.93,40.93,0,0,0,8.76,2.28c1.19.17,1.17.19,1.45-.89A43.53,43.53,0,0,0,33,117.53c.4-6.5-.15-12.84-3.23-18.79-.18-.35-.22-.54.3-.55s1.17-.12,1.75-.18a42.62,42.62,0,0,1,19.57,2.7,88.37,88.37,0,0,1,12,6.26,82.65,82.65,0,0,0,11.34,5.75,50.56,50.56,0,0,1,13.26-3c1.82-.16,3.68-.24,5.51-.24,1.19,0,2.4,0,3.6.1a54.45,54.45,0,0,1,13.67,2.51c.56.18,1.12.38,1.69.59l1.89-.74c1.52-.6,3-1.31,4.43-2,1-.48,1.87-1,2.78-1.54,2.5-1.47,5.06-2.82,7.61-4.2A.81.81,0,0,0,129.54,103.43Z"></path><path d="M129.53,130.73c0-1.82,0-3.31,0-4.79a1.21,1.21,0,0,0-.67-1.31c-.35-.19-.74-.32-1.09-.52-1.33-.77-2.67-1.5-4-2.23-2.3-1.24-4.56-2.57-6.93-3.71-1.87-.89-3.77-1.72-5.73-2.43l-.58-.2c-.35-.13-.7-.24-1-.36-.93-.29-1.86-.56-2.79-.8l-.17,0a52.18,52.18,0,0,0-9.65-1.45c-1.14-.06-2.27-.1-3.41-.1-1.74,0-3.47.08-5.21.23a49.63,49.63,0,0,0-17.61,5.09c-4.38,2.15-8.5,4.74-12.81,7-.22.13-.44.26-.67.38a43.56,43.56,0,0,1-41,.9c-2.47-1.24-4.85-2.62-7.22-4-1.4-.83-2.75-1.74-4.23-2.44-1.27-.63-2.51-1.33-3.74-2-.24-.13-.38-.4-.74-.24s-.21.43-.21.66c0,3.27,0,6.52,0,9.8a1,1,0,0,0,.64,1,34.62,34.62,0,0,1,3.15,1.79c1.55.83,3,1.8,4.57,2.67,2.42,1.39,5,2.55,7.48,3.73A40.54,40.54,0,0,0,23.67,140a37.11,37.11,0,0,0,8.08,1.12,76,76,0,0,0,8.67,0A62.87,62.87,0,0,0,47.11,140a46.62,46.62,0,0,0,11.83-4.27c2.23-1.14,4.51-2.25,6.64-3.56,1.53-.92,3.06-1.84,4.59-2.73a58.56,58.56,0,0,1,5.28-2.74,41.14,41.14,0,0,1,8.25-2.8,52.24,52.24,0,0,1,7-1,32,32,0,0,1,7.38.2c1.9.28,3.8.54,5.66,1a45.69,45.69,0,0,1,10,3.69c2.51,1.21,4.89,2.66,7.31,4,1.61.89,3.18,1.83,4.82,2.66a24.85,24.85,0,0,0,3.18,1.47c.33.12.64.12.59-.29C129.4,133.89,129.63,132.14,129.53,130.73Z"></path><path d="M0,48.49c1.15-.59,2.27-1,3.33-1.64,3.46-2.06,7-4,10.5-6a45.9,45.9,0,0,1,5.51-2.68,37.93,37.93,0,0,1,8.56-2.49A63.74,63.74,0,0,1,35.36,35a39,39,0,0,1,4.82.29,32.43,32.43,0,0,1,4.19.54A45.48,45.48,0,0,1,54.44,39.2a11.19,11.19,0,0,1,1.57.73c1.42.94,3,1.74,4.44,2.58,1.83,1,3.62,2.14,5.48,3.15s3.47,2,5.32,2.78,3.83,1.63,5.81,2.31a50.14,50.14,0,0,0,5.56,1.59,36.71,36.71,0,0,0,7.26.82A82.92,82.92,0,0,0,99.21,53a52.75,52.75,0,0,0,8-1.48c5.37-1.39,10.23-3.87,15-6.46,2.2-1.18,4.35-2.44,6.53-3.65a1.09,1.09,0,0,0,.72-1.11c0-3,0-6,0-9,0-1.33,0-1.33-1.26-.85a5.89,5.89,0,0,0-.59.21c-3.36,1.82-6.71,3.66-10.06,5.49a70,70,0,0,1-8.38,4c-.65.26-1.33.52-2,.73s-1.39.45-2.1.64A40.5,40.5,0,0,1,96.63,43,43.69,43.69,0,0,1,80.7,41.28,56.27,56.27,0,0,1,69,35.87c-3.74-2.17-7.42-4.42-11.34-6.28a49.76,49.76,0,0,0-23.88-4.78,49.31,49.31,0,0,0-16.31,3.24,77.67,77.67,0,0,0-10.6,5.2c-2.13,1.24-4.24,2.53-6.36,3.8a.83.83,0,0,0-.51.76C0,41.34,0,44.86,0,48.49Z"></path><path d="M129.54,51.55c0-.68-.19-.74-.77-.45-2.19,1.06-4.35,2.15-6.47,3.31-2.41,1.33-4.8,2.71-7.27,4-2.11,1.06-4.22,2.09-6.43,3a39.26,39.26,0,0,1-11.14,2.56,43.15,43.15,0,0,1-16.68-1.64,46.45,46.45,0,0,1-5.06-2c-1.43-.63-2.81-1.35-4.17-2.08-1.93-1-3.8-2.14-5.63-3.34-1-.62-2.15-1.11-3.2-1.72a53,53,0,0,0-5.44-2.83,35.32,35.32,0,0,0-4.77-1.89c-1.72-.49-3.41-1.08-5.15-1.48a55.94,55.94,0,0,0-10.23-1.22,54,54,0,0,0-6.61.26A46,46,0,0,0,20,48.11a48.83,48.83,0,0,0-6.55,2.61c-1.36.67-2.77,1.27-4.06,2-1.06.57-2.11,1.27-3.16,1.87a37.79,37.79,0,0,1-5.21,3,1.34,1.34,0,0,0-.95,1.48c.08,1.52,0,3.06,0,4.6s0,3.36,0,5.06c0,.55.18.67.7.41,1.12-.58,2.3-1.08,3.39-1.7,2.17-1.24,4.28-2.58,6.48-3.79,1.69-.94,3.42-1.85,5.12-2.78a52.32,52.32,0,0,1,4.83-2.2A40.28,40.28,0,0,1,34.5,55.93a46.21,46.21,0,0,1,6.1.28,36.77,36.77,0,0,1,8.06,1.66,51.79,51.79,0,0,1,10.77,5c2.15,1.3,4.35,2.54,6.54,3.79,1,.59,2.17,1,3.18,1.67a29.62,29.62,0,0,0,4.63,2.27,46,46,0,0,0,5.63,1.91,47.35,47.35,0,0,0,6.34,1.35,47.65,47.65,0,0,0,6.09.38,59.32,59.32,0,0,0,10.06-.53,48.1,48.1,0,0,0,8.68-2.23c1.62-.63,3.31-1.12,4.84-1.9,1.93-1,3.9-1.89,5.77-3,2.54-1.5,5.18-2.87,7.78-4.29a.89.89,0,0,0,.57-.9C129.53,58.08,129.52,54.82,129.54,51.55Z"></path><path d="M129.52,22.58c0-3.16,0-6.33,0-9.5,0-.87-.49-1.17-1.15-1.46a6.29,6.29,0,0,1-.71-.3c-2-1.15-4.08-2.31-6.13-3.44a64.08,64.08,0,0,0-6.15-3.2c-1.68-.69-3.35-1.42-5.09-2A53.5,53.5,0,0,0,96.17.07,56.7,56.7,0,0,0,86,.48,48.55,48.55,0,0,0,71.68,4.64c-3.83,1.77-7.42,3.94-11,6.05q-1.95,1.11-3.92,2.19a45.19,45.19,0,0,1-10.4,4.21A41.3,41.3,0,0,1,34.91,18.3a41.81,41.81,0,0,1-5.48-.38,40.91,40.91,0,0,1-11.26-3.4c-2.48-1.17-4.88-2.43-7.25-3.78-3.39-1.9-6.66-4-10.2-5.66C.21,4.84,0,4.76,0,5.45c0,3.34,0,6.69,0,10a.93.93,0,0,0,.57.91c3.33,1.6,6.3,3.77,9.61,5.4,2.09,1,4.11,2.2,6.25,3.11A50.94,50.94,0,0,1,30.2,21.68c1.82-.16,3.67-.24,5.5-.24,1.2,0,2.41,0,3.6.1A55,55,0,0,1,53,24.05c.71.23,1.43.49,2.16.77l1.8-.77c4.51-2,8.68-4.67,13-7.12a51.55,51.55,0,0,1,12.32-5.35,43.31,43.31,0,0,1,9.93-1.39,45.34,45.34,0,0,1,7.72.44c.29,0,1-.11.59.66A30.75,30.75,0,0,0,97,24.91a43.33,43.33,0,0,0,1.36,14.16c.15.62.46.7,1,.6a40.41,40.41,0,0,0,8.76-2.25c.52-.21.67-.4.52-1a31.18,31.18,0,0,1-1-6.73c0-1.68,0-3.37,0-5,.11-.86.19-1.72.33-2.58a22.05,22.05,0,0,1,1-3.87,13,13,0,0,1,2-3.84,7.4,7.4,0,0,1,2.78-2.35,6.92,6.92,0,0,1,7.19.85,5,5,0,0,1,1.29,6.33c-.11.17-.17.3.06.44a15.4,15.4,0,0,0,1.31.85c1.67.89,3.46,1.56,5.07,2.55.21.14.46.33.73.19S129.52,22.81,129.52,22.58Z"></path></g></g></g></svg><span>Apps Charles Murgat</span></a>
+    <nav class="menu" aria-label="Sections">
+      <a href="#/apps" data-section="apps"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg><span>Apps</span></a>
+      <a href="#/serveur" data-section="serveur"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="3" y="3.5" width="18" height="7" rx="2"/><rect x="3" y="13.5" width="18" height="7" rx="2"/><path d="M7 7h.01M7 17h.01" stroke-linecap="round" stroke-width="3"/></svg><span>Serveur</span></a>
+      <a href="#/historique" data-section="historique"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2" stroke-linecap="round"/></svg><span>Historique</span></a>
+      <a href="#/reglages" data-section="reglages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke-linecap="round"/><circle cx="9" cy="6" r="2.2" fill="var(--galet)"/><circle cx="15" cy="12" r="2.2" fill="var(--galet)"/><circle cx="7" cy="18" r="2.2" fill="var(--galet)"/></svg><span>Réglages</span></a>
+    </nav>
+  </div>
+</header>
 
-  <section class="reponse" id="reponse" aria-live="polite">
-    <h1 id="titre">Chargement…</h1>
-    <p id="detail"></p>
-  </section>
-  <div id="bandeaux" aria-live="polite"></div>
-  <div class="vague" aria-hidden="true"></div>
-
-  <div id="groupes"></div>
-
-  <details class="bloc" id="bloc-plateforme">
-    <summary id="resume-plateforme">Plateforme</summary>
-    <ul class="services" id="services"></ul>
-  </details>
-  <details class="bloc">
-    <summary>Historique des publications (24 heures)</summary>
-    <ul class="historique" id="historique"></ul>
-  </details>
-</main>
+<main id="vue"></main>
 
 <dialog id="dialogue">
   <form method="dialog">
     <h2 id="dialogue-titre"></h2>
-    <p id="dialogue-texte"></p>
-    <div class="dialogue__boutons">
-      <button value="annuler" class="bouton">Annuler</button>
-      <button value="ok" id="dialogue-ok" class="bouton bouton--plein"></button>
-    </div>
+    <div id="dialogue-texte"></div>
+    <div class="dialogue__boutons" id="dialogue-boutons"></div>
   </form>
 </dialog>
 
 <script>
+  const DEPOT = 'https://github.com/Murgat-Ingenierie/deployer';
   const VERBES = {
     desactiver: { bouton: 'Mettre en pause', demande: 'Mise en pause demandée', titre: n => `Mettre ${n} en pause ?`,
                   texte: "L'app s'arrête et son adresse ne répond plus. Rien n'est effacé : elle pourra être remise en ligne ici." },
     reactiver: { bouton: 'Remettre en ligne', demande: 'Remise en ligne demandée', titre: n => `Remettre ${n} en ligne ?`,
                  texte: "L'app redémarre dans les 5 minutes, à la même adresse." },
     supprimer: { bouton: 'Supprimer', demande: 'Suppression demandée', titre: n => `Supprimer ${n} ?`,
-                 texte: "L'app est retirée de la plateforme et son adresse ne répond plus. Ses données restent sur la VM. Pour la retrouver, il faudra la redéployer avec « Déployer une app »." },
+                 texte: "L'app est retirée de la plateforme et son adresse ne répond plus. Ses données restent sur le serveur. Pour la retrouver, il faudra la redéployer avec « Déployer une app »." },
   };
-  const PUBLIC = { auto: 'pour les salariés connectés', relue: 'pour les salariés connectés (données personnelles)', publique: 'pour tout le monde, sans connexion' };
+  const POUR = { auto: 'pour les salariés connectés', relue: 'pour les salariés connectés (données personnelles)', publique: 'pour tout le monde, sans connexion' };
   const QUI_PEUT = { auto: 'Les salariés, après connexion Keycloak', relue: 'Les salariés, après connexion Keycloak (app relue : données personnelles)', publique: 'Tout le monde, sans connexion' };
   const SERVICES = { traefik: 'Aiguillage des adresses (Traefik)', 'oauth2-proxy': 'Connexion des salariés (oauth2-proxy)',
                      'oauth2-proxy-relue': 'Connexion aux apps relues (oauth2-proxy)', 'deployer-redis': 'Sessions de connexion (Redis)',
                      'deployer-tableau': 'Ce tableau de bord' };
   const nombre = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
+  const entier = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
   const dateCourte = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+  const dateJour = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
   const heure = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
-  const jourHeure = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const dateHeure = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
-  let etat = null;
-  let horsLigne = false;
-  let sessionExpiree = false;
-  let message = null;
+  let etat = null, horsLigne = false, sessionExpiree = false, message = null, installation = null;
 
-  // Petits outils d'affichage : tout le texte passe par textContent, jamais par du HTML.
+  // Tout le texte passe par textContent, jamais par du HTML.
   function el(tag, attributs = {}, ...enfants) {
     const e = document.createElement(tag);
     for (const [cle, valeur] of Object.entries(attributs)) {
+      if (valeur === undefined || valeur === null || valeur === false) continue;
       if (cle === 'class') e.className = valeur;
       else if (cle === 'dataset') Object.assign(e.dataset, valeur);
       else if (cle.startsWith('on')) e.addEventListener(cle.slice(2), valeur);
       else e.setAttribute(cle, valeur);
     }
-    for (const enfant of enfants) if (enfant !== null && enfant !== undefined && enfant !== false) e.append(enfant);
+    for (const enfant of enfants.flat()) if (enfant !== null && enfant !== undefined && enfant !== false) e.append(enfant);
     return e;
   }
-  function pluriel(n, mot, motPluriel = mot + 's') { return `${n} ${n > 1 ? motPluriel : mot}`; }
+  const lienExterne = (href, texte, attributs = {}) => el('a', { href, target: '_blank', rel: 'noopener', ...attributs }, texte);
+  const pluriel = (n, mot, motPluriel = mot + 's') => `${entier.format(n)} ${n > 1 ? motPluriel : mot}`;
   function duree(secondes) {
     const s = Math.max(0, Math.round(secondes));
     if (s < 60) return pluriel(s, 'seconde');
@@ -280,8 +273,10 @@
     if (s < 86400) return pluriel(Math.round(s / 3600), 'heure');
     return pluriel(Math.round(s / 86400), 'jour');
   }
-  function depuis(iso) { return (Date.now() - new Date(iso)) / 1000; }
-  function octets(texte) { // « 7.492MiB » -> octets
+  const depuis = iso => (Date.now() - new Date(iso)) / 1000;
+  // Texte « il y a … » remis à jour toutes les 10 secondes sans redessiner la page.
+  const ilYa = (iso, modele) => el('span', { dataset: { depuis: iso, modele } }, modele.replace('{}', duree(depuis(iso))));
+  function octetsDocker(texte) { // « 7.492MiB » -> octets
     const m = /([\d.]+)\s*([KMGT]?i?B)/i.exec(texte || '');
     if (!m) return null;
     const puissance = { B: 0, KB: 1, KIB: 1, MB: 2, MIB: 2, GB: 3, GIB: 3, TB: 4, TIB: 4 }[m[2].toUpperCase()];
@@ -293,246 +288,429 @@
     if (n < 1024 ** 3) return `${nombre.format(n / 1024 ** 2)} Mo`;
     return `${nombre.format(n / 1024 ** 3)} Go`;
   }
-  function processeur(texte) {
-    const v = parseFloat(texte);
-    if (Number.isNaN(v)) return '—';
-    return v < 1 ? 'moins de 1 %' : `${Math.round(v)} %`;
-  }
   function technoSimple(techno) {
     if (!techno) return '';
     const [nom] = techno.split(' ');
     return { nginx: 'Site statique', Node: 'App Node.js', Python: 'App Python', Go: 'App Go', PHP: 'App PHP',
              Ruby: 'App Ruby', Java: 'App Java', '.NET': 'App .NET', Bun: 'App Bun', Deno: 'App Deno' }[nom] || `App ${nom}`;
   }
+  const niveau = part => (part >= 90 ? 'alerte' : part >= 75 ? 'attente' : 'vif');
 
-  // Demandes envoyées depuis ce navigateur, affichées jusqu'à ce que la VM les applique.
+  // Demandes envoyées depuis ce navigateur, affichées jusqu'à ce que le serveur les applique.
   function lireDemandes() { try { return JSON.parse(localStorage.getItem('demandes') || '{}'); } catch { return {}; } }
   function ecrireDemandes(d) { try { localStorage.setItem('demandes', JSON.stringify(d)); } catch {} }
-  function demandesEnCours(apps) {
-    const demandes = lireDemandes();
+  function demandesEnCours() {
+    const apps = etat.apps || [], demandes = lireDemandes();
     for (const [nom, d] of Object.entries(demandes)) {
       const app = apps.find(a => a.nom === nom);
-      const appliquee = d.action === 'supprimer' ? !app
-        : d.action === 'desactiver' ? app && !app.active
-        : app && app.active && app.sante === 'ok';
+      const appliquee = d.action === 'supprimer' ? !app : d.action === 'desactiver' ? app && !app.active : app && app.active && app.sante === 'ok';
       if (appliquee || depuis(d.quand) > 15 * 60) delete demandes[nom];
     }
     ecrireDemandes(demandes);
     return demandes;
   }
 
-  function classer(app) {
-    if (!app.active) return 'pause';
-    return app.sante === 'ok' ? 'ok' : 'panne';
-  }
+  const classer = app => (!app.active ? 'pause' : app.sante === 'ok' ? 'ok' : 'panne');
   function phraseEtat(app) {
     if (!app.active) return ['En pause', "Mise en pause depuis le tableau de bord. Rien n'est effacé."];
     if (app.sante === 'ok') return ['En ligne', ''];
-    if (app.sante === 'absente') return ['Pas démarrée', "La VM n'a pas pu la lancer : la raison est dans l'historique des publications, plus bas."];
+    if (app.sante === 'absente') return ['Pas démarrée', "Le serveur n'a pas pu la lancer : la raison est dans l'historique."];
     if (app.sante === 'ne répond pas') return ['En panne', "L'app ne répond plus."];
     if ((app.sante || '').startsWith('répond')) return ['En panne', `L'app répond par une erreur (${app.sante.replace('répond ', 'code ')}).`];
     if (app.sante === 'restarting') return ['En panne', "L'app redémarre en boucle : elle plante à chaque démarrage."];
     return ['En panne', `L'app est arrêtée (${app.sante}).`];
   }
-
-  function carteApp(app, demande) {
-    const etatApp = classer(app);
-    const [mot, explication] = phraseEtat(app);
-    const usage = octets(app.memoire);
-    const limite = octets((app.memoire || '').split(' / ')[1]);
+  function resumeApp(app) {
     const simple = technoSimple(app.techno);
-    const resume = `${simple ? simple + ', ' : ''}${PUBLIC[app.voie] || ''}.`.replace(/^p/, 'P');
-
-    const ligneEtat = el('p', { class: 'app__etat' }, el('span', { class: 'etat' }, `${mot}.`), ' ', explication || resume);
-    const texte = el('div', { class: 'app__texte' }, el('p', { class: 'app__nom' }, app.nom), ligneEtat);
-    if (demande) {
-      const v = VERBES[demande.action];
-      texte.append(el('p', { class: 'app__etat avertissement' },
-        `${v.demande} il y a ${duree(depuis(demande.quand))}. La VM l'applique en 5 minutes au plus.`));
-    }
-    if (app.revue_avant) {
-      const jours = Math.ceil((new Date(app.revue_avant) - Date.now()) / 86400000);
-      if (jours <= 30) texte.append(el('p', { class: 'app__etat avertissement' },
-        `À revoir avant le ${dateCourte.format(new Date(app.revue_avant))} (dans ${pluriel(Math.max(jours, 0), 'jour')}) : sans redéploiement, l'app sera retirée.`));
-    }
-    if (app.active && usage !== null && limite) {
-      const part = Math.min(100, usage / limite * 100);
-      texte.append(el('p', { class: 'app__conso' },
-        `Mémoire : ${taille(usage)} sur ${taille(limite)}`,
-        el('span', { class: 'jauge', role: 'img', 'aria-label': `${Math.round(part)} % de la mémoire autorisée` },
-          el('span', { style: `width:${part.toFixed(1)}%` }))));
-    }
-
-    const ligne = el('div', { class: 'app__ligne' }, texte);
-    if (etatApp !== 'pause' && app.sante !== 'absente') ligne.append(el('a', { class: 'bouton bouton--plein', href: app.url, target: '_blank', rel: 'noopener' }, 'Ouvrir'));
-
-    const faits = el('dl', { class: 'faits' });
-    const fait = (terme, ...valeur) => faits.append(el('dt', {}, terme), el('dd', {}, ...valeur));
-    fait('Adresse', el('a', { href: app.url, target: '_blank', rel: 'noopener' }, app.url.replace('https://', '')));
-    fait('Qui peut l\'ouvrir', QUI_PEUT[app.voie] || app.voie);
-    if (app.techno) fait('Techno', app.techno);
-    if (app.latence_ms !== undefined && app.latence_ms !== null) fait('Temps de réponse', `${app.latence_ms} ms`);
-    if (app.active && app.cpu) fait('Processeur', processeur(app.cpu));
-    if (app.active && usage !== null) fait('Mémoire', `${taille(usage)} sur ${taille(limite)} autorisés`);
-    if (app.donnees) fait('Données gardées', taille(app.taille_donnees));
-    if (app.etat === 'running' && app.depuis) {
-      fait('En ligne depuis', duree(depuis(app.depuis)) + (app.redemarrages ? `, ${pluriel(app.redemarrages, 'redémarrage')}` : ''));
-    }
-    if (app.proprietaire) fait('Propriétaire', app.proprietaire);
-    if (app.depot) {
-      fait('Code', el('a', { href: `https://github.com/${app.depot}/commit/${app.commit}`, target: '_blank', rel: 'noopener' },
-        `${app.depot}, version ${(app.commit || '').slice(0, 7)}`));
-    } else if (app.image) fait('Image', app.image);
-    if (app.revue_avant) {
-      const jours = Math.ceil((new Date(app.revue_avant) - Date.now()) / 86400000);
-      const date = dateCourte.format(new Date(app.revue_avant));
-      fait('À revoir avant le', jours <= 30
-        ? el('span', { class: 'avertissement' }, `${date} : dans ${pluriel(Math.max(jours, 0), 'jour')}. Sans redéploiement d'ici là, l'app sera retirée.`)
-        : date);
-    }
-
-    const details = el('details', { class: 'app__details' }, el('summary', {}, 'Détails'), faits);
-    if (etat.moi && etat.moi.admin && !demande) {
-      const actions = el('div', { class: 'app__actions' });
-      const action = (nom, classe) => actions.append(el('button', { type: 'button', class: classe, onclick: () => confirmer(app, nom) }, VERBES[nom].bouton));
-      action(app.active ? 'desactiver' : 'reactiver', 'bouton');
-      action('supprimer', 'bouton bouton--danger');
-      details.append(actions);
-    }
-
-    const attributs = { class: 'app', dataset: { etat: etatApp } };
-    if (demande) attributs.dataset.attente = '1';
-    return el('li', attributs, ligne, details);
+    const texte = `${simple ? simple + ', ' : ''}${POUR[app.voie] || ''}.`;
+    return texte.charAt(0).toUpperCase() + texte.slice(1);
   }
+  function memoireApp(app) {
+    const usage = octetsDocker(app.memoire), limite = octetsDocker((app.memoire || '').split(' / ')[1]);
+    return usage !== null && limite ? { usage, limite, part: Math.min(100, usage / limite * 100) } : null;
+  }
+  function revue(app) {
+    if (!app.revue_avant) return null;
+    const jours = Math.ceil((new Date(app.revue_avant) - Date.now()) / 86400000);
+    return { jours, date: dateCourte.format(new Date(app.revue_avant)) };
+  }
+  const phraseDemande = d => `${VERBES[d.action].demande} il y a ${duree(depuis(d.quand))}. Le serveur l'applique en 5 minutes au plus.`;
+  const phraseRevue = r => `À revoir avant le ${r.date} (dans ${pluriel(Math.max(r.jours, 0), 'jour')}) : sans redéploiement, l'app sera retirée.`;
 
-  function afficher() {
-    if (!etat) return;
-    const apps = etat.apps || [];
-    const demandes = demandesEnCours(apps);
+  // Morceaux communs à toutes les sections.
+  function phrase(titre, detail, ton = '') {
+    return el('section', { class: 'phrase', dataset: { ton }, 'aria-live': 'polite' },
+      el('h1', { tabindex: '-1' }, titre), detail ? el('p', {}, detail) : null);
+  }
+  function bandeaux() {
+    const liste = [];
+    if (sessionExpiree) liste.push(el('p', { class: 'bandeau', dataset: { ton: 'alerte' } }, 'La session a expiré. ',
+      el('button', { type: 'button', class: 'bouton', onclick: () => location.reload() }, 'Se reconnecter')));
+    else if (horsLigne && etat) liste.push(el('p', { class: 'bandeau' }, `Hors connexion : dernier état connu, relevé à ${heure.format(new Date(etat.genere))}.`));
+    if (message) liste.push(el('p', { class: 'bandeau', dataset: { ton: message.ton } }, message.texte));
+    return liste;
+  }
+  const vague = () => el('div', { class: 'vague', 'aria-hidden': 'true' });
+  function jauge(titre, valeur, part, detail) {
+    return el('div', { class: 'jauge', dataset: { niveau: niveau(part) } },
+      el('div', { class: 'jauge__titre' }, el('strong', {}, titre), el('span', {}, valeur)),
+      el('div', { class: 'jauge__barre', role: 'img', 'aria-label': `${titre} : ${Math.round(part)} %` }, el('span', { style: `width:${Math.min(100, part).toFixed(1)}%` })),
+      detail ? el('p', { class: 'note' }, detail) : null);
+  }
+  const faits = lignes => el('dl', { class: 'faits' }, lignes.filter(Boolean).flatMap(([terme, ...valeur]) => [el('dt', {}, terme), el('dd', {}, ...valeur)]));
+  const panneau = (...enfants) => el('div', { class: 'panneau' }, ...enfants);
+
+  // Section « Apps ».
+  function vueApps() {
+    const apps = [...(etat.apps || [])].sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+    const demandes = demandesEnCours();
     const groupes = { panne: [], ok: [], pause: [] };
-    for (const app of [...apps].sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))) groupes[classer(app)].push(app);
-
-    // La réponse en une phrase.
-    const age = etat.genere ? depuis(etat.genere) : Infinity;
-    const verifie = Number.isFinite(age) ? `Vérifié il y a ${duree(age)}.` : '';
-    const reponse = document.getElementById('reponse');
+    for (const app of apps) groupes[classer(app)].push(app);
     let titre, detail, ton = '';
-    if (age > 180) {
-      titre = "L'état n'est plus à jour.";
-      detail = `Dernier relevé à ${heure.format(new Date(etat.genere))} : le relevé de la VM (minuteur deployer-etat) ne tourne plus.`;
-      ton = 'attente';
+    if (depuis(etat.genere) > 180) {
+      [titre, ton] = ["L'état n'est plus à jour.", 'attente'];
+      detail = `Dernier relevé à ${heure.format(new Date(etat.genere))} : le relevé du serveur (minuteur deployer-etat) ne tourne plus.`;
     } else if (!apps.length) {
-      titre = 'Aucune app déployée.';
-      detail = 'Pour en publier une : « Déployer une app », en haut de la page.';
+      [titre, detail] = ['Aucune app déployée.', "Pour en publier une : « Déployer une app » sur GitHub."];
     } else if (groupes.panne.length) {
       titre = groupes.panne.length === 1 ? `${groupes.panne[0].nom} ne fonctionne pas.` : `${groupes.panne.length} apps ne fonctionnent pas.`;
-      detail = `${groupes.ok.length ? `Les autres sont en ligne (${groupes.ok.length}). ` : ''}${verifie}`;
+      detail = [groupes.ok.length ? `Les autres sont en ligne (${groupes.ok.length}). ` : '', ilYa(etat.genere, 'Vérifié il y a {}.')];
       ton = 'alerte';
     } else {
       titre = 'Tout fonctionne.';
-      detail = `${pluriel(groupes.ok.length, 'app')} en ligne${groupes.pause.length ? `, ${groupes.pause.length} en pause` : ''}. ${verifie}`;
+      detail = [`${pluriel(groupes.ok.length, 'app')} en ligne${groupes.pause.length ? `, ${groupes.pause.length} en pause` : ''}. `, ilYa(etat.genere, 'Vérifié il y a {}.')];
     }
-    document.getElementById('titre').textContent = titre;
-    document.getElementById('detail').textContent = detail;
-    reponse.dataset.ton = ton;
-
-    // Bandeaux.
-    const bandeaux = [];
-    if (sessionExpiree) {
-      bandeaux.push(el('p', { class: 'bandeau', dataset: { ton: 'alerte' } }, 'La session a expiré. ',
-        el('button', { type: 'button', class: 'lien-bouton', onclick: () => location.reload() }, 'Se reconnecter')));
-    } else if (horsLigne) {
-      bandeaux.push(el('p', { class: 'bandeau' }, `Hors connexion : dernier état connu, relevé à ${heure.format(new Date(etat.genere))}.`));
-    }
-    if (message) bandeaux.push(el('p', { class: 'bandeau', dataset: { ton: message.ton } }, message.texte));
-    document.getElementById('bandeaux').replaceChildren(...bandeaux);
-
-    // Les apps, par état : les problèmes d'abord.
+    const blocs = [phrase(titre, el('span', {}, detail), ton), ...bandeaux(), vague()];
     const titres = { panne: 'En panne', ok: 'En ligne', pause: 'En pause' };
-    const zone = document.getElementById('groupes');
-    zone.replaceChildren(...['panne', 'ok', 'pause'].filter(g => groupes[g].length).flatMap(g => [
-      el('h2', {}, titres[g], ' ', el('span', { class: 'nombre' }, `(${groupes[g].length})`)),
-      el('ul', { class: 'apps' }, ...groupes[g].map(app => carteApp(app, demandes[app.nom]))),
+    for (const g of ['panne', 'ok', 'pause']) {
+      if (!groupes[g].length) continue;
+      blocs.push(el('h2', {}, titres[g], ' ', el('span', { class: 'nombre' }, `(${groupes[g].length})`)),
+                 el('ul', { class: 'apps' }, groupes[g].map(app => ligneApp(app, demandes[app.nom]))));
+    }
+    blocs.push(el('p', { class: 'note espace' }, 'Pour publier une nouvelle app ou une nouvelle version : ',
+      lienExterne(`${DEPOT}/actions/workflows/deployer.yml`, '« Déployer une app » sur GitHub'), '.'));
+    return blocs;
+  }
+  function ligneApp(app, demande) {
+    const etatApp = classer(app), [mot, explication] = phraseEtat(app), mem = memoireApp(app), r = revue(app);
+    const lienPage = `#/apps/${encodeURIComponent(app.nom)}`;
+    const texte = el('div', { class: 'app__texte' },
+      el('p', { class: 'app__nom' }, el('a', { href: lienPage, dataset: { cle: `nom-${app.nom}` } }, app.nom)),
+      el('p', { class: 'ligne' }, el('span', { class: 'etat' }, `${mot}.`), ' ', explication || resumeApp(app)),
+      demande ? el('p', { class: 'ligne avertissement' }, phraseDemande(demande)) : null,
+      r && r.jours <= 30 ? el('p', { class: 'ligne avertissement' }, phraseRevue(r)) : null,
+      app.active && mem ? el('p', { class: 'ligne petit' }, `Mémoire : ${taille(mem.usage)} sur ${taille(mem.limite)}`,
+        el('span', { class: 'mini-jauge', role: 'img', 'aria-label': `${Math.round(mem.part)} % de la mémoire autorisée` }, el('span', { style: `width:${mem.part.toFixed(1)}%` }))) : null);
+    const boutons = el('div', { class: 'app__boutons' },
+      etatApp !== 'pause' && app.sante !== 'absente' ? lienExterne(app.url, 'Ouvrir', { class: 'bouton bouton--plein', dataset: { cle: `ouvrir-${app.nom}` } }) : null,
+      el('a', { class: 'bouton', href: lienPage, dataset: { cle: `gerer-${app.nom}` } }, 'Gérer'));
+    const attributs = { class: 'app', dataset: { etat: etatApp } };
+    if (demande) attributs.dataset.attente = '1';
+    return el('li', attributs, texte, boutons);
+  }
+
+  // Page d'une app : tout sur elle, et de quoi la gérer.
+  function vueApp(nom) {
+    const app = (etat.apps || []).find(a => a.nom === nom);
+    const retour = el('a', { class: 'retour', href: '#/apps', dataset: { cle: 'retour' } }, 'Toutes les apps');
+    if (!app) return [retour, phrase(`${nom} n'est plus dans le catalogue.`, 'Elle a été supprimée, ou son nom a changé.'), ...bandeaux()];
+    const demande = demandesEnCours()[app.nom];
+    const etatApp = classer(app), [mot, explication] = phraseEtat(app), mem = memoireApp(app), r = revue(app);
+    const tete = phrase(app.nom, null, etatApp === 'panne' ? 'alerte' : '');
+    tete.classList.add('titre-app');
+    tete.dataset.etat = etatApp;
+    tete.append(el('p', {}, el('span', { class: 'etat' }, `${mot}.`), ' ', explication || resumeApp(app)),
+      demande ? el('p', { class: 'avertissement' }, phraseDemande(demande)) : '',
+      r && r.jours <= 30 ? el('p', { class: 'avertissement' }, phraseRevue(r)) : '');
+    if (etatApp !== 'pause' && app.sante !== 'absente') {
+      tete.append(el('div', { class: 'actions-haut' }, lienExterne(app.url, "Ouvrir l'app", { class: 'bouton bouton--plein', dataset: { cle: 'ouvrir' } })));
+    }
+
+    const gerer = panneau();
+    if (etat.moi && etat.moi.admin) {
+      gerer.append(el('p', { class: 'note' }, app.active
+        ? "La pause arrête l'app sans rien effacer. La suppression la retire de la plateforme ; ses données restent sur le serveur."
+        : "L'app est en pause. Elle peut être remise en ligne, ou supprimée ; ses données restent sur le serveur."));
+      if (demande) gerer.append(el('p', { class: 'avertissement' }, 'Une demande est déjà en cours pour cette app.'));
+      else gerer.append(el('div', { class: 'gerer' },
+        el('button', { type: 'button', class: 'bouton', dataset: { cle: 'pause' }, onclick: () => confirmer(app, app.active ? 'desactiver' : 'reactiver') },
+          VERBES[app.active ? 'desactiver' : 'reactiver'].bouton),
+        el('button', { type: 'button', class: 'bouton bouton--danger', dataset: { cle: 'supprimer' }, onclick: () => confirmer(app, 'supprimer') }, 'Supprimer')));
+      if (!etat.moi.actions_directes) gerer.append(el('p', { class: 'note' },
+        "Le tableau n'est pas encore relié à GitHub : ces boutons expliquent comment faire la demande sur GitHub. Pour qu'ils agissent directement, voir ",
+        el('a', { href: '#/reglages' }, 'Réglages'), '.'));
+    } else {
+      gerer.append(el('p', { class: 'note' }, 'Seuls les administrateurs du tableau peuvent mettre une app en pause ou la supprimer. Pour en devenir un, demander à un référent.'));
+    }
+
+    const cpu = parseFloat(app.cpu) || 0;
+    const conso = panneau(
+      app.active && mem ? jauge('Mémoire', `${taille(mem.usage)} sur ${taille(mem.limite)}`, mem.part) : el('p', { class: 'note' }, "L'app ne tourne pas : elle ne consomme rien."),
+      app.active && app.cpu ? jauge('Processeur', cpu < 1 ? "moins de 1 % d'un processeur" : `${entier.format(cpu)} % d'un processeur`, cpu, 'Une app a droit à un processeur au plus.') : null,
+      el('div', { class: 'espace' }, faits([
+        ['Données gardées', app.donnees ? taille(app.taille_donnees) : "aucune (l'app ne garde rien)"],
+        app.image_taille ? ["Taille de l'app", taille(app.image_taille)] : null,
+      ])));
+
+    const fiche = panneau(faits([
+      ['Adresse', lienExterne(app.url, app.url.replace('https://', ''))],
+      ["Qui peut l'ouvrir", QUI_PEUT[app.voie] || app.voie],
+      app.techno ? ['Techno', app.techno] : null,
+      app.latence_ms !== undefined && app.latence_ms !== null ? ['Temps de réponse', `${app.latence_ms} ms`] : null,
+      app.etat === 'running' && app.depuis ? ['En ligne depuis', duree(depuis(app.depuis)) + (app.redemarrages ? `, ${pluriel(app.redemarrages, 'redémarrage')}` : '')] : null,
+      app.cree ? ['Version mise en ligne le', dateHeure.format(new Date(app.cree))] : null,
+      app.proprietaire ? ['Propriétaire', app.proprietaire] : null,
+      app.depot ? ['Code', lienExterne(`https://github.com/${app.depot}/commit/${app.commit}`, `${app.depot}, version ${(app.commit || '').slice(0, 7)}`)] : (app.image ? ['Image', app.image] : null),
+      r ? ['À revoir avant le', r.date] : null,
     ]));
 
-    // Plateforme et historique.
+    return [retour, tete, ...bandeaux(), vague(),
+      el('h2', {}, 'Gérer cette app'), gerer,
+      el('h2', {}, 'Consommation'), conso,
+      el('h2', {}, 'Fiche'), fiche];
+  }
+
+  // Section « Serveur » : la VM, sa consommation, son stockage.
+  function vueServeur() {
+    const v = etat.serveur;
+    if (!v) return [phrase('Serveur', "Le relevé du serveur n'est pas encore disponible : il arrive dans la minute."), ...bandeaux()];
+    const memUtilisee = v.memoire.total - v.memoire.disponible, memPart = memUtilisee / v.memoire.total * 100;
+    const disque = v.disques[0], disquePart = disque ? disque.utilise / disque.total * 100 : 0;
     const services = etat.plateforme || [];
     const arretes = services.filter(s => s.etat !== 'running' && !(s.nom === 'oauth2-proxy-relue' && s.etat === 'absente'));
-    document.getElementById('resume-plateforme').textContent = arretes.length
-      ? `Plateforme : ${pluriel(arretes.length, 'service arrêté', 'services arrêtés')}` : 'Plateforme : tout fonctionne';
-    if (arretes.length) document.getElementById('bloc-plateforme').open = true;
-    document.getElementById('services').replaceChildren(...services.map(s => el('li', {},
-      el('span', {}, SERVICES[s.nom] || s.nom),
-      el('span', { class: s.etat === 'running' ? '' : 'avertissement' },
-        s.etat === 'running' ? `En marche, ${taille(octets(s.memoire))} de mémoire` : s.etat === 'absente' ? 'Absent' : `Arrêté (${s.etat})`))));
-    const evenements = etat.evenements || [];
-    document.getElementById('historique').replaceChildren(...(evenements.length ? evenements.map(ligne => {
-      const quand = new Date(ligne.slice(0, 19).replace(' ', 'T'));
-      const aujourdhui = quand.toDateString() === new Date().toDateString();
-      return el('li', {}, el('time', { datetime: quand.toISOString() }, aujourdhui ? heure.format(quand) : jourHeure.format(quand)),
-        el('span', {}, ligne.slice(20)));
-    }) : [el('li', { class: 'vide' }, 'Aucune publication ces dernières 24 heures.')]));
+    const certJours = v.certificat_https ? Math.floor((new Date(v.certificat_https) - Date.now()) / 86400000) : null;
+    let titre = 'Le serveur va bien.', ton = '';
+    if (disquePart >= 90) [titre, ton] = ['Le disque est presque plein.', 'alerte'];
+    else if (memPart >= 90) [titre, ton] = ['La mémoire est presque pleine.', 'alerte'];
+    else if (v.synchro && v.synchro.resultat && v.synchro.resultat !== 'success') [titre, ton] = ['La publication automatique est en échec.', 'alerte'];
+    else if (arretes.length) [titre, ton] = [arretes.length > 1 ? `${arretes.length} services de la plateforme sont arrêtés.` : 'Un service de la plateforme est arrêté.', 'alerte'];
+    else if (certJours !== null && certJours < 15) [titre, ton] = ['Le certificat HTTPS expire bientôt.', 'attente'];
+    else if (v.redemarrage_requis) [titre, ton] = ['Un redémarrage est nécessaire.', 'attente'];
+    const tete = phrase(titre, el('span', {}, `${v.nom}, ${v.systeme}, allumé depuis ${duree(v.allume_depuis_s)}. `, ilYa(etat.genere, 'Relevé il y a {}.')), ton);
 
-    const qui = document.getElementById('qui');
-    if (etat.moi && etat.moi.email) {
-      qui.hidden = false;
-      qui.textContent = `Connecté : ${etat.moi.email}${etat.moi.admin ? ' (administrateur)' : ''}`;
-    }
+    const enCeMoment = panneau(
+      jauge('Processeur', `${nombre.format(v.processeur_pct)} %`, v.processeur_pct, `${v.processeurs} processeurs ; charge moyenne sur 5 minutes : ${nombre.format(v.charge[1])}.`),
+      jauge('Mémoire', `${taille(memUtilisee)} sur ${taille(v.memoire.total)}`, memPart,
+        v.memoire.echange_total ? `Mémoire d'échange (sur le disque) : ${taille(v.memoire.echange_total - v.memoire.echange_libre)} utilisés sur ${taille(v.memoire.echange_total)}.` : null));
+
+    const dd = v.docker_disque || {};
+    const stockage = panneau(
+      ...v.disques.map(d => jauge(v.disques.length > 1 ? `Disque ${d.point}` : 'Disque', `${taille(d.utilise)} sur ${taille(d.total)}`, d.utilise / d.total * 100, `${taille(d.disponible)} libres.`)),
+      el('div', { class: 'espace' }, faits([
+        ['Apps (images)', taille(dd.Images)],
+        ['Cache de construction', `${taille(dd['Build Cache'])}, vidé automatiquement`],
+        ['Données des apps', taille(v.donnees_apps)],
+        ['Conteneurs', taille(dd.Containers)],
+      ])));
+
+    const conso = [...(etat.apps || []).filter(a => a.active && a.memoire).map(a => ({ nom: a.nom, octets: octetsDocker(a.memoire) })),
+                   ...services.filter(s => s.memoire).map(s => ({ nom: SERVICES[s.nom] || s.nom, octets: octetsDocker(s.memoire) }))]
+      .filter(c => c.octets !== null).sort((a, b) => b.octets - a.octets);
+    const max = Math.max(1, ...conso.map(c => c.octets));
+    const qui = panneau(el('ul', { class: 'barres' }, conso.map(c => el('li', {},
+      el('span', {}, c.nom),
+      el('span', { class: 'barre-seule', 'aria-hidden': 'true' }, el('span', { style: `width:${(c.octets / max * 100).toFixed(1)}%` })),
+      el('span', { class: 'valeur' }, taille(c.octets))))));
+
+    const synchroFin = v.synchro && v.synchro.fin ? new Date(Number(v.synchro.fin) * 1000).toISOString() : null;
+    const marche = panneau(faits([
+      ['Publication automatique', synchroFin ? [ilYa(synchroFin, 'dernier passage il y a {}, '), v.synchro.resultat === 'success' ? 'réussi.' : el('span', { class: 'avertissement' }, "en échec : voir l'historique.")] : 'pas encore passée.'],
+      ['Certificat HTTPS', certJours === null ? 'illisible depuis le serveur.' : `valide jusqu'au ${dateCourte.format(new Date(v.certificat_https))} (dans ${pluriel(certJours, 'jour')}), renouvelé automatiquement.`],
+      ['Mises à jour', v.redemarrage_requis ? el('span', { class: 'avertissement' }, 'installées automatiquement ; un redémarrage est nécessaire pour les finir.') : 'installées automatiquement chaque nuit.'],
+      ...services.map(sv => [SERVICES[sv.nom] || sv.nom, sv.etat === 'running' ? `en marche depuis ${duree(depuis(sv.depuis))}.`
+        : sv.etat === 'absente' ? 'absent.' : el('span', { class: 'avertissement' }, `arrêté (${sv.etat}).`)]),
+    ]));
+
+    const fiche = panneau(faits([
+      ['Nom', v.nom], ['Adresse sur le réseau', v.adresse || '—'], ['Système', v.systeme], ['Noyau', v.noyau],
+      ['Processeurs', String(v.processeurs)], ['Mémoire', taille(v.memoire.total)],
+      ['Disque', disque ? taille(disque.total) : '—'], ['Docker', v.docker], ['Allumé depuis', duree(v.allume_depuis_s)],
+    ]));
+
+    return [tete, ...bandeaux(), vague(),
+      el('h2', {}, 'En ce moment'), enCeMoment,
+      el('h2', {}, 'Stockage'), stockage,
+      el('h2', {}, 'Qui utilise la mémoire'), qui,
+      el('h2', {}, 'Fonctionnement'), marche,
+      el('h2', {}, 'Fiche technique'), fiche];
   }
 
+  // Section « Historique ».
+  function vueHistorique() {
+    const evenements = etat.evenements || [];
+    const blocs = [phrase('Historique', 'Ce que la publication automatique a fait ces 7 derniers jours, du plus récent au plus ancien.'), ...bandeaux(), vague()];
+    if (!evenements.length) return [...blocs, el('p', { class: 'vide' }, 'Rien à signaler ces 7 derniers jours.')];
+    const parJour = new Map();
+    for (const ligne of evenements) {
+      const quand = new Date(ligne.slice(0, 19).replace(' ', 'T'));
+      const jour = quand.toDateString();
+      if (!parJour.has(jour)) parJour.set(jour, []);
+      parJour.get(jour).push({ quand, texte: ligne.slice(20) });
+    }
+    const aujourdhui = new Date().toDateString(), hier = new Date(Date.now() - 86400000).toDateString();
+    for (const [jour, lignes] of parJour) {
+      const titre = jour === aujourdhui ? "Aujourd'hui" : jour === hier ? 'Hier' : dateJour.format(lignes[0].quand);
+      blocs.push(el('h2', {}, titre.charAt(0).toUpperCase() + titre.slice(1)), panneau(el('ul', { class: 'jour' }, lignes.map(({ quand, texte }) => {
+        const rate = /refusée|impossible|échoue|ne démarre pas|introuvable|interdite/.test(texte);
+        const [app, ...reste] = texte.split(' : ');
+        return el('li', {}, el('time', { datetime: quand.toISOString() }, heure.format(quand)),
+          el('span', { class: rate ? 'rate' : '' }, reste.length ? [el('strong', {}, app), ' : ', reste.join(' : ')] : texte));
+      }))));
+    }
+    return blocs;
+  }
+
+  // Section « Réglages » : ce qui est en place, ce qui reste à faire.
+  function vueReglages() {
+    const r = etat.reglages || {}, moi = etat.moi || {};
+    const items = [
+      [moi.actions_directes, 'Boutons « Mettre en pause » et « Supprimer »',
+        moi.actions_directes ? 'Le tableau est relié à GitHub : les demandes partent directement.'
+          : "Le tableau n'est pas relié à GitHub : en attendant, ces boutons expliquent comment faire la demande sur GitHub.",
+        moi.actions_directes ? null : el('ol', {},
+          el('li', {}, 'Sur GitHub : Settings, Developer settings, Fine-grained tokens, Generate new token.'),
+          el('li', {}, 'Resource owner : Murgat-Ingenierie ; Repository access : seulement le dépôt deployer.'),
+          el('li', {}, 'Permissions : Actions, en lecture et écriture. Expiration : 1 an.'),
+          el('li', {}, 'Le transmettre à un référent, qui le pose sur le serveur (fichier /etc/deployer/secrets/tableau.env).'))],
+      [r.sauvegardes, 'Sauvegarde des données des apps', r.sauvegardes ? 'Les données des apps sont sauvegardées.'
+        : 'Aucune sauvegarde : les données des apps (dossier /srv/apps du serveur) ne sont copiées nulle part. Une panne du disque les ferait perdre.'],
+      [r.supervision, "Alerte si la publication s'arrête", r.supervision ? 'Uptime Kuma reçoit un signal de vie à chaque publication.'
+        : "Personne n'est prévenu si la publication automatique s'arrête. Renseigner HEARTBEAT_URL dans plateforme/config.env (sonde « push » d'Uptime Kuma)."],
+      [Boolean(r.domaine_public), 'Apps publiques (sans connexion)', r.domaine_public ? `Ouvertes sur *.${r.domaine_public}.`
+        : "Pas encore ouvertes : il faut créer le domaine *.public.charlesmurgat.com (DNS chez OVH, relais du VPS). Le bouton « Déployer » refuse l'accès public en attendant."],
+      [r.keycloak, 'Connexion Keycloak des apps', r.keycloak ? `Les apps de *.${r.domaine_interne} demandent une connexion Keycloak.` : 'Pas branchée : seules quelques adresses du réseau passent.'],
+      [r.keycloak_relue, 'Connexion Keycloak des apps relues', r.keycloak_relue ? 'Les apps à données personnelles ont leur propre connexion.' : 'Pas branchée.'],
+      [r.certificats_ovh, 'Certificats HTTPS automatiques', r.certificats_ovh ? "Obtenus et renouvelés seuls (Let's Encrypt, DNS OVH)." : 'Pas branchés : certificat auto-signé.'],
+      [r.jeton_lecture, 'Lecture des dépôts privés', r.jeton_lecture ? 'Le serveur peut lire le code des apps privées sur GitHub.' : 'Pas branchée : seules les apps de dépôts publics se construisent.'],
+    ];
+    const aFaire = items.filter(([ok]) => !ok).length;
+    const liste = panneau(...items.map(([ok, titre, texte, plus]) => el('div', { class: 'reglage' },
+      el('span', { class: 'statut', dataset: { ton: ok ? 'vif' : 'attente' } }, ok ? 'En place' : 'À faire'),
+      el('div', {}, el('h3', {}, titre), el('p', {}, texte), plus))));
+
+    const installee = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+    const appareil = installee ? panneau(el('p', { class: 'note' }, "L'application est installée sur cet appareil."))
+      : installation ? panneau(el('p', { class: 'note' }, "Le tableau s'installe comme une application : une icône, une fenêtre à part, et le dernier état consultable hors connexion."),
+                               el('div', { class: 'gerer' }, el('button', { type: 'button', class: 'bouton bouton--plein', dataset: { cle: 'installer' }, onclick: installer }, "Installer l'application")))
+      : panneau(el('p', { class: 'note' }, "Pour installer le tableau comme une application : sur ordinateur, l'icône « Installer » de la barre d'adresse ; sur iPhone, Partager puis « Sur l'écran d'accueil » ; sur Android, le menu du navigateur puis « Installer l'application »."));
+
+    const blocs = [phrase(aFaire ? `${pluriel(aFaire, 'réglage reste', 'réglages restent')} à faire.` : 'Tout est en place.', 'Ce qui est branché sur la plateforme, et ce qui manque.', aFaire ? 'attente' : ''),
+      ...bandeaux(), vague(), el('h2', {}, 'La plateforme'), liste];
+    if (moi.admin) blocs.push(el('h2', {}, 'Administrateurs du tableau'), panneau(
+      el('p', { class: 'note' }, (moi.administrateurs || []).join(', ') || '—'),
+      el('p', { class: 'note' }, 'Ils peuvent mettre en pause, remettre en ligne et supprimer les apps. Pour en ajouter : liste ADMINS du fichier /etc/deployer/secrets/tableau.env sur le serveur.')));
+    blocs.push(el('h2', {}, 'Sur cet appareil'), appareil);
+    if (moi.email) blocs.push(el('p', { class: 'note espace' }, `Connecté en tant que ${moi.email}${moi.admin ? ', administrateur du tableau' : ''}.`));
+    return blocs;
+  }
+
+  async function installer() {
+    if (!installation) return;
+    installation.prompt();
+    await installation.userChoice.catch(() => {});
+    installation = null;
+    rendre();
+  }
+
+  // Confirmation ; tant que le tableau n'est pas relié à GitHub, le chemin pour y faire la demande.
+  function dialogue(titre, contenu, boutons, apresFermeture) {
+    const d = document.getElementById('dialogue');
+    document.getElementById('dialogue-titre').textContent = titre;
+    document.getElementById('dialogue-texte').replaceChildren(...contenu);
+    document.getElementById('dialogue-boutons').replaceChildren(...boutons);
+    d.returnValue = '';
+    d.onclose = () => apresFermeture && apresFermeture(d.returnValue);
+    d.showModal();
+  }
   function confirmer(app, action) {
     const v = VERBES[action];
-    const dialogue = document.getElementById('dialogue');
-    document.getElementById('dialogue-titre').textContent = v.titre(app.nom);
-    document.getElementById('dialogue-texte').textContent = v.texte;
-    const ok = document.getElementById('dialogue-ok');
-    ok.textContent = action === 'supprimer' ? `Supprimer ${app.nom}` : v.bouton;
-    ok.className = action === 'supprimer' ? 'bouton bouton--plein bouton--danger' : 'bouton bouton--plein';
-    dialogue.onclose = () => { if (dialogue.returnValue === 'ok') envoyer(app, action); };
-    dialogue.returnValue = '';
-    dialogue.showModal();
+    if (!etat.moi.actions_directes) {
+      return dialogue(`${v.bouton} ${app.nom} : sur GitHub`, [
+        el('p', {}, "Le tableau n'est pas encore relié à GitHub. La même demande s'y fait en quelques clics :"),
+        el('ol', {}, el('li', {}, 'ouvrir « Gérer une app » sur GitHub ;'), el('li', {}, 'cliquer « Run workflow » ;'),
+          el('li', {}, `nom de l'app : ${app.nom} ; action : ${action} ;`), el('li', {}, 'valider avec « Run workflow ».')),
+        el('p', {}, 'Le serveur applique la demande en 5 minutes au plus.')],
+        [el('button', { value: 'fermer', class: 'bouton' }, 'Fermer'),
+         lienExterne(`${DEPOT}/actions/workflows/gerer.yml`, 'Ouvrir « Gérer une app »', { class: 'bouton bouton--plein' })]);
+    }
+    dialogue(v.titre(app.nom), [el('p', {}, v.texte)],
+      [el('button', { value: 'annuler', class: 'bouton' }, 'Annuler'),
+       el('button', { value: 'ok', class: action === 'supprimer' ? 'bouton bouton--plein bouton--danger' : 'bouton bouton--plein' },
+         action === 'supprimer' ? `Supprimer ${app.nom}` : v.bouton)],
+      valeur => { if (valeur === 'ok') envoyer(app, action); });
   }
-
   async function envoyer(app, action) {
     const v = VERBES[action];
     try {
-      const rep = await fetch('/action', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Tableau': '1' },
-                                           body: JSON.stringify({ nom: app.nom, action }) });
+      const rep = await fetch('/action', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Tableau': '1' }, body: JSON.stringify({ nom: app.nom, action }) });
       const corps = await rep.json().catch(() => ({}));
       if (!rep.ok) throw new Error(corps.erreur || `erreur ${rep.status}`);
       ecrireDemandes({ ...lireDemandes(), [app.nom]: { action, quand: new Date().toISOString() } });
-      message = { ton: 'vif', texte: `${v.demande} pour ${app.nom}. La VM l'applique en 5 minutes au plus.` };
+      message = { ton: 'vif', texte: `${v.demande} pour ${app.nom}. Le serveur l'applique en 5 minutes au plus.` };
     } catch (e) {
       message = { ton: 'alerte', texte: `${v.bouton} ${app.nom} : la demande n'est pas partie (${e.message}). Réessayer dans un instant.` };
     }
-    afficher();
+    rendre();
+  }
+
+  // Navigation : une seule page, une section par adresse (#/apps, #/apps/<nom>, #/serveur…).
+  function route() {
+    const [vue, nom] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
+    if (vue === 'apps' && nom) return { section: 'apps', vue: 'app', nom };
+    if (['serveur', 'historique', 'reglages'].includes(vue)) return { section: vue, vue };
+    return { section: 'apps', vue: 'apps' };
+  }
+  function rendre(nouvelleVue = false) {
+    const r = route();
+    for (const a of document.querySelectorAll('.menu a')) {
+      if (a.dataset.section === r.section) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    }
+    const main = document.getElementById('vue');
+    if (!etat) {
+      main.replaceChildren(phrase(sessionExpiree ? 'La session a expiré.' : horsLigne ? 'Tableau injoignable.' : 'Chargement…',
+        sessionExpiree ? 'Recharger la page pour se reconnecter.' : horsLigne ? 'Vérifier la connexion, puis réessayer.' : ''), ...bandeaux());
+      return;
+    }
+    const cle = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.cle : null;
+    const vues = { apps: vueApps, app: () => vueApp(r.nom), serveur: vueServeur, historique: vueHistorique, reglages: vueReglages };
+    main.replaceChildren(...vues[r.vue]());
+    const titres = { apps: 'Apps', app: r.nom, serveur: 'Serveur', historique: 'Historique', reglages: 'Réglages' };
+    document.title = `${titres[r.vue]} – Apps Charles Murgat`;
+    if (nouvelleVue) {
+      window.scrollTo(0, 0);
+      const h1 = main.querySelector('h1');
+      if (h1) h1.focus({ preventScroll: true });
+    } else if (cle) {
+      const meme = main.querySelector(`[data-cle="${CSS.escape(cle)}"]`);
+      if (meme) meme.focus({ preventScroll: true });
+    }
   }
 
   async function charger() {
     try {
       const rep = await fetch('/etat.json', { cache: 'no-store', redirect: 'manual' });
-      if (rep.type === 'opaqueredirect' || rep.status === 0 || rep.status === 401 || rep.status === 403) {
-        sessionExpiree = true;
-      } else if (rep.ok) {
-        etat = await rep.json();
+      if (rep.type === 'opaqueredirect' || rep.status === 0 || rep.status === 401 || rep.status === 403) sessionExpiree = true;
+      else if (rep.ok) {
+        const nouvel = await rep.json();
+        const change = !etat || nouvel.genere !== etat.genere || JSON.stringify(nouvel.moi) !== JSON.stringify(etat.moi);
+        etat = nouvel;
         horsLigne = rep.headers.get('X-Hors-Ligne') === '1';
         sessionExpiree = false;
+        if (!change) return;
       }
     } catch {
       horsLigne = true;
     }
-    if (!etat) {
-      document.getElementById('titre').textContent = sessionExpiree ? 'La session a expiré.' : 'Tableau injoignable.';
-      document.getElementById('detail').textContent = sessionExpiree ? 'Recharger la page pour se reconnecter.' : 'Vérifier la connexion, puis actualiser.';
-      return;
-    }
-    afficher();
+    rendre();
   }
 
-  document.getElementById('actualiser').addEventListener('click', () => { message = null; charger(); });
+  window.addEventListener('hashchange', () => { message = null; rendre(true); });
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installation = e; if (route().vue === 'reglages') rendre(); });
   charger();
   setInterval(charger, 30000);
-  setInterval(afficher, 10000); // « vérifié il y a… » reste juste entre deux relevés
+  setInterval(() => {
+    for (const s of document.querySelectorAll('[data-depuis]')) s.textContent = s.dataset.modele.replace('{}', duree(depuis(s.dataset.depuis)));
+  }, 10000);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 </script>
 </body>

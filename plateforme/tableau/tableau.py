@@ -33,7 +33,7 @@ class Tableau(SimpleHTTPRequestHandler):
         return (self.headers.get("X-Auth-Request-Email") or "").strip().lower()
 
     def admin(self):
-        return bool(JETON) and self.email() in ADMINS
+        return self.email() in ADMINS
 
     def json(self, code, corps):
         data = json.dumps(corps, ensure_ascii=False).encode()
@@ -48,8 +48,11 @@ class Tableau(SimpleHTTPRequestHandler):
         if self.path == "/healthz":
             return self.json(200, {"ok": True})
         if self.path == "/etat.json":
-            return self.json(200, {**lire_etat(), "moi": {"email": self.email(), "admin": self.admin(),
-                                                          "actions_configurees": bool(JETON)}})
+            # Les boutons s'affichent pour les administrateurs ; sans jeton, la page indique le chemin par GitHub.
+            moi = {"email": self.email(), "admin": self.admin(), "actions_directes": bool(JETON)}
+            if self.admin():
+                moi["administrateurs"] = sorted(ADMINS)
+            return self.json(200, {**lire_etat(), "moi": moi})
         if self.path == "/":
             self.path = "/index.html"
         if not FICHIERS.fullmatch(self.path):
@@ -70,6 +73,8 @@ class Tableau(SimpleHTTPRequestHandler):
             return self.json(403, {"erreur": "requête refusée"})
         if not self.admin():
             return self.json(403, {"erreur": "réservé aux administrateurs du tableau de bord"})
+        if not JETON:
+            return self.json(503, {"erreur": "le tableau n'est pas encore relié à GitHub (jeton à poser)"})
         try:
             demande = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 4096)))
             nom, action = demande["nom"], demande["action"]
