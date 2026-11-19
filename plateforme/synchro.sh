@@ -303,6 +303,8 @@ done
 
 # 5. Mises à jour automatiques : un nouveau commit sur le dépôt d'une app relance son déploiement.
 python3 -I "$RACINE/plateforme/surveiller.py" || erreurs=1
+# Annonces dans le salon support-dev du chat : app en ligne, échec, relecture à faire.
+python3 -I "$RACINE/plateforme/alertes.py" || erreurs=1
 
 # 6. Disque : images inutilisées depuis plus de 3 jours.
 docker image prune -af --filter "until=72h" >/dev/null 2>&1 || true
