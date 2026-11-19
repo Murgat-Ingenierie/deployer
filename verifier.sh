@@ -19,8 +19,8 @@ try:
 except Exception as e:
     sys.exit(f"ECHEC : deploy.json illisible ({e})")
 nom = d.get("nom", "")
-if not isinstance(nom, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", nom) or nom in ("auth", "relue"):
-    sys.exit("ECHEC : 'nom' doit être en minuscules, chiffres et tirets (auth et relue sont réservés)")
+if not isinstance(nom, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", nom) or nom in ("auth", "relue", "tableau"):
+    sys.exit("ECHEC : 'nom' doit être en minuscules, chiffres et tirets (auth, relue et tableau sont réservés)")
 for champ in ("donnees", "donnees_personnelles"):
     if not isinstance(d.get(champ), bool):
         sys.exit(f"ECHEC : '{champ}' doit valoir true ou false")

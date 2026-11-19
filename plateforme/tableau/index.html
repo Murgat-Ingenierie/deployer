@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Apps déployées</title>
+  <style>
+    :root { --fond: #f6f7f9; --carte: #fff; --texte: #1d2430; --doux: #5d6878; --ligne: #e2e6ec;
+            --ok: #1d7a46; --ok-fond: #e3f4ea; --ko: #b42318; --ko-fond: #fde8e6; --gris: #5d6878; --gris-fond: #eceff3;
+            --attention: #8a5a00; --attention-fond: #fdf1d8; --lien: #1f5fbf; }
+    @media (prefers-color-scheme: dark) {
+      :root { --fond: #12161c; --carte: #1a2029; --texte: #e6e9ee; --doux: #9aa4b2; --ligne: #2b3340;
+              --ok: #6fd39a; --ok-fond: #173526; --ko: #ff8f84; --ko-fond: #3d1c19; --gris: #9aa4b2; --gris-fond: #262d38;
+              --attention: #f3c15c; --attention-fond: #3a2e12; --lien: #8cb8ff; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 24px 16px; background: var(--fond); color: var(--texte);
+           font: 14px/1.45 system-ui, sans-serif; }
+    main { max-width: 1280px; margin: 0 auto; }
+    h1 { font-size: 1.5rem; margin: 0 0 4px; }
+    h2 { font-size: 1.05rem; margin: 28px 0 8px; }
+    .resume { color: var(--doux); margin: 0 0 16px; }
+    .carte { background: var(--carte); border: 1px solid var(--ligne); border-radius: 10px; overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--ligne); white-space: nowrap; vertical-align: top; }
+    th { font-size: 12px; text-transform: uppercase; letter-spacing: .03em; color: var(--doux); font-weight: 600; }
+    tr:last-child td { border-bottom: 0; }
+    a { color: var(--lien); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .pastille { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    .ok { color: var(--ok); background: var(--ok-fond); }
+    .ko { color: var(--ko); background: var(--ko-fond); }
+    .gris { color: var(--gris); background: var(--gris-fond); }
+    .attention { color: var(--attention); background: var(--attention-fond); }
+    .doux { color: var(--doux); font-size: 12px; }
+    button { font: inherit; font-size: 12px; padding: 3px 9px; border-radius: 6px; border: 1px solid var(--ligne);
+             background: var(--carte); color: var(--texte); cursor: pointer; margin-right: 4px; }
+    button.danger { color: var(--ko); border-color: var(--ko); }
+    button:disabled { opacity: .5; cursor: default; }
+    #message { margin: 0 0 16px; padding: 10px 12px; border-radius: 8px; display: none; }
+    ul { margin: 0; padding: 10px 12px 10px 28px; }
+    li { font-family: ui-monospace, monospace; font-size: 12px; padding: 2px 0; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Apps déployées</h1>
+  <p class="resume" id="resume">Chargement…</p>
+  <p id="message" role="status"></p>
+  <div class="carte">
+    <table>
+      <thead><tr id="entetes"></tr></thead>
+      <tbody id="apps"></tbody>
+    </table>
+  </div>
+  <h2>Plateforme</h2>
+  <div class="carte">
+    <table>
+      <thead><tr><th scope="col">Composant</th><th scope="col">État</th><th scope="col">CPU</th><th scope="col">Mémoire</th><th scope="col">Démarré</th></tr></thead>
+      <tbody id="plateforme"></tbody>
+    </table>
+  </div>
+  <h2>Derniers événements de publication</h2>
+  <div class="carte"><ul id="evenements"></ul></div>
+</main>
+<script>
+  const ACCES = { auto: 'Keycloak', relue: 'Keycloak (relue)', publique: 'Public' };
+  let admin = false;
+
+  function el(tag, texte, classe) {
+    const e = document.createElement(tag);
+    if (texte !== undefined && texte !== null) e.textContent = texte;
+    if (classe) e.className = classe;
+    return e;
+  }
+  function cellule(ligne, contenu) {
+    const td = el('td');
+    if (contenu instanceof Node) td.append(contenu); else td.textContent = contenu ?? '—';
+    ligne.append(td);
+    return td;
+  }
+  function depuis(iso) {
+    if (!iso || iso.startsWith('0001')) return '—';
+    const s = Math.max(0, (Date.now() - new Date(iso)) / 1000);
+    if (s < 3600) return `${Math.round(s / 60)} min`;
+    if (s < 86400) return `${Math.round(s / 3600)} h`;
+    return `${Math.round(s / 86400)} j`;
+  }
+  function octets(n) {
+    if (n === undefined || n === null) return '—';
+    const u = ['o', 'Ko', 'Mo', 'Go']; let i = 0;
+    while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+    return `${n.toFixed(i ? 1 : 0)} ${u[i]}`;
+  }
+  function pastilleSante(app) {
+    if (app.sante === 'ok') return el('span', `OK · ${app.latence_ms} ms`, 'pastille ok');
+    if (app.sante === 'désactivée') return el('span', 'Désactivée', 'pastille gris');
+    if (app.sante === 'absente') return el('span', 'Absente', 'pastille attention');
+    return el('span', `En panne : ${app.sante}`, 'pastille ko');
+  }
+
+  async function agir(app, action) {
+    const libelle = { desactiver: 'Désactiver', reactiver: 'Réactiver', supprimer: 'Supprimer' }[action];
+    const suite = action === 'supprimer'
+      ? "\n\nLa fiche sort du catalogue : l'app est arrêtée et son adresse ne répond plus. Ses données restent sur la VM."
+      : action === 'desactiver' ? "\n\nL'app est arrêtée ; on pourra la réactiver ici." : '';
+    if (!confirm(`${libelle} « ${app.nom} » ?${suite}`)) return;
+    const message = document.getElementById('message');
+    try {
+      const rep = await fetch('/action', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Tableau': '1' },
+                                           body: JSON.stringify({ nom: app.nom, action }) });
+      const corps = await rep.json();
+      if (!rep.ok) throw new Error(corps.erreur || `erreur ${rep.status}`);
+      message.className = 'ok';
+      message.textContent = `Demande envoyée : ${libelle.toLowerCase()} « ${app.nom} ». La VM l'applique en 5 minutes au plus.`;
+    } catch (e) {
+      message.className = 'ko';
+      message.textContent = `${libelle} « ${app.nom} » : ${e.message}`;
+    }
+    message.style.display = 'block';
+  }
+
+  function afficher(etat) {
+    admin = etat.moi && etat.moi.admin;
+    const colonnes = ['App', 'Santé', 'Techno', 'CPU', 'Mémoire', 'En ligne depuis', 'Accès', 'Propriétaire', 'Code', 'Revue avant'];
+    if (admin) colonnes.push('Actions');
+    document.getElementById('entetes').replaceChildren(...colonnes.map(c => { const th = el('th', c); th.scope = 'col'; return th; }));
+
+    const corps = document.getElementById('apps');
+    corps.replaceChildren();
+    for (const app of etat.apps) {
+      const tr = el('tr');
+      const lien = el('a', app.nom); lien.href = app.url; lien.target = '_blank'; lien.rel = 'noopener';
+      const nom = el('div'); nom.append(lien);
+      if (app.donnees) nom.append(el('div', `données : ${octets(app.taille_donnees)}`, 'doux'));
+      cellule(tr, nom);
+      cellule(tr, pastilleSante(app));
+      cellule(tr, app.techno || '—');
+      cellule(tr, app.cpu);
+      const mem = el('div', app.memoire ? app.memoire.split(' / ')[0] : '—');
+      if (app.memoire_pct) mem.append(el('div', `${app.memoire_pct} de ${app.memoire.split(' / ')[1]}`, 'doux'));
+      cellule(tr, mem);
+      const vie = el('div', app.etat === 'running' ? depuis(app.depuis) : '—');
+      if (app.redemarrages) vie.append(el('div', `${app.redemarrages} redémarrage(s)`, 'doux'));
+      cellule(tr, vie);
+      cellule(tr, ACCES[app.voie] || app.voie);
+      cellule(tr, app.proprietaire);
+      if (app.depot) {
+        const code = el('a', `${app.depot}@${(app.commit || '').slice(0, 7)}`);
+        code.href = `https://github.com/${app.depot}/commit/${app.commit}`; code.target = '_blank'; code.rel = 'noopener';
+        cellule(tr, code);
+      } else cellule(tr, app.image || '—');
+      const jours = app.revue_avant ? (new Date(app.revue_avant) - Date.now()) / 86400000 : Infinity;
+      cellule(tr, jours < 30 ? el('span', app.revue_avant, 'pastille attention') : app.revue_avant);
+      if (admin) {
+        const actions = el('div');
+        const bouton = (texte, action, classe) => { const b = el('button', texte, classe); b.onclick = () => agir(app, action); actions.append(b); };
+        if (app.active) bouton('Désactiver', 'desactiver'); else bouton('Réactiver', 'reactiver');
+        bouton('Supprimer', 'supprimer', 'danger');
+        cellule(tr, actions);
+      }
+      corps.append(tr);
+    }
+
+    document.getElementById('plateforme').replaceChildren(...etat.plateforme.map(c => {
+      const tr = el('tr');
+      cellule(tr, c.nom);
+      cellule(tr, el('span', c.etat === 'running' ? 'En marche' : c.etat, `pastille ${c.etat === 'running' ? 'ok' : c.etat === 'absente' ? 'gris' : 'ko'}`));
+      cellule(tr, c.cpu); cellule(tr, c.memoire ? c.memoire.split(' / ')[0] : '—');
+      cellule(tr, c.etat === 'running' ? depuis(c.depuis) : '—');
+      return tr;
+    }));
+    document.getElementById('evenements').replaceChildren(...(etat.evenements.length ? etat.evenements : ['Aucun événement ces dernières 24 h.']).map(l => el('li', l)));
+
+    const enLigne = etat.apps.filter(a => a.sante === 'ok').length;
+    const enPanne = etat.apps.filter(a => a.active && a.sante !== 'ok').length;
+    const age = etat.genere ? (Date.now() - new Date(etat.genere)) / 1000 : Infinity;
+    let resume = `${etat.apps.length} app(s) · ${enLigne} en bonne santé · ${enPanne} en panne ou absente(s) · état vérifié il y a ${Math.round(age)} s`;
+    if (age > 180) resume += ' (plus à jour : le minuteur deployer-etat ne tourne plus)';
+    if (etat.moi && !admin) resume += etat.moi.actions_configurees ? ' · lecture seule' : ' · actions non configurées';
+    document.getElementById('resume').textContent = resume;
+  }
+
+  async function charger() {
+    try {
+      const rep = await fetch('/etat.json', { cache: 'no-store' });
+      afficher(await rep.json());
+    } catch (e) {
+      document.getElementById('resume').textContent = `Impossible de lire l'état : ${e.message}`;
+    }
+  }
+  charger();
+  setInterval(charger, 30000);
+</script>
+</body>
+</html>

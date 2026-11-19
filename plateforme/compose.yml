@@ -74,6 +74,24 @@ services:
       OAUTH2_PROXY_COOKIE_NAME: _deployer_relue
       OAUTH2_PROXY_REDIS_CONNECTION_URL: redis://deployer-redis:6379/1
 
+  # Tableau de bord des apps : lit l'état écrit chaque minute par etat.py (pas d'accès à Docker)
+  # et transmet à GitHub les désactivations et suppressions demandées par ses administrateurs.
+  tableau:
+    image: python:3.13.18-alpine3.24
+    container_name: deployer-tableau
+    restart: unless-stopped
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    env_file: # GITHUB_TOKEN (Actions en écriture sur ce dépôt) et ADMINS (e-mails Keycloak)
+      - path: /etc/deployer/secrets/tableau.env
+        required: false
+    command: ["python3", "-I", "/tableau/tableau.py"]
+    volumes:
+      - ./tableau:/tableau:ro
+      - /var/lib/deployer/etat:/etat:ro
+
   # Sessions des deux oauth2-proxy, en mémoire seulement : un redémarrage demande
   # simplement de repasser par Keycloak.
   redis:

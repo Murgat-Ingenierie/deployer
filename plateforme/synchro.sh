@@ -133,7 +133,7 @@ construire() { # $1 nom, $2 dépôt GitHub, $3 commit, $4 image à produire
 }
 
 publier() { # $1 fiche du catalogue
-  local vars nom image voie donnees depot commit id utilisateur uid empreinte secrets args
+  local vars nom image voie donnees depot commit actif id utilisateur uid empreinte secrets args
   vars=$(python3 -I - "$1" "${DOMAINE_PUBLIC:-}" 2>&1 <<'PY'
 import datetime, json, re, shlex, sys
 fiche, domaine_public = sys.argv[1], sys.argv[2]
@@ -144,7 +144,7 @@ except Exception as e:
 nom = f.get("nom", "")
 def refus(raison):
     sys.exit(f"{nom or fiche} : {raison}")
-if not isinstance(nom, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", nom) or nom in ("auth", "relue"):
+if not isinstance(nom, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", nom) or nom in ("auth", "relue", "tableau"):
     refus("nom invalide")
 if f.get("voie") not in ("auto", "relue", "publique"):
     refus("voie invalide (auto, relue ou publique)")
@@ -170,10 +170,12 @@ except ValueError:
     refus("revue_avant doit être une date AAAA-MM-JJ")
 if revue < datetime.date.today():
     refus(f"date de revue dépassée ({revue})")
-print(f"nom={nom} voie={f['voie']} donnees={'1' if f['donnees'] else ''} image={shlex.quote(image)} depot={shlex.quote(depot)} commit={commit}")
+print(f"nom={nom} voie={f['voie']} donnees={'1' if f['donnees'] else ''} image={shlex.quote(image)} depot={shlex.quote(depot)} commit={commit}"
+      f" actif={'' if f.get('active') is False else '1'}")
 PY
   ) || { journal "refusée : $vars"; return 1; }
   eval "$vars"
+  [ -n "$actif" ] || return 0 # désactivée depuis le tableau de bord : retirée, fiche et données gardées
   voulues+="$nom "
   if [ -n "$depot" ]; then construire "$nom" "$depot" "$commit" "$image" || return 1; fi
 
@@ -224,15 +226,35 @@ acces prive oauth2-proxy "$DOMAINE_INTERNE" "$mode_prive" | ecrire "$ROUTES/priv
 acces prive-relue oauth2-proxy-relue "relue.$DOMAINE_INTERNE" "$mode_relue" | ecrire "$ROUTES/prive-relue.yml"
 # En-têtes de sécurité sur les réponses de toutes les apps (HTTPS imposé, pas de devinette de type,
 # pas d'intégration dans un site tiers).
+# Les en-têtes d'identité venus du navigateur sont effacés : seul oauth2-proxy les pose ensuite.
 ecrire "$ROUTES/securite.yml" <<'EOF'
 http:
   middlewares:
     securite:
       headers:
+        customRequestHeaders:
+          X-Auth-Request-Email: ""
+          X-Auth-Request-User: ""
         stsSeconds: 31536000
         contentTypeNosniff: true
         referrerPolicy: strict-origin-when-cross-origin
         customFrameOptionsValue: SAMEORIGIN
+EOF
+# Tableau de bord des apps (plateforme/tableau), pour les salariés connectés.
+ecrire "$ROUTES/tableau.yml" <<EOF
+http:
+  routers:
+    tableau:
+      rule: "Host(\`tableau.$DOMAINE_INTERNE\`)"
+      entryPoints: [websecure]
+      service: tableau
+      middlewares: [securite, prive]
+$(tls "$DOMAINE_INTERNE")
+  services:
+    tableau:
+      loadBalancer:
+        servers:
+          - url: "http://deployer-tableau:8080"
 EOF
 docker compose --env-file "$RACINE/plateforme/config.env" -f "$RACINE/plateforme/compose.yml" up -d --quiet-pull --remove-orphans >/dev/null 2>&1 ||
   { journal "Traefik ou oauth2-proxy ne démarre pas"; erreurs=1; }

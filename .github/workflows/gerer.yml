@@ -1,0 +1,74 @@
+# Désactive, réactive ou supprime une app du catalogue. Lancé par le tableau de bord
+# (tableau.apps.charlesmurgat.com) pour ses administrateurs, ou à la main depuis Actions.
+# La VM applique le changement à sa synchronisation suivante (5 minutes au plus) ; une app
+# supprimée garde ses données sur la VM.
+name: Gérer une app
+run-name: ${{ inputs.action }} ${{ inputs.nom }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      nom:
+        description: "Nom de l'app, tel qu'affiché dans le tableau de bord"
+        required: true
+        type: string
+      action:
+        description: "desactiver = arrêter en gardant la fiche ; reactiver ; supprimer = retirer la fiche du catalogue"
+        required: true
+        type: choice
+        options: [desactiver, reactiver, supprimer]
+      demandeur:
+        description: "Qui le demande (rempli par le tableau de bord)"
+        required: false
+        type: string
+
+permissions:
+  contents: write # modifie la fiche de l'app dans le catalogue
+
+jobs:
+  gerer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      NOM: ${{ inputs.nom }}
+      ACTION: ${{ inputs.action }}
+      DEMANDEUR: ${{ inputs.demandeur || github.actor }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Modifier le catalogue
+        run: |
+          fiche="catalogue/$NOM.json"
+          if ! [[ "$NOM" =~ ^[a-z0-9][a-z0-9-]{0,40}$ ]] || [ ! -f "$fiche" ]; then
+            echo "## App inconnue : « $NOM »" >>"$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          case "$ACTION" in
+            supprimer) git rm -q "$fiche"; message="Supprime $NOM" ;;
+            desactiver) message="Désactive $NOM" ;;
+            reactiver) message="Réactive $NOM" ;;
+          esac
+          if [ "$ACTION" != supprimer ]; then
+            python3 - "$fiche" <<'PY'
+          import json, os, sys
+          f = json.load(open(sys.argv[1]))
+          if os.environ["ACTION"] == "desactiver":
+              f["active"] = False
+          else:
+              f.pop("active", None)
+          with open(sys.argv[1], "w") as sortie:
+              json.dump(f, sortie, ensure_ascii=False, indent=2)
+              sortie.write("\n")
+          PY
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A catalogue
+          if git diff --cached --quiet; then
+            echo "## Rien à changer : « $NOM » est déjà dans cet état." >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git commit -q -m "$message (demandé par $DEMANDEUR)"
+          git pull -q --rebase origin main
+          git push -q origin HEAD
+          echo "## $message : la VM l'applique en 5 minutes au plus." >>"$GITHUB_STEP_SUMMARY"

@@ -5,7 +5,7 @@ set -euo pipefail
 RACINE=/srv/deployer
 
 install -d -m 700 /etc/deployer/secrets
-install -d -m 755 /var/lib/deployer/traefik /srv/apps
+install -d -m 755 /var/lib/deployer/traefik /var/lib/deployer/etat /srv/apps
 install -d -m 700 -o 65534 -g 65534 /var/lib/deployer/certs # acme.json de Traefik (utilisateur 65534)
 [ -f "$RACINE/parefeu-exceptions" ] || printf '# « ip port » par ligne, par exemple Keycloak\n' >"$RACINE/parefeu-exceptions"
 chmod 755 "$RACINE/plateforme/synchro.sh" "$RACINE/plateforme/parefeu.sh"
@@ -48,8 +48,31 @@ OnUnitActiveSec=5min
 WantedBy=timers.target
 EOF
 
+cat >/etc/systemd/system/deployer-etat.service <<EOF
+[Unit]
+Description=Écrit l'état des apps pour le tableau de bord
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I $RACINE/plateforme/etat.py
+EOF
+
+cat >/etc/systemd/system/deployer-etat.timer <<'EOF'
+[Unit]
+Description=État des apps pour le tableau de bord, chaque minute
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
+EOF
+
 rm -f /usr/local/sbin/deployer-parefeu.sh # ancienne place du script de pare-feu
 systemctl daemon-reload
-systemctl enable --now deployer-parefeu.service deployer-synchro.timer >/dev/null 2>&1
+systemctl enable --now deployer-parefeu.service deployer-synchro.timer deployer-etat.timer >/dev/null 2>&1
 systemctl restart deployer-parefeu.service
 echo "plateforme installée"

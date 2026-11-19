@@ -1,0 +1,86 @@
+# Tableau de bord des apps : sert la page et l'état écrit chaque minute par etat.py, et transmet
+# à GitHub (workflow « Gérer une app ») les désactivations et suppressions demandées par ses
+# administrateurs. L'identité vient de Keycloak : Traefik efface l'en-tête X-Auth-Request-Email
+# venu du navigateur, puis le pose d'après oauth2-proxy.
+import json, os, urllib.error, urllib.request
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+ETAT = "/etat/etat.json"
+DEPOT = "Murgat-Ingenierie/deployer"
+ACTIONS = {"desactiver", "reactiver", "supprimer"}
+ADMINS = {e.lower() for e in os.environ.get("ADMINS", "").split()}
+JETON = os.environ.get("GITHUB_TOKEN", "")
+
+
+def lire_etat():
+    try:
+        with open(ETAT) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {"apps": [], "plateforme": [], "evenements": []}
+
+
+class Tableau(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=os.path.dirname(os.path.abspath(__file__)), **kwargs)
+
+    def email(self):
+        return (self.headers.get("X-Auth-Request-Email") or "").strip().lower()
+
+    def admin(self):
+        return bool(JETON) and self.email() in ADMINS
+
+    def json(self, code, corps):
+        data = json.dumps(corps, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if self.path == "/healthz":
+            return self.json(200, {"ok": True})
+        if self.path == "/etat.json":
+            return self.json(200, {**lire_etat(), "moi": {"email": self.email(), "admin": self.admin(),
+                                                          "actions_configurees": bool(JETON)}})
+        if self.path not in ("/", "/index.html"):  # rien d'autre du dossier n'est servi (pas même ce script)
+            return self.json(404, {"erreur": "introuvable"})
+        self.path = "/index.html"
+        return super().do_GET()
+
+    def do_POST(self):
+        if self.path != "/action":
+            return self.json(404, {"erreur": "introuvable"})
+        # Une page d'un autre site ne peut ni poser cet en-tête sans pré-vérification CORS (jamais
+        # acceptée ici) ni se faire passer pour la même origine.
+        if self.headers.get("X-Tableau") != "1" or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
+            return self.json(403, {"erreur": "requête refusée"})
+        if not self.admin():
+            return self.json(403, {"erreur": "réservé aux administrateurs du tableau de bord"})
+        try:
+            demande = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 4096)))
+            nom, action = demande["nom"], demande["action"]
+        except (ValueError, KeyError, TypeError):
+            return self.json(400, {"erreur": "demande illisible"})
+        if not isinstance(nom, str) or action not in ACTIONS or nom not in {a["nom"] for a in lire_etat()["apps"]}:
+            return self.json(400, {"erreur": "app ou action inconnue"})
+        requete = urllib.request.Request(
+            f"https://api.github.com/repos/{DEPOT}/actions/workflows/gerer.yml/dispatches", method="POST",
+            data=json.dumps({"ref": "main", "inputs": {"nom": nom, "action": action, "demandeur": self.email()}}).encode(),
+            headers={"Authorization": f"Bearer {JETON}", "Accept": "application/vnd.github+json",
+                     "X-GitHub-Api-Version": "2022-11-28"})
+        try:
+            urllib.request.urlopen(requete, timeout=15).close()
+        except urllib.error.HTTPError as e:
+            print(f"GitHub refuse {action} {nom} : {e.code}", flush=True)
+            return self.json(502, {"erreur": f"GitHub a refusé la demande (code {e.code})"})
+        except OSError as e:
+            print(f"GitHub injoignable : {e}", flush=True)
+            return self.json(502, {"erreur": "GitHub injoignable"})
+        print(f"{self.email()} demande : {action} {nom}", flush=True)
+        return self.json(202, {"ok": True})
+
+
+ThreadingHTTPServer(("0.0.0.0", 8080), Tableau).serve_forever()

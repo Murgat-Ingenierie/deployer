@@ -30,6 +30,19 @@ plafond de dépense) et `APPS_TOKEN` (jeton du compte qui héberge les apps, con
 écriture). Pour les dépôts privés, la VM lit le code avec `/etc/deployer/secrets/github-lecture.token`
 (jeton en lecture seule).
 
+## Tableau de bord
+
+https://tableau.apps.charlesmurgat.com (salariés connectés) : chaque app avec sa santé (`/healthz`),
+sa techno, sa consommation (CPU, mémoire, données), son accès, son propriétaire et son code ; l'état
+de la plateforme et les derniers événements de publication. L'état est relevé chaque minute par
+`plateforme/etat.py` (minuteur `deployer-etat`).
+
+Les administrateurs du tableau peuvent désactiver, réactiver ou supprimer une app : le tableau lance
+le workflow [Gérer une app](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/gerer.yml)
+(aussi utilisable à la main), qui modifie le catalogue ; la VM applique en 5 minutes au plus et garde
+les données. Réglages dans `/etc/deployer/secrets/tableau.env` sur la VM : `ADMINS` (e-mails Keycloak,
+séparés par des espaces) et `GITHUB_TOKEN` (jeton fine-grained limité à ce dépôt, Actions en écriture).
+
 ## Contenu
 
 - `CONSIGNE.md` : la consigne donnée à Claude pour préparer une app.
