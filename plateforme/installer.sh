@@ -5,7 +5,8 @@ set -euo pipefail
 RACINE=/srv/deployer
 
 install -d -m 700 /etc/deployer/secrets
-install -d -m 755 /var/lib/deployer/traefik /var/lib/deployer/etat /srv/apps
+install -d -m 755 /var/lib/deployer/traefik /var/lib/deployer/etat /var/lib/deployer/forcages /srv/apps
+install -d -m 700 -o 65534 -g 65534 /var/lib/deployer/demandes # le tableau (utilisateur 65534) y dépose ses demandes
 install -d -m 700 -o 65534 -g 65534 /var/lib/deployer/certs # acme.json de Traefik (utilisateur 65534)
 [ -f "$RACINE/parefeu-exceptions" ] || printf '# « ip port » par ligne, par exemple Keycloak\n' >"$RACINE/parefeu-exceptions"
 chmod 755 "$RACINE/plateforme/synchro.sh" "$RACINE/plateforme/parefeu.sh"
@@ -71,8 +72,28 @@ AccuracySec=5s
 WantedBy=timers.target
 EOF
 
+cat >/etc/systemd/system/deployer-demandes.service <<EOF
+[Unit]
+Description=Applique tout de suite les demandes du tableau de bord
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I $RACINE/plateforme/demandes.py
+EOF
+
+cat >/etc/systemd/system/deployer-demandes.path <<'EOF'
+[Unit]
+Description=Surveille les demandes du tableau de bord
+
+[Path]
+PathExistsGlob=/var/lib/deployer/demandes/*.json
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
 rm -f /usr/local/sbin/deployer-parefeu.sh # ancienne place du script de pare-feu
 systemctl daemon-reload
-systemctl enable --now deployer-parefeu.service deployer-synchro.timer deployer-etat.timer >/dev/null 2>&1
+systemctl enable --now deployer-parefeu.service deployer-synchro.timer deployer-etat.timer deployer-demandes.path >/dev/null 2>&1
 systemctl restart deployer-parefeu.service
 echo "plateforme installée"

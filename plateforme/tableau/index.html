@@ -136,6 +136,16 @@
     .faits dt { color: var(--brume); }
     .faits dd { margin: 0; overflow-wrap: anywhere; }
     .gerer { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+    .reglage-app { padding: 14px 0; border-top: 1px solid var(--trait); }
+    .reglage-app:first-of-type { border-top: 0; padding-top: 4px; }
+    .reglage-app__tete { display: flex; gap: 8px 14px; flex-wrap: wrap; align-items: baseline; }
+    .reglage-app__tete code { font: 700 16px/1.3 "Atkinson Hyperlegible Next", system-ui, sans-serif; overflow-wrap: anywhere; }
+    .reglage-app form { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+    .reglage-app input {
+      font: inherit; flex: 1 1 260px; min-width: 0; padding: 9px 14px; border-radius: 10px;
+      border: 2px solid var(--trait); background: var(--galet); color: var(--encre);
+    }
+    .reglage-app input:focus-visible { border-color: var(--encre); outline: none; }
     .espace { margin-top: 18px; }
 
     /* Jauges du serveur. */
@@ -233,7 +243,8 @@
     desactiver: { bouton: 'Mettre en pause', demande: 'Mise en pause demandée', titre: n => `Mettre ${n} en pause ?`,
                   texte: "L'app s'arrête et son adresse ne répond plus. Rien n'est effacé : elle pourra être remise en ligne ici." },
     reactiver: { bouton: 'Remettre en ligne', demande: 'Remise en ligne demandée', titre: n => `Remettre ${n} en ligne ?`,
-                 texte: "L'app redémarre dans les 5 minutes, à la même adresse." },
+                 texte: "L'app redémarre dans quelques secondes, à la même adresse." },
+    secret: { bouton: 'Enregistrer', demande: 'Nouvelle valeur enregistrée' },
     supprimer: { bouton: 'Supprimer', demande: 'Suppression demandée', titre: n => `Supprimer ${n} ?`,
                  texte: "L'app est retirée de la plateforme et son adresse ne répond plus. Ses données restent sur le serveur. Pour la retrouver, il faudra la redéployer avec « Déployer une app »." },
   };
@@ -303,7 +314,10 @@
     const apps = etat.apps || [], demandes = lireDemandes();
     for (const [nom, d] of Object.entries(demandes)) {
       const app = apps.find(a => a.nom === nom);
-      const appliquee = d.action === 'supprimer' ? !app : d.action === 'desactiver' ? app && !app.active : app && app.active && app.sante === 'ok';
+      const appliquee = d.action === 'supprimer' ? !app || app.forcage === 'supprimer'
+        : d.action === 'desactiver' ? app && !app.active
+        : d.action === 'secret' ? app && (app.renseignees || []).includes(d.variable) && (new Date(app.cree) > new Date(d.quand) || depuis(d.quand) > 60)
+        : app && app.active && app.sante === 'ok';
       if (appliquee || depuis(d.quand) > 15 * 60) delete demandes[nom];
     }
     ecrireDemandes(demandes);
@@ -312,6 +326,7 @@
 
   const classer = app => (!app.active ? 'pause' : app.sante === 'ok' ? 'ok' : 'panne');
   function phraseEtat(app) {
+    if (app.forcage === 'supprimer') return ['Supprimée', "Arrêtée tout de suite ; elle quitte la liste dès que GitHub a enregistré la suppression."];
     if (!app.active) return ['En pause', "Mise en pause depuis le tableau de bord. Rien n'est effacé."];
     if (app.sante === 'ok') return ['En ligne', ''];
     if (app.sante === 'absente') return ['Pas démarrée', "Le serveur n'a pas pu la lancer : la raison est dans l'historique."];
@@ -334,7 +349,9 @@
     const jours = Math.ceil((new Date(app.revue_avant) - Date.now()) / 86400000);
     return { jours, date: dateCourte.format(new Date(app.revue_avant)) };
   }
-  const phraseDemande = d => `${VERBES[d.action].demande} il y a ${duree(depuis(d.quand))}. Le serveur l'applique en 5 minutes au plus.`;
+  const manquantes = app => (app.variables || []).filter(v => v.obligatoire && !(app.renseignees || []).includes(v.nom)).map(v => v.nom);
+  const phraseManque = noms => `À renseigner : ${noms.join(', ')}. Sans ${noms.length > 1 ? 'ces réglages' : 'ce réglage'}, l'app ne peut pas fonctionner (page de l'app, « Clés et réglages »).`;
+  const phraseDemande = d => `${VERBES[d.action].demande} il y a ${duree(depuis(d.quand))}. Le serveur l'applique dans quelques secondes.`;
   const phraseRevue = r => `À revoir avant le ${r.date} (dans ${pluriel(Math.max(r.jours, 0), 'jour')}) : sans redéploiement, l'app sera retirée.`;
 
   // Morceaux communs à toutes les sections.
@@ -399,6 +416,7 @@
       el('p', { class: 'ligne' }, el('span', { class: 'etat' }, `${mot}.`), ' ', explication || resumeApp(app)),
       demande ? el('p', { class: 'ligne avertissement' }, phraseDemande(demande)) : null,
       r && r.jours <= 30 ? el('p', { class: 'ligne avertissement' }, phraseRevue(r)) : null,
+      manquantes(app).length ? el('p', { class: 'ligne avertissement' }, phraseManque(manquantes(app))) : null,
       app.active && mem ? el('p', { class: 'ligne petit' }, `Mémoire : ${taille(mem.usage)} sur ${taille(mem.limite)}`,
         el('span', { class: 'mini-jauge', role: 'img', 'aria-label': `${Math.round(mem.part)} % de la mémoire autorisée` }, el('span', { style: `width:${mem.part.toFixed(1)}%` }))) : null);
     const boutons = el('div', { class: 'app__boutons' },
@@ -421,13 +439,16 @@
     tete.dataset.etat = etatApp;
     tete.append(el('p', {}, el('span', { class: 'etat' }, `${mot}.`), ' ', explication || resumeApp(app)),
       demande ? el('p', { class: 'avertissement' }, phraseDemande(demande)) : '',
-      r && r.jours <= 30 ? el('p', { class: 'avertissement' }, phraseRevue(r)) : '');
+      r && r.jours <= 30 ? el('p', { class: 'avertissement' }, phraseRevue(r)) : '',
+      manquantes(app).length ? el('p', { class: 'avertissement' }, phraseManque(manquantes(app))) : '');
     if (etatApp !== 'pause' && app.sante !== 'absente') {
       tete.append(el('div', { class: 'actions-haut' }, lienExterne(app.url, "Ouvrir l'app", { class: 'bouton bouton--plein', dataset: { cle: 'ouvrir' } })));
     }
 
     const gerer = panneau();
-    if (etat.moi && etat.moi.admin) {
+    if (app.forcage === 'supprimer') {
+      gerer.append(el('p', { class: 'note' }, "Suppression en cours : l'app est déjà arrêtée."));
+    } else if (etat.moi && etat.moi.admin) {
       gerer.append(el('p', { class: 'note' }, app.active
         ? "La pause arrête l'app sans rien effacer. La suppression la retire de la plateforme ; ses données restent sur le serveur."
         : "L'app est en pause. Elle peut être remise en ligne, ou supprimée ; ses données restent sur le serveur."));
@@ -466,8 +487,55 @@
 
     return [retour, tete, ...bandeaux(), vague(),
       el('h2', {}, 'Gérer cette app'), gerer,
+      el('h2', {}, 'Clés et réglages'), reglagesApp(app),
       el('h2', {}, 'Consommation'), conso,
       el('h2', {}, 'Fiche'), fiche];
+  }
+
+  // Clés d'API, mots de passe et réglages de l'app : écrits sur le serveur, jamais relus ni envoyés sur GitHub.
+  const brouillons = {};
+  function reglagesApp(app) {
+    const declarees = app.variables || [], renseignees = app.renseignees || [];
+    const toutes = [...declarees, ...renseignees.filter(n => !declarees.some(v => v.nom === n)).map(nom => ({ nom, secret: true }))];
+    if (!toutes.length) return panneau(el('p', { class: 'note' }, "Cette app n'a besoin d'aucune clé ni d'aucun réglage."));
+    const admin = etat.moi && etat.moi.admin;
+    const bloc = panneau(el('p', { class: 'note' }, admin
+      ? "Les valeurs restent sur le serveur : elles ne sont jamais réaffichées ni envoyées sur GitHub. Après un enregistrement, l'app redémarre avec la nouvelle valeur en quelques secondes."
+      : 'Seul un administrateur du tableau peut renseigner ces valeurs.'));
+    for (const v of toutes) {
+      const posee = renseignees.includes(v.nom), cle = `${app.nom}/${v.nom}`;
+      const statut = posee ? el('span', { class: 'statut', dataset: { ton: 'vif' } }, 'Renseignée')
+        : v.obligatoire ? el('span', { class: 'statut', dataset: { ton: 'attente' } }, 'À renseigner') : el('span', { class: 'petit' }, 'Facultative, vide');
+      const ligne = el('div', { class: 'reglage-app' },
+        el('div', { class: 'reglage-app__tete' }, el('code', {}, v.nom), statut),
+        v.description ? el('p', { class: 'note' }, v.description.charAt(0).toUpperCase() + v.description.slice(1)) : null);
+      if (admin) {
+        const champ = el('input', { type: v.secret ? 'password' : 'text', autocomplete: 'off', spellcheck: 'false', 'aria-label': `Valeur de ${v.nom}`,
+          placeholder: posee ? 'Nouvelle valeur (remplace l\'actuelle)' : 'Coller la valeur ici', dataset: { cle: `champ-${cle}` },
+          oninput: e => { brouillons[cle] = e.target.value; } });
+        champ.value = brouillons[cle] || '';
+        ligne.append(el('form', { onsubmit: e => { e.preventDefault(); enregistrer(app, v.nom, champ.value); } },
+          champ, el('button', { type: 'submit', class: 'bouton bouton--plein', dataset: { cle: `enregistrer-${cle}` } }, posee ? 'Remplacer' : 'Enregistrer')));
+      }
+      bloc.append(ligne);
+    }
+    return bloc;
+  }
+  async function enregistrer(app, variable, valeur) {
+    if (!valeur) return;
+    try {
+      const rep = await fetch('/secret', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Tableau': '1' },
+                                           body: JSON.stringify({ nom: app.nom, variable, valeur }) });
+      const corps = await rep.json().catch(() => ({}));
+      if (!rep.ok) throw new Error(corps.erreur || `erreur ${rep.status}`);
+      delete brouillons[`${app.nom}/${variable}`];
+      ecrireDemandes({ ...lireDemandes(), [app.nom]: { action: 'secret', variable, quand: new Date().toISOString() } });
+      message = { ton: 'vif', texte: `${variable} enregistrée pour ${app.nom}. L'app redémarre avec la nouvelle valeur dans quelques secondes.` };
+    } catch (e) {
+      message = { ton: 'alerte', texte: `${variable} n'est pas enregistrée (${e.message}).` };
+    }
+    document.activeElement && document.activeElement.blur();
+    rendre();
   }
 
   // Section « Serveur » : la VM, sa consommation, son stockage.
@@ -644,7 +712,7 @@
       const corps = await rep.json().catch(() => ({}));
       if (!rep.ok) throw new Error(corps.erreur || `erreur ${rep.status}`);
       ecrireDemandes({ ...lireDemandes(), [app.nom]: { action, quand: new Date().toISOString() } });
-      message = { ton: 'vif', texte: `${v.demande} pour ${app.nom}. Le serveur l'applique en 5 minutes au plus.` };
+      message = { ton: 'vif', texte: `${v.demande} pour ${app.nom}. Le serveur l'applique dans quelques secondes.` };
     } catch (e) {
       message = { ton: 'alerte', texte: `${v.bouton} ${app.nom} : la demande n'est pas partie (${e.message}). Réessayer dans un instant.` };
     }
@@ -669,6 +737,7 @@
         sessionExpiree ? 'Recharger la page pour se reconnecter.' : horsLigne ? 'Vérifier la connexion, puis réessayer.' : ''), ...bandeaux());
       return;
     }
+    if (!nouvelleVue && document.activeElement && document.activeElement.tagName === 'INPUT' && main.contains(document.activeElement)) return;
     const cle = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.cle : null;
     const vues = { apps: vueApps, app: () => vueApp(r.nom), serveur: vueServeur, historique: vueHistorique, reglages: vueReglages };
     main.replaceChildren(...vues[r.vue]());
@@ -704,8 +773,15 @@
 
   window.addEventListener('hashchange', () => { message = null; rendre(true); });
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installation = e; if (route().vue === 'reglages') rendre(); });
-  charger();
-  setInterval(charger, 30000);
+  let dernierChargement = 0;
+  async function chargerSiBesoin() { // toutes les 3 s tant qu'une demande attend, sinon toutes les 30 s
+    if (Object.keys(lireDemandes()).length || Date.now() - dernierChargement > 30000) {
+      dernierChargement = Date.now();
+      await charger();
+    }
+  }
+  chargerSiBesoin();
+  setInterval(chargerSiBesoin, 3000);
   setInterval(() => {
     for (const s of document.querySelectorAll('[data-depuis]')) s.textContent = s.dataset.modele.replace('{}', duree(depuis(s.dataset.depuis)));
   }, 10000);

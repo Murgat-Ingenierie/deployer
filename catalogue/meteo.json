@@ -4,5 +4,13 @@
   "voie": "auto",
   "donnees": false,
   "proprietaire": "essai",
-  "revue_avant": "2027-01-31"
+  "revue_avant": "2027-01-31",
+  "variables": [
+    {
+      "nom": "METEO_API_KEY",
+      "secret": true,
+      "obligatoire": true,
+      "description": "clé de l'API OpenWeatherMap (openweathermap.org, compte gratuit)"
+    }
+  ]
 }

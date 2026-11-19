@@ -1,7 +1,7 @@
 // Service worker du tableau de bord : la page reste lisible hors connexion, avec le dernier
 // état connu (marqué X-Hors-Ligne pour que la page le dise). Changer CACHE à chaque
 // modification des fichiers mis en cache ci-dessous.
-const CACHE = 'tableau-2';
+const CACHE = 'tableau-3';
 const FICHIERS = ['/', '/police.woff2', '/manifest.webmanifest', '/icones/icone.svg', '/icones/icone-192.png'];
 
 self.addEventListener('install', (e) => {

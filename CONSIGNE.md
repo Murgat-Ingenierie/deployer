@@ -37,10 +37,15 @@ HTTPS, nom de domaine, connexion des utilisateurs et routage sont gérés par la
 
    - `nom` : le nom du dossier de l'app, ramené aux minuscules, chiffres et tirets (il donne l'adresse de l'app).
    - `donnees` : `true` si l'app écrit des données à garder ; elles vont alors dans `/data`.
-   - `variables` : toutes les variables d'environnement que l'app lit, `[]` s'il n'y en a pas.
+   - `variables` : toutes les variables d'environnement que l'app lit, `[]` s'il n'y en a pas. La `description` dit à quoi sert la valeur et où l'obtenir (« clé de l'API OpenWeatherMap, compte gratuit sur openweathermap.org ») : un administrateur la colle ensuite dans le tableau de bord.
    - `donnees_personnelles` : `true` si l'app stocke ou affiche des informations sur des personnes (noms, e-mails, RH, clients…). Dans le doute, `true`.
    - `sorties_reseau` : les services externes que l'app appelle, `[]` sinon.
-4. **Les modifications minimales du code** : écouter sur `PORT` (8080 par défaut), ajouter `/healthz`, écrire les données dans `DATA_DIR` (défaut `/data`), lire les secrets dans des variables d'environnement, désactiver tout mode debug.
+4. **Les modifications minimales du code** : écouter sur `PORT` (8080 par défaut), ajouter `/healthz`, écrire les données dans `DATA_DIR` (défaut `/data`), lire les secrets dans des variables d'environnement, désactiver tout mode debug. Une clé ou un mot de passe écrit en dur dans le code passe dans une variable d'environnement, déclarée dans `variables`.
+5. **La documentation du dépôt**, en français et courte, sans rien inventer :
+   - `README.md` : s'il manque ou ne dit pas à quoi sert l'app, écris-le (à quoi elle sert, pour qui, comment s'en servir, réglages à renseigner) ; s'il existe, ajoute seulement ce qui manque ;
+   - `.env.example` : une ligne `NOM=` par variable de `variables`, sans valeur, précédée d'un commentaire qui reprend sa description ;
+   - `.gitignore` : ajoute `.env` et les dépendances installées localement s'ils n'y sont pas.
+   Ne recopie jamais une vraie valeur trouvée dans un fichier `.env` : seulement le nom de la variable.
 
 ## Tes outils
 

@@ -2,7 +2,7 @@
 # à GitHub (workflow « Gérer une app ») les désactivations et suppressions demandées par ses
 # administrateurs. L'identité vient de Keycloak : Traefik efface l'en-tête X-Auth-Request-Email
 # venu du navigateur, puis le pose d'après oauth2-proxy.
-import json, os, re, urllib.error, urllib.request
+import json, os, re, urllib.error, urllib.request, uuid
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 ETAT = "/etat/etat.json"
@@ -64,8 +64,14 @@ class Tableau(SimpleHTTPRequestHandler):
             self.send_header("Cache-Control", "no-cache")  # le service worker garde ses propres copies
         super().end_headers()
 
+    def deposer(self, demande):  # demandes.py (root, sur le serveur) l'applique aussitôt
+        chemin = f"/demandes/{uuid.uuid4().hex}"
+        with open(f"{chemin}.tmp", "w") as f:
+            json.dump(demande, f)
+        os.replace(f"{chemin}.tmp", f"{chemin}.json")
+
     def do_POST(self):
-        if self.path != "/action":
+        if self.path not in ("/action", "/secret"):
             return self.json(404, {"erreur": "introuvable"})
         # Une page d'un autre site ne peut ni poser cet en-tête sans pré-vérification CORS (jamais
         # acceptée ici) ni se faire passer pour la même origine.
@@ -73,15 +79,21 @@ class Tableau(SimpleHTTPRequestHandler):
             return self.json(403, {"erreur": "requête refusée"})
         if not self.admin():
             return self.json(403, {"erreur": "réservé aux administrateurs du tableau de bord"})
-        if not JETON:
-            return self.json(503, {"erreur": "le tableau n'est pas encore relié à GitHub (jeton à poser)"})
         try:
-            demande = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 4096)))
-            nom, action = demande["nom"], demande["action"]
+            demande = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 8192)))
+            nom = demande["nom"]
         except (ValueError, KeyError, TypeError):
             return self.json(400, {"erreur": "demande illisible"})
-        if not isinstance(nom, str) or action not in ACTIONS or nom not in {a["nom"] for a in lire_etat()["apps"]}:
-            return self.json(400, {"erreur": "app ou action inconnue"})
+        app = next((a for a in lire_etat()["apps"] if a["nom"] == nom), None) if isinstance(nom, str) else None
+        if not app:
+            return self.json(400, {"erreur": "app inconnue"})
+        if self.path == "/secret":
+            return self.secret(app, demande)
+        action = demande.get("action")
+        if action not in ACTIONS:
+            return self.json(400, {"erreur": "action inconnue"})
+        if not JETON:
+            return self.json(503, {"erreur": "le tableau n'est pas encore relié à GitHub (jeton à poser)"})
         requete = urllib.request.Request(
             f"https://api.github.com/repos/{DEPOT}/actions/workflows/gerer.yml/dispatches", method="POST",
             data=json.dumps({"ref": "main", "inputs": {"nom": nom, "action": action, "demandeur": self.email()}}).encode(),
@@ -96,6 +108,26 @@ class Tableau(SimpleHTTPRequestHandler):
             print(f"GitHub injoignable : {e}", flush=True)
             return self.json(502, {"erreur": "GitHub injoignable"})
         print(f"{self.email()} demande : {action} {nom}", flush=True)
+        try:  # GitHub garde la trace ; le serveur l'applique sans attendre l'enregistrement
+            self.deposer({"nom": nom, "action": action})
+        except OSError as e:
+            print(f"demande locale impossible pour {nom} : {e}", flush=True)
+        return self.json(202, {"ok": True})
+
+    def secret(self, app, demande):
+        # Clés et réglages d'une app : gardés sur le serveur seulement, jamais renvoyés au navigateur.
+        variable, valeur = demande.get("variable"), demande.get("valeur")
+        connues = {v.get("nom") for v in app.get("variables") or []} | set(app.get("renseignees") or [])
+        if not isinstance(variable, str) or not re.fullmatch(r"[A-Z_][A-Z0-9_]{0,63}", variable) or variable not in connues:
+            return self.json(400, {"erreur": "réglage inconnu pour cette app"})
+        if not isinstance(valeur, str) or not valeur or len(valeur) > 4096 or any(c in valeur for c in "\r\n\0"):
+            return self.json(400, {"erreur": "valeur refusée : une seule ligne, 4096 caractères au plus"})
+        try:
+            self.deposer({"nom": app["nom"], "action": "secret", "variable": variable, "valeur": valeur})
+        except OSError as e:
+            print(f"réglage impossible pour {app['nom']} : {e}", flush=True)
+            return self.json(500, {"erreur": "le serveur n'a pas pu enregistrer la valeur"})
+        print(f"{self.email()} renseigne {variable} pour {app['nom']} (valeur masquée)", flush=True)
         return self.json(202, {"ok": True})
 
 

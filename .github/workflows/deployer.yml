@@ -128,6 +128,10 @@ jobs:
               "voie": voie,
               "donnees": d["donnees"],
               "proprietaire": ancienne.get("proprietaire", os.environ["GITHUB_ACTOR"]),
+              # Noms et descriptions des réglages attendus ; les valeurs se posent dans le tableau de bord.
+              "variables": [{"nom": v["nom"], "secret": bool(v.get("secret")), "obligatoire": bool(v.get("obligatoire")),
+                             "description": str(v.get("description") or "")[:200]}
+                            for v in d["variables"] if re.fullmatch(r"[A-Z_][A-Z0-9_]{0,63}", str(v.get("nom")))],
               "revue_avant": (datetime.date.today() + datetime.timedelta(days=182)).isoformat(),
           }
           with open(chemin, "w") as f:
@@ -156,7 +160,8 @@ jobs:
             } >>"$GITHUB_STEP_SUMMARY"
           fi
           if [ -n "$a_poser" ]; then
-            echo "Variables à faire poser par un référent dans /etc/deployer/secrets/$nom.env sur la VM : $a_poser" >>"$GITHUB_STEP_SUMMARY"
+            echo "## À renseigner avant que l'app fonctionne : ${a_poser//,/, }" >>"$GITHUB_STEP_SUMMARY"
+            echo "Un administrateur colle les valeurs dans le tableau de bord, page de l'app : https://tableau.$DOMAINE_INTERNE/#/apps/$nom (elles restent sur le serveur, jamais sur GitHub)." >>"$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Attendre la mise en ligne

@@ -28,6 +28,22 @@ plafond de dépense) et `APPS_TOKEN` (jeton du compte qui héberge les apps, con
 écriture). Pour les dépôts privés, la VM lit le code avec `/etc/deployer/secrets/github-lecture.token`
 (jeton en lecture seule).
 
+## Faire publier une app par Claude
+
+`GUIDE-CLAUDE.md` est la consigne à donner au Claude de la personne qui a fait l'app : il prépare
+le dépôt (README, `.env.example`, `.gitignore`, aucun secret), le crée dans `claude-murgat`, puis
+explique le bouton « Déployer » et les réglages à renseigner.
+
+- Claude Code (recommandé, il peut créer le dépôt lui-même) : copier le fichier en
+  `~/.claude/skills/publier-app/SKILL.md` ; il suffit ensuite de demander « publie mon app ».
+  `gh` doit être connecté au compte claude-murgat sur ce poste.
+- claude.ai : coller son contenu dans les instructions d'un projet « Publier une app » ; Claude y
+  prépare les fichiers, mais il faut un connecteur GitHub qui écrit pour qu'il crée le dépôt.
+
+Au déploiement, la plateforme complète de toute façon `README.md` et `.env.example` s'ils manquent.
+Les clés et mots de passe ne passent jamais par GitHub : un administrateur les colle dans le
+tableau de bord (page de l'app, « Clés et réglages ») et le serveur les garde.
+
 ## Tableau de bord
 
 https://tableau.apps.charlesmurgat.com (salariés connectés) : chaque app avec sa santé (`/healthz`),

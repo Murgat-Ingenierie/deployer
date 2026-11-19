@@ -91,6 +91,7 @@ services:
     volumes:
       - ./tableau:/tableau:ro
       - /var/lib/deployer/etat:/etat:ro
+      - /var/lib/deployer/demandes:/demandes # dépôt des demandes, appliquées aussitôt par demandes.py
 
   # Sessions des deux oauth2-proxy, en mémoire seulement : un redémarrage demande
   # simplement de repasser par Keycloak.

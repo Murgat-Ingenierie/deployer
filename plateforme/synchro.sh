@@ -10,6 +10,7 @@ flock -n 9 || { echo "synchro déjà en cours"; exit 0; }
 
 RACINE=$(cd "$(dirname "$0")/.." && pwd)
 ROUTES=/var/lib/deployer/traefik
+FORCAGES=/var/lib/deployer/forcages # demandes du tableau appliquées avant que GitHub les enregistre
 SECRETS=/etc/deployer/secrets
 DONNEES=/srv/apps
 # shellcheck source=config.env
@@ -134,9 +135,9 @@ construire() { # $1 nom, $2 dépôt GitHub, $3 commit, $4 image à produire
 
 publier() { # $1 fiche du catalogue
   local vars nom image voie donnees depot commit actif id utilisateur uid empreinte secrets args
-  vars=$(python3 -I - "$1" 2>&1 <<'PY'
-import datetime, json, re, shlex, sys
-fiche = sys.argv[1]
+  vars=$(python3 -I - "$1" "$FORCAGES" 2>&1 <<'PY'
+import datetime, hashlib, json, os, re, shlex, sys
+fiche, forcages = sys.argv[1], sys.argv[2]
 try:
     f = json.load(open(fiche))
 except Exception as e:
@@ -168,12 +169,26 @@ except ValueError:
     refus("revue_avant doit être une date AAAA-MM-JJ")
 if revue < datetime.date.today():
     refus(f"date de revue dépassée ({revue})")
+actif = f.get("active") is not False
+# Pause, remise en ligne ou suppression demandée au tableau : appliquée tout de suite, tant que la
+# fiche n'a pas changé. Dès que GitHub l'a enregistrée (ou que l'app est redéployée), le catalogue reprend la main.
+forcage = os.path.join(forcages, f"{nom}.json")
+try:
+    demande = json.load(open(forcage))
+    if demande.get("empreinte") != hashlib.sha256(open(fiche, "rb").read()).hexdigest():
+        os.remove(forcage)
+    elif (demande.get("action") == "reactiver") == actif:
+        os.remove(forcage)  # le catalogue dit déjà la même chose
+    else:
+        actif = demande.get("action") == "reactiver"
+except (OSError, ValueError, AttributeError):
+    pass
 print(f"nom={nom} voie={f['voie']} donnees={'1' if f['donnees'] else ''} image={shlex.quote(image)} depot={shlex.quote(depot)} commit={commit}"
-      f" actif={'' if f.get('active') is False else '1'}")
+      f" actif={'1' if actif else ''}")
 PY
   ) || { journal "refusée : $vars"; return 1; }
   eval "$vars"
-  [ -n "$actif" ] || return 0 # désactivée depuis le tableau de bord : retirée, fiche et données gardées
+  [ -n "$actif" ] || return 0 # en pause (ou suppression demandée) : retirée, fiche et données gardées
   voulues+="$nom "
   if [ -n "$depot" ]; then construire "$nom" "$depot" "$commit" "$image" || return 1; fi
 
@@ -277,6 +292,9 @@ for nom in $(docker ps -a --filter label=deployer.app --format '{{.Label "deploy
   docker network disconnect "app-$nom" traefik 2>/dev/null
   docker network rm "app-$nom" >/dev/null 2>&1
   journal "$nom : retirée (données gardées dans $DONNEES/$nom)"
+done
+for f in "$FORCAGES"/*.json; do # demandes dont la fiche a quitté le catalogue
+  [ -e "$f" ] && [ ! -f "$RACINE/catalogue/$(basename "$f")" ] && rm -f "$f"
 done
 for f in "$ROUTES"/app-*.yml; do
   [ -e "$f" ] || continue
