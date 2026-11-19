@@ -187,6 +187,30 @@ journal = subprocess.run(["journalctl", "-u", "deployer-synchro.service", "--sin
 evenements = [l for l in journal.splitlines() if re.match(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} ", l)][-80:]
 
 secrets = "/etc/deployer/secrets"
+
+
+def lire_lignes(chemin):
+    try:
+        return open(chemin).read().splitlines()
+    except OSError:
+        return []
+
+
+def etat_chat():  # alertes support-dev : un corps vide est refusé (400) sans rien publier
+    chat = dict(l.split("=", 1) for l in lire_lignes(f"{secrets}/chat.env") if "=" in l)
+    if not chat.get("CHAT_URL") or not chat.get("CHAT_TOKEN"):
+        return None
+    requete = urllib.request.Request(f"{chat['CHAT_URL'].rstrip('/')}/support/deploy", method="POST", data=b"{}",
+                                     headers={"Authorization": f"Bearer {chat['CHAT_TOKEN']}", "Content-Type": "application/json"})
+    try:
+        urllib.request.urlopen(requete, timeout=5).close()
+        return "ok"
+    except urllib.error.HTTPError as e:
+        return {400: "ok", 404: "chat-a-mettre-a-jour", 401: "secret-refuse", 503: "desactive"}.get(e.code, f"erreur {e.code}")
+    except OSError:
+        return "injoignable"
+
+
 synchro = systemd("deployer-synchro.service", "Result", "ExecMainExitTimestamp")
 os_release = dict(l.strip().split("=", 1) for l in open("/etc/os-release") if "=" in l)
 serveur = {
@@ -216,6 +240,8 @@ reglages = {
     "domaine_interne": conf.get("DOMAINE_INTERNE"),
     "supervision": bool(conf.get("HEARTBEAT_URL")),
     "sauvegardes": os.path.exists("/etc/systemd/system/deployer-sauvegarde.timer"),
+    "mises_a_jour_auto": any(l.startswith("GITHUB_TOKEN=") for l in lire_lignes(f"{secrets}/tableau.env")),
+    "chat": etat_chat(),
 }
 
 os.makedirs(os.path.dirname(SORTIE), mode=0o755, exist_ok=True)
