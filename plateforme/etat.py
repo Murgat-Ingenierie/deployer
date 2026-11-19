@@ -244,6 +244,34 @@ reglages = {
     "chat": etat_chat(),
 }
 
+# Publication arrêtée : ce relevé tourne sur son propre minuteur, il voit donc la synchronisation
+# ne plus finir de passage (minuteur arrêté, script cassé…) et prévient support-dev, puis la reprise.
+def surveiller_publication():
+    chat = dict(l.split("=", 1) for l in lire_lignes(f"{secrets}/chat.env") if "=" in l)
+    try:
+        dernier = float(open("/var/lib/deployer/synchro-ok").read())
+    except (OSError, ValueError):
+        return  # pas encore de passage complet noté : rien à comparer
+    suivi = "/var/lib/deployer/alerte-publication.json"
+    arretee = json.load(open(suivi)).get("arretee", False) if os.path.exists(suivi) else False
+    minutes = int((time.time() - dernier) / 60)
+    if (minutes >= 20) == arretee or not chat.get("CHAT_URL") or not chat.get("CHAT_TOKEN"):
+        return
+    corps = {"event": "arret" if minutes >= 20 else "reprise", "app": "plateforme",
+             "dashboardUrl": f"https://tableau.{conf.get('DOMAINE_INTERNE')}/#/serveur"}
+    if minutes >= 20:
+        corps["minutes"] = minutes
+    requete = urllib.request.Request(f"{chat['CHAT_URL'].rstrip('/')}/support/deploy", method="POST", data=json.dumps(corps).encode(),
+                                     headers={"Authorization": f"Bearer {chat['CHAT_TOKEN']}", "Content-Type": "application/json"})
+    try:
+        urllib.request.urlopen(requete, timeout=5).close()
+    except (urllib.error.URLError, OSError):
+        return  # réessayé au relevé suivant
+    with open(suivi, "w") as f:
+        json.dump({"arretee": minutes >= 20}, f)
+
+
+surveiller_publication()
 os.makedirs(os.path.dirname(SORTIE), mode=0o755, exist_ok=True)
 temporaire = SORTIE + ".tmp"
 with open(temporaire, "w") as f:

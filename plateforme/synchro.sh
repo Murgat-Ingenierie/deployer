@@ -309,7 +309,9 @@ python3 -I "$RACINE/plateforme/alertes.py" || erreurs=1
 # 6. Disque : images inutilisées depuis plus de 3 jours.
 docker image prune -af --filter "until=72h" >/dev/null 2>&1 || true
 
-# 7. Signal de vie pour la supervision (Uptime Kuma, sonde « push »).
+# 7. Passage complet : etat.py prévient support-dev si plus aucun ne finit pendant 20 minutes.
+date +%s >/var/lib/deployer/synchro-ok
+# Signal de vie pour une supervision extérieure (Uptime Kuma, sonde « push »), si configurée.
 if [ -n "${HEARTBEAT_URL:-}" ]; then
   statut=up
   [ "$erreurs" = 0 ] || statut=down

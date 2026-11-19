@@ -663,8 +663,10 @@
         : "Les clés d'API et mots de passe des apps se collent dans la page de chaque app ; ils restent sur le serveur, jamais sur GitHub."],
       [r.sauvegardes, 'Sauvegarde des données des apps', r.sauvegardes ? 'Les données des apps sont sauvegardées.'
         : 'Aucune sauvegarde : les données des apps (dossier /srv/apps du serveur) ne sont copiées nulle part. Une panne du disque les ferait perdre.'],
-      [r.supervision, "Alerte si la publication s'arrête", r.supervision ? 'Uptime Kuma reçoit un signal de vie à chaque publication.'
-        : "Personne n'est prévenu si la publication automatique elle-même s'arrête. Renseigner HEARTBEAT_URL dans plateforme/config.env (sonde « push » d'Uptime Kuma)."],
+      [r.chat === 'ok' || r.supervision, "Alerte si la publication s'arrête", r.chat === 'ok'
+        ? "Le salon support-dev est prévenu si la publication automatique ne termine plus aucun passage pendant 20 minutes, puis quand elle reprend. Seule une panne complète du serveur ne peut pas se signaler elle-même."
+        : r.supervision ? 'Uptime Kuma reçoit un signal de vie à chaque publication.'
+          : "Personne n'est prévenu si la publication automatique elle-même s'arrête : brancher les alertes du chat (ci-dessus)."],
       [true, 'Apps publiques', `Sur la même adresse que les autres (<nom>.${r.domaine_interne || 'apps.charlesmurgat.com'}), ouvertes à tout Internet sans connexion. Chaque version est relue par un référent avant sa mise en ligne.`],
       [r.keycloak, 'Connexion Keycloak des apps', r.keycloak ? `Les apps de *.${r.domaine_interne} demandent une connexion Keycloak.` : 'Pas branchée : seules quelques adresses du réseau passent.'],
       [r.keycloak_relue, 'Connexion Keycloak des apps relues', r.keycloak_relue ? 'Les apps à données personnelles ont leur propre adresse (*.relue) et leur propre connexion.' : 'Pas branchée.'],
