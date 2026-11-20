@@ -47,7 +47,7 @@ Elle n'est peut-être pas développeuse : fais le maximum toi-même, explique si
 1. **Déployer** : ouvrir https://github.com/Murgat-Ingenierie/deployer/actions/workflows/deployer.yml,
    cliquer « Run workflow », saisir `claude-murgat/<nom>`, choisir l'accès :
    `keycloak` (les salariés, après connexion) ou `public` (tout Internet, sans connexion ; un
-   référent relit l'app avant sa mise en ligne). Valider. L'app est en ligne en 5 à 10 minutes.
+   référent relit l'app avant sa première mise en ligne). Valider. L'app est en ligne en 5 à 10 minutes.
 2. **Renseigner les réglages**, s'il y en a : un administrateur du tableau de bord colle les
    valeurs dans la page de l'app, section « Clés et réglages » :
    https://tableau.apps.charlesmurgat.com/#/apps/<nom>. Donne-lui la liste exacte (nom, à quoi ça

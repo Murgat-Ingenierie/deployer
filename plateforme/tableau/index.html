@@ -654,7 +654,7 @@
           el('li', {}, 'Permissions : Actions, en lecture et écriture. Expiration : 1 an.'),
           el('li', {}, 'Le transmettre à un référent, qui le pose sur le serveur (fichier /etc/deployer/secrets/tableau.env).'))],
       [r.mises_a_jour_auto, 'Mises à jour automatiques', r.mises_a_jour_auto
-        ? "Un envoi sur le dépôt d'une app la redéploie toute seule en 5 à 10 minutes. Une app publique ou à données personnelles attend d'abord qu'un référent fusionne sa demande de relecture."
+        ? "Un envoi sur le dépôt d'une app la redéploie toute seule en 5 à 10 minutes, sans relecture. Seule la première mise en ligne d'une app publique ou à données personnelles attend un référent."
         : "Pas branchées : sans le jeton du tableau, chaque mise à jour se fait avec le bouton « Déployer »."],
       [r.chat === 'ok', 'Alertes dans le chat (salon support-dev)', chat[r.chat]
         || (r.chat ? `Le chat répond par une erreur (${r.chat}).` : "Pas branchées : il manque l'adresse et le secret du chat (/etc/deployer/secrets/chat.env).")],
@@ -667,7 +667,7 @@
         ? "Le salon support-dev est prévenu si la publication automatique ne termine plus aucun passage pendant 20 minutes, puis quand elle reprend. Seule une panne complète du serveur ne peut pas se signaler elle-même."
         : r.supervision ? 'Uptime Kuma reçoit un signal de vie à chaque publication.'
           : "Personne n'est prévenu si la publication automatique elle-même s'arrête : brancher les alertes du chat (ci-dessus)."],
-      [true, 'Apps publiques', `Sur la même adresse que les autres (<nom>.${r.domaine_interne || 'apps.charlesmurgat.com'}), ouvertes à tout Internet sans connexion. Chaque version est relue par un référent avant sa mise en ligne.`],
+      [true, 'Apps publiques', `Sur la même adresse que les autres (<nom>.${r.domaine_interne || 'apps.charlesmurgat.com'}), ouvertes à tout Internet sans connexion. Un référent relit leur première mise en ligne ; les mises à jour partent ensuite directement.`],
       [r.keycloak, 'Connexion Keycloak des apps', r.keycloak ? `Les apps de *.${r.domaine_interne} demandent une connexion Keycloak.` : 'Pas branchée : seules quelques adresses du réseau passent.'],
       [r.keycloak_relue, 'Connexion Keycloak des apps relues', r.keycloak_relue ? 'Les apps à données personnelles ont leur propre adresse (*.relue) et leur propre connexion.' : 'Pas branchée.'],
       [r.certificats_ovh, 'Certificats HTTPS automatiques', r.certificats_ovh ? "Obtenus et renouvelés seuls (Let's Encrypt, DNS OVH)." : 'Pas branchés : certificat auto-signé.'],

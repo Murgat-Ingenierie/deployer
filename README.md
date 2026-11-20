@@ -10,11 +10,12 @@ Stratégie : [document partagé](https://claude.ai/artifact/5SdrWhAVJyC9ZmNaBusm
    cliquer **Run workflow**, saisir le nom du dépôt, choisir l'accès, valider :
    - `keycloak` (par défaut) : `https://<nom du dépôt>.apps.charlesmurgat.com`, pour les salariés
      après connexion, depuis Internet sans VPN ;
-   - `public` : la même adresse, ouverte à tout Internet sans connexion, après relecture par un référent.
+   - `public` : la même adresse, ouverte à tout Internet sans connexion, après relecture par un
+     référent à la première mise en ligne.
 3. Le code est d'abord passé à gitleaks (un secret écrit dans le code bloque le déploiement).
    Claude prépare ensuite l'app, `verifier.sh` la teste, la VM la construit et la publie, et le
-   résumé de l'exécution donne l'adresse. Une app publique, ou qui touche des données personnelles,
-   attend qu'un référent fusionne sa branche `revue/<nom>`.
+   résumé de l'exécution donne l'adresse. La première mise en ligne d'une app publique, ou qui
+   touche des données personnelles, attend qu'un référent fusionne sa branche `revue/<nom>`.
 
 Toutes les technos qui tournent dans un conteneur Linux passent : site statique (servi par nginx),
 Node, Python… Les WebSockets passent par le port de l'app. Toutes les réponses reçoivent des
@@ -33,8 +34,10 @@ plafond de dépense) et `APPS_TOKEN` (jeton du compte qui héberge les apps, con
 Pousser les changements sur le dépôt de l'app (branche principale) suffit : toutes les 5 minutes,
 le serveur regarde si le dépôt de chaque app a un nouveau commit et relance alors le bouton
 « Déployer » pour elle (`plateforme/surveiller.py`). Le tableau affiche « Nouvelle version repérée » ;
-la nouvelle version est en ligne 5 à 10 minutes après l'envoi. Une app relue ou publique attend
-toujours qu'un référent fusionne sa branche `revue/<nom>`. Le bouton reste utilisable à la main.
+la nouvelle version est en ligne 5 à 10 minutes après l'envoi, sans relecture, y compris pour une
+app publique ou à données personnelles : seule sa première mise en ligne (ou un passage vers un
+accès plus ouvert) attend qu'un référent fusionne sa branche `revue/<nom>`. Le bouton reste
+utilisable à la main.
 
 ## Alertes dans le chat
 
