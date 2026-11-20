@@ -1,7 +1,7 @@
 {
   "nom": "pisciculture-news",
   "depot": "claude-murgat/pisciculture-news",
-  "commit": "796ca452cb2f2a3b157cb2749f110008849ce1a6",
+  "commit": "2597b73eeee87bb56ef028b2da7375cfca1fb7c2",
   "voie": "publique",
   "donnees": true,
   "proprietaire": "MurgatAdmin",
@@ -23,6 +23,12 @@
       "secret": false,
       "obligatoire": false,
       "description": "dossier des données persistantes, /data dans l'image : ne pas modifier"
+    },
+    {
+      "nom": "MYMEMORY_MAX_CALLS",
+      "secret": false,
+      "obligatoire": false,
+      "description": "nombre maximal d'appels de secours à MyMemory par cycle de collecte (400 par défaut)"
     }
   ],
   "revue_avant": "2027-05-21"
