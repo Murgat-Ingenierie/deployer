@@ -156,7 +156,7 @@ for chemin in sorted(glob.glob(os.path.join(RACINE, "catalogue", "*.json"))):
         app["renseignees"] = []
     try:  # nouvelle version repérée sur GitHub, en cours de déploiement (surveiller.py)
         suivi = json.load(open(f"/var/lib/deployer/auto/{nom}.json"))
-        if suivi.get("commit") != fiche.get("commit"):
+        if suivi.get("commit") != fiche.get("commit") and not suivi.get("preparation"):
             app["nouvelle_version"] = {"commit": suivi["commit"], "quand": suivi["quand"]}
     except (OSError, ValueError, KeyError):
         pass

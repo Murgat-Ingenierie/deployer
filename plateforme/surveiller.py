@@ -30,6 +30,15 @@ def tete(depot):  # dernier commit de la branche principale, lu avec le jeton de
     return sortie[0] if sortie else None
 
 
+def preparation(depot, commit):  # commit posé par le bouton lui-même : la version qu'il prépare est déjà partie
+    entetes = {"Accept": "application/vnd.github+json"}
+    if os.path.exists(f"{SECRETS}/github-lecture.token"):
+        entetes["Authorization"] = "Bearer " + open(f"{SECRETS}/github-lecture.token").read().strip()
+    requete = urllib.request.Request(f"https://api.github.com/repos/{depot}/commits/{commit}", headers=entetes)
+    c = json.load(urllib.request.urlopen(requete, timeout=15))["commit"]
+    return c["author"]["name"] == "github-actions[bot]" and c["message"].startswith("Préparation pour la plateforme")
+
+
 jeton = jeton_actions()
 if not jeton:
     raise SystemExit(0)
@@ -46,6 +55,11 @@ for chemin in sorted(glob.glob(f"{RACINE}/catalogue/*.json")):
         suivi = f"{SUIVI}/{nom}.json"
         deja = json.load(open(suivi)) if os.path.exists(suivi) else {}
         if deja.get("commit") == commit or time.time() - deja.get("quand", 0) < ATTENTE:
+            continue
+        if preparation(depot, commit):
+            # Sans ça, une app relue (fiche à jour seulement après fusion) se redéployait pour ce commit.
+            with open(suivi, "w") as f:
+                json.dump({"commit": commit, "quand": deja.get("quand", 0), "preparation": True}, f)
             continue
         acces = "public" if fiche.get("voie") == "publique" else "keycloak"
         requete = urllib.request.Request(
