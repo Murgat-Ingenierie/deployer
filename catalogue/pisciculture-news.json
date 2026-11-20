@@ -1,7 +1,7 @@
 {
   "nom": "pisciculture-news",
   "depot": "claude-murgat/pisciculture-news",
-  "commit": "514aca317d382d216b26c56d3be72558780285de",
+  "commit": "796ca452cb2f2a3b157cb2749f110008849ce1a6",
   "voie": "publique",
   "donnees": true,
   "proprietaire": "MurgatAdmin",
@@ -25,5 +25,5 @@
       "description": "dossier des données persistantes, /data dans l'image : ne pas modifier"
     }
   ],
-  "revue_avant": "2027-05-20"
+  "revue_avant": "2027-05-21"
 }
