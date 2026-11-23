@@ -1,0 +1,47 @@
+{
+  "nom": "keycloak-users",
+  "depot": "claude-murgat/keycloak-users",
+  "commit": "fff76c4e02fc3671936263a1ec016f61c93c36c3",
+  "voie": "relue",
+  "donnees": false,
+  "proprietaire": "MurgatAdmin",
+  "variables": [
+    {
+      "nom": "KEYCLOAK_URL",
+      "secret": false,
+      "obligatoire": true,
+      "description": "URL de base du serveur Keycloak, sans /admin (ex. https://sso.exemple.fr ; ajouter /auth pour Keycloak < 17)"
+    },
+    {
+      "nom": "KEYCLOAK_REALM",
+      "secret": false,
+      "obligatoire": true,
+      "description": "nom du realm Keycloak dont on lit les utilisateurs"
+    },
+    {
+      "nom": "KEYCLOAK_CLIENT_ID",
+      "secret": false,
+      "obligatoire": true,
+      "description": "identifiant d'un client Keycloak confidentiel avec « Service accounts enabled » et le rôle « view-users » de « realm-management »"
+    },
+    {
+      "nom": "KEYCLOAK_CLIENT_SECRET",
+      "secret": true,
+      "obligatoire": true,
+      "description": "secret du client Keycloak ci-dessus (onglet Credentials du client)"
+    },
+    {
+      "nom": "PORT",
+      "secret": false,
+      "obligatoire": false,
+      "description": "port d'écoute ; déjà fixé à 8080 par l'image, ne pas modifier"
+    },
+    {
+      "nom": "HOST",
+      "secret": false,
+      "obligatoire": false,
+      "description": "interface d'écoute ; déjà fixée à 0.0.0.0 par l'image, ne pas modifier"
+    }
+  ],
+  "revue_avant": "2027-05-24"
+}
