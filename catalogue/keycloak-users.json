@@ -1,7 +1,7 @@
 {
   "nom": "keycloak-users",
   "depot": "claude-murgat/keycloak-users",
-  "commit": "fff76c4e02fc3671936263a1ec016f61c93c36c3",
+  "commit": "69ce7a2a1e36e8044a7fb56fd17b6370e344cc7e",
   "voie": "relue",
   "donnees": false,
   "proprietaire": "MurgatAdmin",
@@ -16,7 +16,7 @@
       "nom": "KEYCLOAK_REALM",
       "secret": false,
       "obligatoire": true,
-      "description": "nom du realm Keycloak dont on lit les utilisateurs"
+      "description": "nom du realm Keycloak dont on lit les utilisateurs, et qui authentifie les visiteurs"
     },
     {
       "nom": "KEYCLOAK_CLIENT_ID",
@@ -29,6 +29,30 @@
       "secret": true,
       "obligatoire": true,
       "description": "secret du client Keycloak ci-dessus (onglet Credentials du client)"
+    },
+    {
+      "nom": "APP_URL",
+      "secret": false,
+      "obligatoire": true,
+      "description": "URL publique de l'application (ex. https://utilisateurs.exemple.fr) ; base de l'URI de redirection OIDC, à déclarer comme <APP_URL>/callback dans les « Valid redirect URIs » du client"
+    },
+    {
+      "nom": "OIDC_CLIENT_ID",
+      "secret": false,
+      "obligatoire": false,
+      "description": "client dédié à la connexion (flux « Standard flow ») ; si vide, le client ci-dessus est réutilisé et doit alors aussi avoir ce flux et l'URI de redirection"
+    },
+    {
+      "nom": "OIDC_CLIENT_SECRET",
+      "secret": true,
+      "obligatoire": false,
+      "description": "secret du client de connexion dédié (facultatif : celui du client ci-dessus sinon)"
+    },
+    {
+      "nom": "APP_ROLE",
+      "secret": false,
+      "obligatoire": false,
+      "description": "rôle de realm requis pour entrer (ex. keycloak-admin) ; vide = tout compte du realm"
     },
     {
       "nom": "PORT",
