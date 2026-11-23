@@ -57,7 +57,7 @@ route() { # $1 nom, $2 voie
   local hote="$1.$DOMAINE_INTERNE" zone="$DOMAINE_INTERNE" mw="securite, prive"
   case "$2" in
     relue) hote="$1.relue.$DOMAINE_INTERNE" zone="relue.$DOMAINE_INTERNE" mw="securite, prive-relue" ;;
-    publique) mw="securite" ;; # même domaine, sans Keycloak ; un référent l'a relue avant
+    publique) mw="securite" ;; # même domaine, sans Keycloak
   esac
   cat <<EOF
 http:
@@ -303,7 +303,7 @@ done
 
 # 5. Mises à jour automatiques : un nouveau commit sur le dépôt d'une app relance son déploiement.
 python3 -I "$RACINE/plateforme/surveiller.py" || erreurs=1
-# Annonces dans le salon support-dev du chat : app en ligne, échec, relecture à faire.
+# Annonces dans le salon support-dev du chat : app en ligne, échec.
 python3 -I "$RACINE/plateforme/alertes.py" || erreurs=1
 
 # 6. Disque : images inutilisées depuis plus de 3 jours.

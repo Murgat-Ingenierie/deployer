@@ -13,7 +13,7 @@ on:
         required: true
         type: string
       acces:
-        description: "Qui peut ouvrir l'app : keycloak = les salariés, après connexion ; public = tout Internet, sans connexion (un référent relit l'app avant sa première mise en ligne)"
+        description: "Qui peut ouvrir l'app : keycloak = les salariés, après connexion ; public = tout Internet, sans connexion"
         type: choice
         options: [keycloak, public]
         default: keycloak
@@ -102,9 +102,8 @@ jobs:
             "${git_app[@]}" commit -q -m "Préparation pour la plateforme" -m "Co-Authored-By: Claude <noreply@anthropic.com>"
           commit=$("${git_app[@]}" rev-parse HEAD)
 
-          # 2. Fiche du catalogue : dépôt et commit figés. Une app relue le reste. Seule la première
-          #    mise en ligne d'une app publique ou à données personnelles passe par un référent ;
-          #    ses mises à jour partent ensuite directement.
+          # 2. Fiche du catalogue : dépôt et commit figés, publiée sans relecture. Une app à données
+          #    personnelles garde sa voie « relue » : adresse et connexion à part.
           python3 - "$APP/deploy.json" "$commit" >"$RUNNER_TEMP/fiche.txt" <<'PY'
           import datetime, json, os, re, sys
           d, commit, depot = json.load(open(sys.argv[1])), sys.argv[2], os.environ["DEPOT"]
@@ -139,32 +138,18 @@ jobs:
           with open(chemin, "w") as f:
               json.dump(fiche, f, ensure_ascii=False, indent=2)
               f.write("\n")
-          relire = voie != "auto" and ancienne.get("voie") != voie
-          print(nom, voie, "oui" if relire else "non", ",".join(v["nom"] for v in d["variables"] if v.get("obligatoire")))
+          print(nom, voie, ",".join(v["nom"] for v in d["variables"] if v.get("obligatoire")))
           PY
-          read -r nom voie relire a_poser <"$RUNNER_TEMP/fiche.txt"
+          read -r nom voie a_poser <"$RUNNER_TEMP/fiche.txt"
 
           # 3. Envoi : l'app d'abord (la VM y récupère ce commit), puis le catalogue.
           "${git_app[@]}" -c "$(auth "$JETON_APP")" push -q origin HEAD
           git add "catalogue/$nom.json"
           git diff --cached --quiet || git commit -q -m "Déploie $nom ($DEPOT@${commit:0:12})"
-          if [ "$relire" = non ]; then
-            git -c "$(auth "$JETON_DEPLOYER")" pull -q --rebase origin main
-            git -c "$(auth "$JETON_DEPLOYER")" push -q origin HEAD
-            # Une ancienne demande de relecture pour cette app est dépassée par cette version.
-            git -c "$(auth "$JETON_DEPLOYER")" push -q origin --delete "revue/$nom" 2>/dev/null || true
-            sous=""; [ "$voie" = relue ] && sous="relue."
-            echo "APP_URL=https://$nom.$sous$DOMAINE_INTERNE" >>"$GITHUB_ENV"
-          else
-            # Première mise en ligne d'une app publique ou à données personnelles : un référent relit.
-            git -c "$(auth "$JETON_DEPLOYER")" push -q -f origin "HEAD:refs/heads/revue/$nom"
-            url="https://$nom.relue.$DOMAINE_INTERNE (salariés, après connexion)"
-            [ "$voie" = publique ] && url="https://$nom.$DOMAINE_INTERNE (tout Internet, sans connexion)"
-            {
-              echo "## En attente d'un référent"
-              echo "L'app est en voie « $voie » : un référent relit et fusionne [cette demande](https://github.com/$GITHUB_REPOSITORY/compare/main...revue/$nom?expand=1). Elle sera ensuite en ligne sur $url."
-            } >>"$GITHUB_STEP_SUMMARY"
-          fi
+          git -c "$(auth "$JETON_DEPLOYER")" pull -q --rebase origin main
+          git -c "$(auth "$JETON_DEPLOYER")" push -q origin HEAD
+          sous=""; [ "$voie" = relue ] && sous="relue."
+          echo "APP_URL=https://$nom.$sous$DOMAINE_INTERNE" >>"$GITHUB_ENV"
           if [ -n "$a_poser" ]; then
             echo "## À renseigner avant que l'app fonctionne : ${a_poser//,/, }" >>"$GITHUB_STEP_SUMMARY"
             echo "Un administrateur colle les valeurs dans le tableau de bord, page de l'app : https://tableau.$DOMAINE_INTERNE/#/apps/$nom (elles restent sur le serveur, jamais sur GitHub)." >>"$GITHUB_STEP_SUMMARY"

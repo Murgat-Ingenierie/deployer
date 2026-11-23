@@ -265,9 +265,9 @@
                  texte: "L'app est retirée de la plateforme et son adresse ne répond plus. Ses données restent sur le serveur. Pour la retrouver, il faudra la redéployer avec « Déployer une app »." },
   };
   const POUR = { auto: 'pour les salariés connectés', relue: 'pour les salariés connectés (données personnelles)', publique: 'pour tout le monde, sans connexion' };
-  const QUI_PEUT = { auto: 'Les salariés, après connexion Keycloak', relue: 'Les salariés, après connexion Keycloak (app relue : données personnelles)', publique: 'Tout le monde, sans connexion' };
+  const QUI_PEUT = { auto: 'Les salariés, après connexion Keycloak', relue: 'Les salariés, après connexion Keycloak (données personnelles : connexion à part)', publique: 'Tout le monde, sans connexion' };
   const SERVICES = { traefik: 'Aiguillage des adresses (Traefik)', 'oauth2-proxy': 'Connexion des salariés (oauth2-proxy)',
-                     'oauth2-proxy-relue': 'Connexion aux apps relues (oauth2-proxy)', 'deployer-redis': 'Sessions de connexion (Redis)',
+                     'oauth2-proxy-relue': 'Connexion aux apps à données personnelles (oauth2-proxy)', 'deployer-redis': 'Sessions de connexion (Redis)',
                      'deployer-tableau': 'Ce tableau de bord' };
   const nombre = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
   const entier = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
@@ -590,7 +590,7 @@
       el('datalist', { id: 'depots' }, (etat.depots || []).map(d => el('option', { value: d }, deployes.has(d) ? 'déjà en ligne' : ''))),
       el('fieldset', {}, el('legend', {}, el('strong', {}, "Qui pourra l'ouvrir")),
         choix('keycloak', 'Les salariés', 'après connexion Keycloak, depuis Internet, sans VPN'),
-        choix('public', 'Tout le monde', 'sans connexion ; un référent relit la première mise en ligne')),
+        choix('public', 'Tout le monde', 'sans connexion, depuis Internet')),
       el('div', { class: 'gerer' }, el('button', { type: 'submit', class: 'bouton bouton--plein', dataset: { cle: 'lancer' } }, 'Déployer')));
   }
   function listeDeploiements() {
@@ -717,7 +717,7 @@
     const r = etat.reglages || {}, moi = etat.moi || {};
     const manquent = (etat.apps || []).filter(a => a.active && manquantes(a).length);
     const chat = {
-      ok: 'Les mises en ligne, les échecs de déploiement et les relectures à faire y sont annoncés, avec les liens.',
+      ok: 'Les mises en ligne et les échecs de déploiement y sont annoncés, avec les liens.',
       'chat-a-mettre-a-jour': "Prêt du côté de la plateforme : il reste à mettre à jour le serveur du chat (pull request #501 de murgatchat).",
       'secret-refuse': "Le chat refuse le secret de la plateforme : le reprendre dans le .env du chat (SUPPORT_NOTIFY_TOKEN).",
       desactive: 'Les alertes sont désactivées côté chat (SUPPORT_NOTIFY_TOKEN vide).',
@@ -733,7 +733,7 @@
           el('li', {}, 'Permissions : Actions, en lecture et écriture. Expiration : 1 an.'),
           el('li', {}, 'Le transmettre à un référent, qui le pose sur le serveur (fichier /etc/deployer/secrets/tableau.env).'))],
       [r.mises_a_jour_auto, 'Mises à jour automatiques', r.mises_a_jour_auto
-        ? "Un envoi sur le dépôt d'une app la redéploie toute seule en 5 à 10 minutes, sans relecture. Seule la première mise en ligne d'une app publique ou à données personnelles attend un référent."
+        ? "Un envoi sur le dépôt d'une app la redéploie toute seule en 5 à 10 minutes, sans rien à valider."
         : "Pas branchées : sans le jeton du tableau, chaque mise à jour se fait avec le bouton « Déployer »."],
       [r.chat === 'ok', 'Alertes dans le chat (salon support-dev)', chat[r.chat]
         || (r.chat ? `Le chat répond par une erreur (${r.chat}).` : "Pas branchées : il manque l'adresse et le secret du chat (/etc/deployer/secrets/chat.env).")],
@@ -746,9 +746,9 @@
         ? "Le salon support-dev est prévenu si la publication automatique ne termine plus aucun passage pendant 20 minutes, puis quand elle reprend. Seule une panne complète du serveur ne peut pas se signaler elle-même."
         : r.supervision ? 'Uptime Kuma reçoit un signal de vie à chaque publication.'
           : "Personne n'est prévenu si la publication automatique elle-même s'arrête : brancher les alertes du chat (ci-dessus)."],
-      [true, 'Apps publiques', `Sur la même adresse que les autres (<nom>.${r.domaine_interne || 'apps.charlesmurgat.com'}), ouvertes à tout Internet sans connexion. Un référent relit leur première mise en ligne ; les mises à jour partent ensuite directement.`],
+      [true, 'Apps publiques', `Sur la même adresse que les autres (<nom>.${r.domaine_interne || 'apps.charlesmurgat.com'}), ouvertes à tout Internet sans connexion.`],
       [r.keycloak, 'Connexion Keycloak des apps', r.keycloak ? `Les apps de *.${r.domaine_interne} demandent une connexion Keycloak.` : 'Pas branchée : seules quelques adresses du réseau passent.'],
-      [r.keycloak_relue, 'Connexion Keycloak des apps relues', r.keycloak_relue ? 'Les apps à données personnelles ont leur propre adresse (*.relue) et leur propre connexion.' : 'Pas branchée.'],
+      [r.keycloak_relue, 'Connexion Keycloak des apps à données personnelles', r.keycloak_relue ? 'Les apps à données personnelles ont leur propre adresse (*.relue) et leur propre connexion.' : 'Pas branchée.'],
       [r.certificats_ovh, 'Certificats HTTPS automatiques', r.certificats_ovh ? "Obtenus et renouvelés seuls (Let's Encrypt, DNS OVH)." : 'Pas branchés : certificat auto-signé.'],
       [r.jeton_lecture, 'Lecture des dépôts privés', r.jeton_lecture ? 'Le serveur peut lire le code des apps privées sur GitHub.' : 'Pas branchée : seules les apps de dépôts publics se construisent.'],
     ].sort((a, b) => Boolean(a[0]) - Boolean(b[0])); // ce qui reste à faire d'abord

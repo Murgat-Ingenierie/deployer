@@ -1,7 +1,6 @@
 # Prévient l'équipe dans le salon support-dev du chat (MurgaChat, POST /support/deploy) :
 # - app en ligne : première publication ou nouvelle version, avec ses liens (app, code, tableau) ;
 # - déploiement en échec : sur GitHub (secret, vérification…) ou sur le serveur (construction, démarrage…) ;
-# - relecture à faire : branche revue/<nom> d'une app publique ou à données personnelles.
 # Lancé par synchro.sh à chaque passage, en root. Chaque événement n'est annoncé qu'une fois ; un
 # échec qui se répète à chaque passage aussi. Rien sans /etc/deployer/secrets/chat.env.
 import json, os, re, subprocess, time, urllib.error, urllib.request
@@ -26,7 +25,7 @@ conf = lire_env(f"{RACINE}/plateforme/config.env")
 DOMAINE = conf.get("DOMAINE_INTERNE", "").strip('"')
 etat = json.load(open(ETAT)) if os.path.exists(ETAT) else {}
 premier_passage = not etat
-for cle in ("annonces", "echecs", "runs", "revues"):
+for cle in ("annonces", "echecs", "runs"):
     etat.setdefault(cle, {} if cle != "runs" else [])
 
 
@@ -119,18 +118,6 @@ if jeton:
                      "repoUrl": f"https://github.com/{m.group(1)}/{m.group(2)}"})
     except (urllib.error.URLError, OSError, ValueError, KeyError) as e:
         print(f"alertes : déploiements GitHub illisibles ({e})", flush=True)
-
-# 3. Relectures à faire : branches revue/<nom> du dépôt de la plateforme.
-sortie = subprocess.run(["git", "-C", RACINE, "ls-remote", "origin", "refs/heads/revue/*"],
-                        capture_output=True, text=True, timeout=30)
-if sortie.returncode == 0:
-    branches = dict(reversed(l.split("\trefs/heads/revue/")) for l in sortie.stdout.splitlines() if "\trefs/heads/revue/" in l)
-    for nom, sha in branches.items():
-        if re.fullmatch(NOM, nom) and etat["revues"].get(nom) != sha:
-            etat["revues"][nom] = sha
-            envoyer({"event": "relecture", "app": nom, **liens(nom, fiche(nom)),
-                     "detailUrl": f"https://github.com/{DEPOT_PLATEFORME}/compare/main...revue/{nom}?expand=1"})
-    etat["revues"] = {n: s for n, s in etat["revues"].items() if n in branches}
 
 etat["annonces"] = {n: v for n, v in etat["annonces"].items() if os.path.exists(f"{RACINE}/catalogue/{n}.json")}
 with open(f"{ETAT}.tmp", "w") as f:

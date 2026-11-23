@@ -6,23 +6,23 @@ Stratégie : [document partagé](https://claude.ai/artifact/5SdrWhAVJyC9ZmNaBusm
 ## Déployer une app
 
 1. L'app est dans un dépôt GitHub, par exemple `claude-murgat/heure-beaufort`.
-2. Ouvrir [Actions → Déployer une app](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/deployer.yml),
-   cliquer **Run workflow**, saisir le nom du dépôt, choisir l'accès, valider :
+2. Dans le [tableau de bord](https://tableau.apps.charlesmurgat.com/#/deployer), bouton **Déployer une app**
+   (administrateurs), ou sur GitHub [Actions → Déployer une app](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/deployer.yml),
+   **Run workflow** : saisir le nom du dépôt, choisir l'accès, valider :
    - `keycloak` (par défaut) : `https://<nom du dépôt>.apps.charlesmurgat.com`, pour les salariés
      après connexion, depuis Internet sans VPN ;
-   - `public` : la même adresse, ouverte à tout Internet sans connexion, après relecture par un
-     référent à la première mise en ligne.
+   - `public` : la même adresse, ouverte à tout Internet sans connexion.
 3. Le code est d'abord passé à gitleaks (un secret écrit dans le code bloque le déploiement).
-   Claude prépare ensuite l'app, `verifier.sh` la teste, la VM la construit et la publie, et le
-   résumé de l'exécution donne l'adresse. La première mise en ligne d'une app publique, ou qui
-   touche des données personnelles, attend qu'un référent fusionne sa branche `revue/<nom>`.
+   Claude prépare ensuite l'app, `verifier.sh` la teste, la VM la construit et la publie : elle est
+   en ligne 5 à 10 minutes plus tard, sans demande à valider. Une app qui touche des données
+   personnelles a sa propre adresse (`<nom>.relue.apps.charlesmurgat.com`) et sa propre connexion.
 
 Toutes les technos qui tournent dans un conteneur Linux passent : site statique (servi par nginx),
 Node, Python… Les WebSockets passent par le port de l'app. Toutes les réponses reçoivent des
 en-têtes de sécurité (HTTPS imposé, pas d'intégration dans un site tiers).
 
 Claude Haiku 5.5 prépare l'app (environ 0,005 $ par app d'essai) ; Claude Sonnet 5.5 reprend
-seulement si le vérificateur échoue encore. Après une modification de l'app, relancer le même bouton.
+seulement si le vérificateur échoue encore.
 
 Secrets du dépôt (Settings → Secrets and variables → Actions) : `ANTHROPIC_API_KEY` (clé avec
 plafond de dépense) et `APPS_TOKEN` (jeton du compte qui héberge les apps, contenu en lecture et
@@ -34,17 +34,13 @@ plafond de dépense) et `APPS_TOKEN` (jeton du compte qui héberge les apps, con
 Pousser les changements sur le dépôt de l'app (branche principale) suffit : toutes les 5 minutes,
 le serveur regarde si le dépôt de chaque app a un nouveau commit et relance alors le bouton
 « Déployer » pour elle (`plateforme/surveiller.py`). Le tableau affiche « Nouvelle version repérée » ;
-la nouvelle version est en ligne 5 à 10 minutes après l'envoi, sans relecture, y compris pour une
-app publique ou à données personnelles : seule sa première mise en ligne (ou un passage vers un
-accès plus ouvert) attend qu'un référent fusionne sa branche `revue/<nom>`. Le bouton reste
-utilisable à la main.
+la nouvelle version est en ligne 5 à 10 minutes après l'envoi. Le bouton reste utilisable à la main.
 
 ## Alertes dans le chat
 
 Le serveur annonce dans le salon `support-dev` de MurgaChat (réservé aux admins) les apps mises en
-ligne, avec les liens de l'app, de son code et de sa page du tableau, les déploiements en échec
-(sur GitHub ou sur le serveur) et les relectures à faire (`plateforme/alertes.py`, à chaque
-synchronisation). Il passe par `POST /support/deploy` du chat, avec le même secret que les alertes
+ligne, avec les liens de l'app, de son code et de sa page du tableau, et les déploiements en échec,
+sur GitHub ou sur le serveur (`plateforme/alertes.py`, à chaque synchronisation). Il passe par `POST /support/deploy` du chat, avec le même secret que les alertes
 de disque du serveur TSE, rangé dans `/etc/deployer/secrets/chat.env` (`CHAT_URL`, `CHAT_TOKEN`).
 
 ## Faire publier une app par Claude

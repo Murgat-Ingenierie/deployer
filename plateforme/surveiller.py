@@ -57,7 +57,7 @@ for chemin in sorted(glob.glob(f"{RACINE}/catalogue/*.json")):
         if deja.get("commit") == commit or time.time() - deja.get("quand", 0) < ATTENTE:
             continue
         if preparation(depot, commit):
-            # Sans ça, une app relue (fiche à jour seulement après fusion) se redéployait pour ce commit.
+            # Commit poussé par le bouton lui-même, juste avant la fiche : rien de neuf à déployer.
             with open(suivi, "w") as f:
                 json.dump({"commit": commit, "quand": deja.get("quand", 0), "preparation": True}, f)
             continue
