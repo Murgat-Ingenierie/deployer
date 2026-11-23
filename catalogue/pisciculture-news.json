@@ -1,7 +1,7 @@
 {
   "nom": "pisciculture-news",
   "depot": "claude-murgat/pisciculture-news",
-  "commit": "354932b6bcc6faab2e7b0edd996d8ea6736d8128",
+  "commit": "a0558c71935e6f6da6c3547d1d68cff2a8623463",
   "voie": "publique",
   "donnees": true,
   "proprietaire": "MurgatAdmin",
@@ -31,5 +31,5 @@
       "description": "nombre maximal d'appels de secours à MyMemory par cycle de collecte (400 par défaut)"
     }
   ],
-  "revue_avant": "2027-05-21"
+  "revue_avant": "2027-05-24"
 }
