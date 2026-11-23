@@ -176,6 +176,21 @@
     .statut { font-weight: 700; font-size: 14px; padding: 3px 10px; border-radius: 999px; width: fit-content; height: fit-content; white-space: nowrap; }
     .statut[data-ton="vif"] { color: var(--vif); background: color-mix(in srgb, var(--vif) 13%, transparent); }
     .statut[data-ton="attente"] { color: var(--attente); background: color-mix(in srgb, var(--attente) 15%, transparent); }
+    .statut[data-ton="alerte"] { color: var(--alerte); background: color-mix(in srgb, var(--alerte) 13%, transparent); }
+    .formulaire { display: grid; gap: 10px; }
+    .formulaire > input {
+      font: inherit; padding: 10px 14px; border-radius: 10px;
+      border: 2px solid var(--trait); background: var(--galet); color: var(--encre);
+    }
+    .formulaire > input:focus-visible { border-color: var(--encre); outline: none; }
+    .formulaire fieldset { border: 0; padding: 0; margin: 8px 0 0; display: grid; gap: 8px; }
+    .formulaire legend { padding: 0; margin-bottom: 6px; }
+    .choix { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 2px solid var(--trait); border-radius: 12px; cursor: pointer; }
+    .choix:has(input:checked) { border-color: var(--encre); }
+    .choix input { margin-top: 5px; accent-color: var(--encre); }
+    .choix > span { display: grid; }
+    .deploiements { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+    .deploiements li { display: flex; gap: 6px 12px; align-items: baseline; flex-wrap: wrap; }
 
     .bouton {
       font: inherit; font-weight: 700; font-size: 15px; line-height: 1.2;
@@ -401,15 +416,17 @@
       titre = 'Tout fonctionne.';
       detail = [`${pluriel(groupes.ok.length, 'app')} en ligne${groupes.pause.length ? `, ${groupes.pause.length} en pause` : ''}. `, ilYa(etat.genere, 'Vérifié il y a {}.')];
     }
-    const blocs = [phrase(titre, el('span', {}, detail), ton), ...bandeaux(), vague()];
+    const tete = phrase(titre, el('span', {}, detail), ton);
+    if (etat.moi && etat.moi.admin) tete.append(el('div', { class: 'gerer' }, el('a', { class: 'bouton bouton--plein', href: '#/deployer', dataset: { cle: 'nouvelle-app' } }, 'Déployer une app')));
+    const blocs = [tete, ...bandeaux(), vague()];
     const titres = { panne: 'En panne', ok: 'En ligne', pause: 'En pause' };
     for (const g of ['panne', 'ok', 'pause']) {
       if (!groupes[g].length) continue;
       blocs.push(el('h2', {}, titres[g], ' ', el('span', { class: 'nombre' }, `(${groupes[g].length})`)),
                  el('ul', { class: 'apps' }, groupes[g].map(app => ligneApp(app, demandes[app.nom]))));
     }
-    blocs.push(el('p', { class: 'note espace' }, 'Pour publier une nouvelle app ou une nouvelle version : ',
-      lienExterne(`${DEPOT}/actions/workflows/deployer.yml`, '« Déployer une app » sur GitHub'), '.'));
+    blocs.push(el('p', { class: 'note espace' }, "Une nouvelle version envoyée sur le dépôt d'une app se met en ligne toute seule. Pour publier une nouvelle app : ",
+      el('a', { href: '#/deployer' }, 'Déployer une app'), '.'));
     return blocs;
   }
   function ligneApp(app, demande) {
@@ -539,6 +556,65 @@
       message = { ton: 'vif', texte: `${variable} enregistrée pour ${app.nom}. L'app redémarre avec la nouvelle valeur dans quelques secondes.` };
     } catch (e) {
       message = { ton: 'alerte', texte: `${variable} n'est pas enregistrée (${e.message}).` };
+    }
+    document.activeElement && document.activeElement.blur();
+    rendre();
+  }
+
+  // Page « Déployer une app » : le bouton « Déployer » sans passer par GitHub.
+  function vueDeployer() {
+    const moi = etat.moi || {};
+    const blocs = [el('a', { class: 'retour', href: '#/apps', dataset: { cle: 'retour' } }, 'Toutes les apps'),
+      phrase('Déployer une app', "Claude la prépare, le serveur la vérifie puis la met en ligne : 5 à 10 minutes. L'équipe est prévenue dans le chat."),
+      ...bandeaux(), vague()];
+    if (!moi.admin) blocs.push(panneau(el('p', { class: 'note' }, 'Seuls les administrateurs du tableau peuvent déployer une app. Pour en devenir un, demander à un référent.')));
+    else if (!moi.actions_directes) blocs.push(panneau(el('p', { class: 'note' }, "Le tableau n'est pas encore relié à GitHub : voir ", el('a', { href: '#/reglages' }, 'Réglages'), '.')));
+    else blocs.push(formulaireDeploiement());
+    blocs.push(el('h2', {}, 'Déploiements récents'), listeDeploiements());
+    return blocs;
+  }
+  function formulaireDeploiement() {
+    const deployes = new Set((etat.apps || []).map(a => a.depot).filter(Boolean));
+    const champ = el('input', { id: 'depot', required: 'required', list: 'depots', autocomplete: 'off', spellcheck: 'false',
+      placeholder: 'claude-murgat/mon-app', dataset: { cle: 'depot' }, oninput: e => { brouillons.depot = e.target.value; } });
+    champ.value = brouillons.depot || '';
+    const acces = brouillons.acces || 'keycloak';
+    const choix = (valeur, titre, texte) => el('label', { class: 'choix' },
+      el('input', { type: 'radio', name: 'acces', value: valeur, checked: acces === valeur ? 'checked' : null, onchange: () => { brouillons.acces = valeur; } }),
+      el('span', {}, el('strong', {}, titre), el('span', { class: 'petit' }, texte)));
+    return el('form', { class: 'panneau formulaire', onsubmit: e => { e.preventDefault(); deployer(champ.value.trim(), brouillons.acces || 'keycloak'); } },
+      el('label', { for: 'depot' }, el('strong', {}, "Dépôt GitHub de l'app")),
+      el('p', { class: 'note' }, "Son nom donne l'adresse de l'app : claude-murgat/mon-app sera sur https://mon-app.apps.charlesmurgat.com. Une app déjà en ligne est simplement mise à jour."),
+      champ,
+      el('datalist', { id: 'depots' }, (etat.depots || []).map(d => el('option', { value: d }, deployes.has(d) ? 'déjà en ligne' : ''))),
+      el('fieldset', {}, el('legend', {}, el('strong', {}, "Qui pourra l'ouvrir")),
+        choix('keycloak', 'Les salariés', 'après connexion Keycloak, depuis Internet, sans VPN'),
+        choix('public', 'Tout le monde', 'sans connexion ; un référent relit la première mise en ligne')),
+      el('div', { class: 'gerer' }, el('button', { type: 'submit', class: 'bouton bouton--plein', dataset: { cle: 'lancer' } }, 'Déployer')));
+  }
+  function listeDeploiements() {
+    const runs = etat.deploiements || [];
+    if (!runs.length) return panneau(el('p', { class: 'note' }, 'Aucun déploiement récent.'));
+    const statut = r => (r.statut !== 'completed' ? ['En cours', 'attente'] : r.conclusion === 'success' ? ['Réussi', 'vif']
+      : r.conclusion === 'cancelled' ? ['Annulé', 'attente'] : ['Échec', 'alerte']);
+    return panneau(el('ul', { class: 'deploiements' }, runs.map(r => {
+      const [mot, ton] = statut(r);
+      return el('li', {}, el('span', { class: 'statut', dataset: { ton } }, mot),
+        el('strong', {}, r.titre.replace(/^Déployer /, '')), el('span', { class: 'petit' }, ilYa(r.quand, 'il y a {}')),
+        lienExterne(r.url, 'Détail'));
+    })));
+  }
+  async function deployer(depot, acces) {
+    if (!depot) return;
+    try {
+      const rep = await fetch('/deployer', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Tableau': '1' }, body: JSON.stringify({ depot, acces }) });
+      const corps = await rep.json().catch(() => ({}));
+      if (!rep.ok) throw new Error(corps.erreur || `erreur ${rep.status}`);
+      delete brouillons.depot;
+      rapideJusqua = Date.now() + 120000;
+      message = { ton: 'vif', texte: `Déploiement de ${corps.depot || depot} lancé : il apparaît ci-dessous dans la minute, et l'app sera en ligne dans 5 à 10 minutes.` };
+    } catch (e) {
+      message = { ton: 'alerte', texte: `Le déploiement de ${depot} n'est pas parti (${e.message}).` };
     }
     document.activeElement && document.activeElement.blur();
     rendre();
@@ -750,6 +826,7 @@
     const [vue, nom] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
     if (vue === 'apps' && nom) return { section: 'apps', vue: 'app', nom };
     if (['serveur', 'historique', 'reglages'].includes(vue)) return { section: vue, vue };
+    if (vue === 'deployer') return { section: 'apps', vue: 'deployer' };
     return { section: 'apps', vue: 'apps' };
   }
   function rendre(nouvelleVue = false) {
@@ -765,9 +842,9 @@
     }
     if (!nouvelleVue && document.activeElement && document.activeElement.tagName === 'INPUT' && main.contains(document.activeElement)) return;
     const cle = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.cle : null;
-    const vues = { apps: vueApps, app: () => vueApp(r.nom), serveur: vueServeur, historique: vueHistorique, reglages: vueReglages };
+    const vues = { apps: vueApps, app: () => vueApp(r.nom), deployer: vueDeployer, serveur: vueServeur, historique: vueHistorique, reglages: vueReglages };
     main.replaceChildren(...vues[r.vue]());
-    const titres = { apps: 'Apps', app: r.nom, serveur: 'Serveur', historique: 'Historique', reglages: 'Réglages' };
+    const titres = { apps: 'Apps', app: r.nom, deployer: 'Déployer une app', serveur: 'Serveur', historique: 'Historique', reglages: 'Réglages' };
     document.title = `${titres[r.vue]} – Apps Charles Murgat`;
     if (nouvelleVue) {
       window.scrollTo(0, 0);
@@ -810,9 +887,9 @@
 
   window.addEventListener('hashchange', () => { message = null; rendre(true); });
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installation = e; if (route().vue === 'reglages') rendre(); });
-  let dernierChargement = 0;
+  let dernierChargement = 0, rapideJusqua = 0;
   async function chargerSiBesoin() { // toutes les 3 s tant qu'une demande attend, sinon toutes les 30 s
-    if (Object.keys(lireDemandes()).length || Date.now() - dernierChargement > 30000) {
+    if (Object.keys(lireDemandes()).length || Date.now() < rapideJusqua || Date.now() - dernierChargement > 30000) {
       dernierChargement = Date.now();
       await charger();
     }

@@ -70,8 +70,26 @@ class Tableau(SimpleHTTPRequestHandler):
             json.dump(demande, f)
         os.replace(f"{chemin}.tmp", f"{chemin}.json")
 
+    def lancer(self, workflow, inputs):  # lance un workflow du dépôt de la plateforme ; None si c'est parti
+        if not JETON:
+            return self.json(503, {"erreur": "le tableau n'est pas encore relié à GitHub (jeton à poser)"})
+        requete = urllib.request.Request(
+            f"https://api.github.com/repos/{DEPOT}/actions/workflows/{workflow}/dispatches", method="POST",
+            data=json.dumps({"ref": "main", "inputs": inputs}).encode(),
+            headers={"Authorization": f"Bearer {JETON}", "Accept": "application/vnd.github+json",
+                     "X-GitHub-Api-Version": "2022-11-28"})
+        try:
+            urllib.request.urlopen(requete, timeout=15).close()
+        except urllib.error.HTTPError as e:
+            print(f"GitHub refuse {workflow} {inputs} : {e.code}", flush=True)
+            return self.json(502, {"erreur": f"GitHub a refusé la demande (code {e.code})"})
+        except OSError as e:
+            print(f"GitHub injoignable : {e}", flush=True)
+            return self.json(502, {"erreur": "GitHub injoignable"})
+        return None
+
     def do_POST(self):
-        if self.path not in ("/action", "/secret"):
+        if self.path not in ("/action", "/secret", "/deployer"):
             return self.json(404, {"erreur": "introuvable"})
         # Une page d'un autre site ne peut ni poser cet en-tête sans pré-vérification CORS (jamais
         # acceptée ici) ni se faire passer pour la même origine.
@@ -81,9 +99,12 @@ class Tableau(SimpleHTTPRequestHandler):
             return self.json(403, {"erreur": "réservé aux administrateurs du tableau de bord"})
         try:
             demande = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 8192)))
-            nom = demande["nom"]
-        except (ValueError, KeyError, TypeError):
+            assert isinstance(demande, dict)
+        except (ValueError, TypeError, AssertionError):
             return self.json(400, {"erreur": "demande illisible"})
+        if self.path == "/deployer":
+            return self.deployer(demande)
+        nom = demande.get("nom")
         app = next((a for a in lire_etat()["apps"] if a["nom"] == nom), None) if isinstance(nom, str) else None
         if not app:
             return self.json(400, {"erreur": "app inconnue"})
@@ -92,27 +113,26 @@ class Tableau(SimpleHTTPRequestHandler):
         action = demande.get("action")
         if action not in ACTIONS:
             return self.json(400, {"erreur": "action inconnue"})
-        if not JETON:
-            return self.json(503, {"erreur": "le tableau n'est pas encore relié à GitHub (jeton à poser)"})
-        requete = urllib.request.Request(
-            f"https://api.github.com/repos/{DEPOT}/actions/workflows/gerer.yml/dispatches", method="POST",
-            data=json.dumps({"ref": "main", "inputs": {"nom": nom, "action": action, "demandeur": self.email()}}).encode(),
-            headers={"Authorization": f"Bearer {JETON}", "Accept": "application/vnd.github+json",
-                     "X-GitHub-Api-Version": "2022-11-28"})
-        try:
-            urllib.request.urlopen(requete, timeout=15).close()
-        except urllib.error.HTTPError as e:
-            print(f"GitHub refuse {action} {nom} : {e.code}", flush=True)
-            return self.json(502, {"erreur": f"GitHub a refusé la demande (code {e.code})"})
-        except OSError as e:
-            print(f"GitHub injoignable : {e}", flush=True)
-            return self.json(502, {"erreur": "GitHub injoignable"})
+        if erreur := self.lancer("gerer.yml", {"nom": nom, "action": action, "demandeur": self.email()}):
+            return erreur
         print(f"{self.email()} demande : {action} {nom}", flush=True)
         try:  # GitHub garde la trace ; le serveur l'applique sans attendre l'enregistrement
             self.deposer({"nom": nom, "action": action})
         except OSError as e:
             print(f"demande locale impossible pour {nom} : {e}", flush=True)
         return self.json(202, {"ok": True})
+
+    def deployer(self, demande):  # même chemin que le bouton « Déployer » de GitHub
+        depot, acces = demande.get("depot"), demande.get("acces")
+        if isinstance(depot, str) and "/" not in depot:
+            depot = f"claude-murgat/{depot}"
+        if not isinstance(depot, str) or not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*", depot) \
+                or acces not in ("keycloak", "public"):
+            return self.json(400, {"erreur": "dépôt ou accès invalide (attendu : propriétaire/nom, keycloak ou public)"})
+        if erreur := self.lancer("deployer.yml", {"depot": depot, "acces": acces}):
+            return erreur
+        print(f"{self.email()} déploie {depot} ({acces})", flush=True)
+        return self.json(202, {"ok": True, "depot": depot})
 
     def secret(self, app, demande):
         # Clés et réglages d'une app : gardés sur le serveur seulement, jamais renvoyés au navigateur.

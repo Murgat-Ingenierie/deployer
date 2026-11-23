@@ -244,6 +244,40 @@ reglages = {
     "chat": etat_chat(),
 }
 
+def github(url, jeton):
+    requete = urllib.request.Request(url, headers={"Authorization": f"Bearer {jeton}", "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(requete, timeout=10) as reponse:
+        return json.load(reponse)
+
+
+def deploiements():  # derniers passages du bouton « Déployer » (GitHub ou tableau), pour suivre le sien
+    jeton = next((l.split("=", 1)[1] for l in lire_lignes(f"{secrets}/tableau.env") if l.startswith("GITHUB_TOKEN=")), "")
+    try:
+        runs = github("https://api.github.com/repos/Murgat-Ingenierie/deployer/actions/workflows/deployer.yml/runs?per_page=8",
+                      jeton)["workflow_runs"] if jeton else []
+    except (OSError, ValueError, KeyError):
+        return []
+    return [{"titre": r["display_title"], "statut": r["status"], "conclusion": r["conclusion"],
+             "url": r["html_url"], "quand": r["created_at"]} for r in runs]
+
+
+def depots():  # dépôts que le serveur peut déployer (jeton de lecture), relus au plus toutes les 5 minutes
+    cache = "/var/lib/deployer/depots.json"
+    try:
+        if time.time() - os.path.getmtime(cache) < 300:
+            return json.load(open(cache))
+    except (OSError, ValueError):
+        pass
+    jeton = "".join(lire_lignes(f"{secrets}/github-lecture.token")).strip()
+    try:
+        liste = sorted(r["full_name"] for r in github("https://api.github.com/user/repos?per_page=100", jeton)) if jeton else []
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    with open(cache, "w") as f:
+        json.dump(liste, f)
+    return liste
+
+
 # Publication arrêtée : ce relevé tourne sur son propre minuteur, il voit donc la synchronisation
 # ne plus finir de passage (minuteur arrêté, script cassé…) et prévient support-dev, puis la reprise.
 def surveiller_publication():
@@ -277,6 +311,7 @@ temporaire = SORTIE + ".tmp"
 with open(temporaire, "w") as f:
     json.dump({"genere": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
                "apps": apps, "plateforme": plateforme, "evenements": evenements[::-1],
-               "serveur": serveur, "reglages": reglages}, f, ensure_ascii=False)
+               "serveur": serveur, "reglages": reglages,
+               "deploiements": deploiements(), "depots": depots()}, f, ensure_ascii=False)
 os.chmod(temporaire, 0o644)
 os.replace(temporaire, SORTIE)
