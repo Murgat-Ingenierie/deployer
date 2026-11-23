@@ -389,7 +389,8 @@
     let titre, detail, ton = '';
     if (depuis(etat.genere) > 180) {
       [titre, ton] = ["L'état n'est plus à jour.", 'attente'];
-      detail = `Dernier relevé à ${heure.format(new Date(etat.genere))} : le relevé du serveur (minuteur deployer-etat) ne tourne plus.`;
+      detail = `Dernier relevé reçu à ${heure.format(new Date(etat.genere))}` + (sessionExpiree || horsLigne ? '.'
+        : ' : le relevé du serveur (minuteur deployer-etat) ne tourne plus.');
     } else if (!apps.length) {
       [titre, detail] = ['Aucune app déployée.', "Pour en publier une : « Déployer une app » sur GitHub."];
     } else if (groupes.panne.length) {
@@ -553,7 +554,8 @@
     const arretes = services.filter(s => s.etat !== 'running' && !(s.nom === 'oauth2-proxy-relue' && s.etat === 'absente'));
     const certJours = v.certificat_https ? Math.floor((new Date(v.certificat_https) - Date.now()) / 86400000) : null;
     let titre = 'Le serveur va bien.', ton = '';
-    if (disquePart >= 90) [titre, ton] = ['Le disque est presque plein.', 'alerte'];
+    if (depuis(etat.genere) > 180) [titre, ton] = ["L'état n'est plus à jour.", 'attente']; // rien ci-dessous n'est sûr
+    else if (disquePart >= 90) [titre, ton] = ['Le disque est presque plein.', 'alerte'];
     else if (memPart >= 90) [titre, ton] = ['La mémoire est presque pleine.', 'alerte'];
     else if (v.synchro && v.synchro.resultat && v.synchro.resultat !== 'success') [titre, ton] = ['La publication automatique est en échec.', 'alerte'];
     else if (arretes.length) [titre, ton] = [arretes.length > 1 ? `${arretes.length} services de la plateforme sont arrêtés.` : 'Un service de la plateforme est arrêté.', 'alerte'];
@@ -780,7 +782,18 @@
   async function charger() {
     try {
       const rep = await fetch('/etat.json', { cache: 'no-store', redirect: 'manual' });
-      if (rep.type === 'opaqueredirect' || rep.status === 0 || rep.status === 401 || rep.status === 403) sessionExpiree = true;
+      if (rep.type === 'opaqueredirect' || rep.status === 0 || rep.status === 401 || rep.status === 403) {
+        sessionExpiree = true;
+        // Session perdue (redémarrage du serveur…) : la connexion Keycloak du navigateur suffit souvent,
+        // un rechargement reconnecte sans rien demander. Une fois toutes les 5 minutes au plus.
+        try {
+          if (Date.now() - Number(sessionStorage.getItem('reconnexion') || 0) > 300000) {
+            sessionStorage.setItem('reconnexion', String(Date.now()));
+            location.reload();
+            return;
+          }
+        } catch {}
+      }
       else if (rep.ok) {
         const nouvel = await rep.json();
         const change = !etat || nouvel.genere !== etat.genere || JSON.stringify(nouvel.moi) !== JSON.stringify(etat.moi);
