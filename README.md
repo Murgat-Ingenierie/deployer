@@ -36,6 +36,16 @@ le serveur regarde si le dépôt de chaque app a un nouveau commit et relance al
 « Déployer » pour elle (`plateforme/surveiller.py`). Le tableau affiche « Nouvelle version repérée » ;
 la nouvelle version est en ligne 5 à 10 minutes après l'envoi. Le bouton reste utilisable à la main.
 
+## Connexion Keycloak dans une app
+
+Une app n'a rien à configurer dans Keycloak : la plateforme connecte les salariés et transmet l'e-mail
+de la personne dans l'en-tête `X-Auth-Request-Email` (retiré des requêtes venues d'Internet, absent
+pour une app publique). Au déploiement, Claude fait accepter cet en-tête à une app qui a sa propre
+connexion. Une app à données personnelles qui lit l'annuaire Keycloak reçoit `KEYCLOAK_URL`,
+`KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID` et `KEYCLOAK_CLIENT_SECRET` d'un compte de service en lecture
+seule (client `keycloak-users` du realm charlesmurgat, rôle `view-users`, rangé dans
+`/etc/deployer/secrets/keycloak-annuaire.env`) ; une valeur posée dans le tableau reste prioritaire.
+
 ## Alertes dans le chat
 
 Le serveur annonce dans le salon `support-dev` de MurgaChat (réservé aux admins) les apps mises en

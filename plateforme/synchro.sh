@@ -205,6 +205,15 @@ PY
   fi
 
   secrets="$SECRETS/$nom.env"
+  # Annuaire Keycloak (compte de service en lecture seule) : rempli pour une app à données
+  # personnelles qui le déclare ; une valeur posée dans le tableau reste prioritaire.
+  if [ "$voie" = relue ] && [ -f "$SECRETS/keycloak-annuaire.env" ] && grep -q '"nom": "KEYCLOAK_CLIENT_SECRET"' "$1"; then
+    while IFS= read -r ligne; do
+      if [[ "$ligne" =~ ^[A-Z_][A-Z0-9_]*= ]] && ! grep -q "^${ligne%%=*}=" "$secrets" 2>/dev/null; then
+        (umask 077; printf '%s\n' "$ligne" >>"$secrets")
+      fi
+    done <"$SECRETS/keycloak-annuaire.env"
+  fi
   empreinte=$({ echo "$id"; cat "$1"; [ -f "$secrets" ] && sha256sum "$secrets"; } | sha256sum | cut -c1-16)
   docker network inspect "app-$nom" >/dev/null 2>&1 || docker network create "app-$nom" >/dev/null
   docker network connect "app-$nom" traefik 2>/dev/null || true
