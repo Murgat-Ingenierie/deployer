@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Vérifie qu'une app respecte les contraintes de la plateforme : construit l'image,
-# la lance comme le serveur le fera, puis teste /healthz, / et un redémarrage.
+# la lance comme le serveur le fera, puis teste /healthz, / (aussi avec l'identité posée par la
+# plateforme : pas de renvoi vers une connexion) et un redémarrage.
 # Usage : verifier.sh <dossier-de-l-app>    Sortie : OK, ou ECHEC : raison (code 1).
 set -euo pipefail
 
@@ -34,6 +35,12 @@ PY
 ) || exit 1
 eval "$vars"
 
+# La plateforme connecte déjà la personne : pas de connexion Keycloak dans le navigateur.
+if grep -rIlqE --include=package.json --include='*.html' --exclude-dir=node_modules --exclude-dir=.git \
+    '"(keycloak-js|oidc-client|oidc-client-ts|react-oidc-context|@react-keycloak/web|@axa-fr/react-oidc|angular-auth-oidc-client)"|keycloak(\.min)?\.js' "$dir"; then
+  echec "connexion Keycloak dans le navigateur (keycloak-js ou équivalent) : la plateforme connecte déjà la personne ; retire cette bibliothèque et lis l'identité avec fetch('/oauth2/userinfo')"
+fi
+
 image="verif-$nom:test"
 conteneur="verif-$nom-$$"
 journal=$(mktemp)
@@ -50,7 +57,7 @@ docker image inspect -f '{{json .Config.Labels}}' "$image" | grep -qi traefik &&
 
 # Mêmes contraintes que sur le serveur.
 args=(--read-only --tmpfs /tmp:rw,size=64m --cap-drop ALL --security-opt no-new-privileges
-      --memory 512m --cpus 1 -e PORT=8080 -p 127.0.0.1::8080)
+      --memory 512m --cpus 1 -e PORT=8080 -e APP_URL=https://verification.apps.exemple.invalid -p 127.0.0.1::8080)
 [ -n "$donnees" ] && args+=(-v "$data:/data")
 for e in "${envs[@]}"; do args+=(-e "$e=valeur-de-test"); done
 
@@ -69,6 +76,12 @@ docker run -d --name "$conteneur" "${args[@]}" "$image" >/dev/null || echec "le 
 port=$(attendre_sante) || { journaux; echec "/healthz ne répond pas 200 en 30 s"; }
 code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/")
 [ "$code" -lt 500 ] || { journaux; echec "/ répond $code"; }
+# Avec l'identité posée par la plateforme, l'app ne relance pas sa propre connexion.
+reponse=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -H "X-Auth-Request-Email: verification@exemple.invalid" \
+  -H "X-Auth-Request-Groups: role:verification" "http://127.0.0.1:$port/")
+if [[ "$reponse" == 3* && "${reponse,,}" =~ (openid-connect|oauth|/log-?in|/sign-?in|/connexion|/auth([/?#]|$)) ]]; then
+  journaux; echec "avec l'en-tête X-Auth-Request-Email posé par la plateforme, / renvoie encore vers une connexion (${reponse#* }) : l'app doit accepter cet en-tête au lieu de lancer sa propre connexion"
+fi
 docker restart "$conteneur" >/dev/null
 attendre_sante >/dev/null || { journaux; echec "l'app ne redémarre pas"; }
 echo "OK"

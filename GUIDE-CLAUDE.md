@@ -1,6 +1,6 @@
 ---
 name: publier-app
-description: Mettre en ligne une app sur la plateforme Charles Murgat — dépôt GitHub privé dans claude-murgat, documenté, sans aucun secret, puis bouton « Déployer ». À utiliser dès que la personne veut publier, mettre en ligne ou partager une app qu'elle a faite.
+description: Faire et mettre en ligne une app web pour l'équipe Charles Murgat — connexion Keycloak fournie par la plateforme (n'en coder aucune), dépôt GitHub privé dans claude-murgat, documenté, sans aucun secret, puis bouton « Déployer ». À utiliser dès que la personne crée, modifie, publie, met en ligne ou partage une app pour l'équipe.
 ---
 
 # Publier une app sur la plateforme Charles Murgat
@@ -17,16 +17,52 @@ Elle n'est peut-être pas développeuse : fais le maximum toi-même, explique si
   (`process.env.NOM`, `os.environ["NOM"]`), jamais en dur dans le code. Corrige le code si besoin.
 - Si l'app garde des données (fichiers, base SQLite…), elle les écrit dans un dossier donné par
   la variable `DATA_DIR`.
-- Connexion des utilisateurs : n'en code pas. Sur la plateforme, les salariés sont déjà connectés
-  par Keycloak ; l'app reçoit l'e-mail de la personne dans l'en-tête HTTP `X-Auth-Request-Email`
-  et ses rôles Keycloak dans `X-Auth-Request-Groups` (`role:<rôle>` ; en-tête répété ou valeurs
-  séparées par des virgules). Absents en local et pour une app publique : la personne est alors
-  traitée comme non connectée. Bouton de déconnexion : un lien vers `/oauth2/sign_out`. Rien à
-  créer dans Keycloak.
-- Si l'app lit la liste des comptes Keycloak : variables `KEYCLOAK_URL`, `KEYCLOAK_REALM`,
-  `KEYCLOAK_CLIENT_ID` et `KEYCLOAK_CLIENT_SECRET`, fournies par la plateforme.
+- Connexion des utilisateurs : voir la partie suivante, elle est fournie par la plateforme.
 
-## 2. Préparer le dépôt
+## 2. Connexion, rôles et déconnexion : fournis par la plateforme
+
+Les salariés sont connectés par Keycloak avant même d'atteindre l'app. **Ne code aucune
+connexion** : ni bibliothèque OIDC ou Keycloak (keycloak-js, openid-client, passport, authlib…),
+ni page de login, ni client à créer dans Keycloak, ni adresse de redirection, ni `APP_URL` à
+régler (la plateforme la fournit). Si l'app en a déjà une, fais-lui accepter ce qui suit.
+
+- Côté serveur, chaque requête porte :
+  - `X-Auth-Request-Email` : l'e-mail de la personne ;
+  - `X-Auth-Request-Groups` : ses rôles Keycloak, `role:<rôle>` pour un rôle du realm et
+    `role:<client>:<rôle>` pour un rôle d'un client ; l'en-tête peut être répété ou réunir
+    plusieurs valeurs séparées par des virgules.
+- Dans le navigateur (app sans serveur) : `fetch('/oauth2/userinfo')` renvoie
+  `{"email": …, "groups": […]}`. Les rôles n'y servent qu'à l'affichage : ce qui doit rester
+  réservé se vérifie côté serveur.
+- Déconnexion : un lien vers `/oauth2/sign_out` (ferme la session de la plateforme et de Keycloak).
+- En local et pour une app publique, rien de tout cela n'existe : la personne est traitée comme
+  non connectée. Pour essayer en local : `curl -H 'X-Auth-Request-Email: moi@exemple.fr' …`.
+- Le README de l'app le dit dans une section « Connexion », pour qu'une prochaine modification
+  ne recode pas de connexion.
+
+Node (Express) :
+
+```js
+const email = req.get('X-Auth-Request-Email');  // undefined : personne non connectée
+const roles = (req.get('X-Auth-Request-Groups') || '').split(',').map(r => r.trim()).filter(Boolean);
+if (!roles.includes('role:responsable')) return res.status(403).send('Réservé aux responsables');
+```
+
+Python (Flask) :
+
+```python
+email = request.headers.get("X-Auth-Request-Email")
+roles = [r.strip() for v in request.headers.getlist("X-Auth-Request-Groups") for r in v.split(",") if r.strip()]
+```
+
+Liste des comptes Keycloak (annuaire), pour une app qui en a besoin : variables `KEYCLOAK_URL`,
+`KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID` et `KEYCLOAK_CLIENT_SECRET`, fournies par la plateforme
+(compte de service en lecture seule de l'API d'administration de Keycloak).
+
+Le déploiement refuse une app qui renvoie encore vers sa propre connexion, ou qui embarque une
+connexion Keycloak dans le navigateur.
+
+## 3. Préparer le dépôt
 
 - `README.md`, en français : à quoi sert l'app, pour qui, comment s'en servir, et la liste de ses
   réglages (nom de la variable, à quoi elle sert, où obtenir la valeur, par exemple « compte
@@ -40,7 +76,7 @@ Elle n'est peut-être pas développeuse : fais le maximum toi-même, explique si
   déploiement est bloqué si un secret est trouvé dans le code, et il faut alors le changer chez
   son fournisseur, car il a fuité.
 
-## 3. Créer le dépôt sur GitHub
+## 4. Créer le dépôt sur GitHub
 
 - Compte `claude-murgat`, dépôt **privé**.
 - Nom court, en minuscules et tirets : il devient l'adresse de l'app,
@@ -50,7 +86,7 @@ Elle n'est peut-être pas développeuse : fais le maximum toi-même, explique si
 - Messages de commit courts et clairs, en français.
 - Pour une mise à jour : pousser sur le même dépôt ; la plateforme redéploie d'elle-même.
 
-## 4. Dire à la personne ce qui reste à faire
+## 5. Dire à la personne ce qui reste à faire
 
 1. **Déployer** : un administrateur du tableau de bord passe par
    https://tableau.apps.charlesmurgat.com/#/deployer ; sinon, ouvrir
@@ -58,7 +94,8 @@ Elle n'est peut-être pas développeuse : fais le maximum toi-même, explique si
    « Run workflow ». Saisir `claude-murgat/<nom>`, choisir l'accès : `keycloak` (les salariés,
    après connexion) ou `public` (tout Internet, sans connexion). Valider. L'app est en ligne en
    5 à 10 minutes, sans rien d'autre à valider.
-2. **Renseigner les réglages**, s'il y en a : un administrateur du tableau de bord colle les
+2. **Renseigner les réglages**, s'il y en a (rien pour Keycloak : connexion, rôles et annuaire
+   sont fournis) : un administrateur du tableau de bord colle les
    valeurs dans la page de l'app, section « Clés et réglages » :
    https://tableau.apps.charlesmurgat.com/#/apps/<nom>. Donne-lui la liste exacte (nom, à quoi ça
    sert, où l'obtenir). Les valeurs restent sur le serveur : elles ne vont jamais sur GitHub.

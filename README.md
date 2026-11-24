@@ -41,9 +41,14 @@ la nouvelle version est en ligne 5 à 10 minutes après l'envoi. Le bouton reste
 Une app n'a rien à configurer dans Keycloak : la plateforme connecte les salariés et transmet l'e-mail
 de la personne dans l'en-tête `X-Auth-Request-Email` et ses rôles dans `X-Auth-Request-Groups`
 (`role:<rôle>`, `role:<client>:<rôle>`), retirés des requêtes venues d'Internet et absents pour une
-app publique. Les rôles sont relus toutes les 5 minutes. `/oauth2/sign_out`, sur l'adresse de l'app,
-déconnecte de la plateforme et de Keycloak ; le tableau (Réglages) montre les rôles reçus. Au déploiement, Claude fait accepter cet en-tête à une app qui a sa propre
-connexion. Une app à données personnelles qui lit l'annuaire Keycloak reçoit `KEYCLOAK_URL`,
+app publique. Les rôles sont relus toutes les 5 minutes. Sur l'adresse de chaque app protégée,
+`/oauth2/userinfo` donne la même identité au navigateur et `/oauth2/sign_out` déconnecte de la
+plateforme et de Keycloak ; le tableau (Réglages) montre les rôles reçus. La plateforme fournit
+aussi `APP_URL` (adresse publique de l'app). Au déploiement, Claude fait accepter ces en-têtes à
+une app qui a sa propre connexion et documente la section « Connexion » de son README ; le
+vérificateur refuse une app qui, avec ces en-têtes, renvoie encore vers une connexion, ou qui
+embarque keycloak-js (ou équivalent). `GUIDE-CLAUDE.md` le dit à l'IA de la personne dès la
+création de l'app, avec des exemples de code. Une app à données personnelles qui lit l'annuaire Keycloak reçoit `KEYCLOAK_URL`,
 `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID` et `KEYCLOAK_CLIENT_SECRET` d'un compte de service en lecture
 seule (client `keycloak-users` du realm charlesmurgat, rôle `view-users`, rangé dans
 `/etc/deployer/secrets/keycloak-annuaire.env`) ; une valeur posée dans le tableau reste prioritaire.
@@ -62,7 +67,8 @@ le dépôt (README, `.env.example`, `.gitignore`, aucun secret), le crée dans `
 explique le bouton « Déployer » et les réglages à renseigner.
 
 - Claude Code (recommandé, il peut créer le dépôt lui-même) : copier le fichier en
-  `~/.claude/skills/publier-app/SKILL.md` ; il suffit ensuite de demander « publie mon app ».
+  `~/.claude/skills/publier-app/SKILL.md` (et le recopier quand il change) ; il sert dès la
+  création de l'app, puis il suffit de demander « publie mon app ».
   `gh` doit être connecté au compte claude-murgat sur ce poste.
 - claude.ai : coller son contenu dans les instructions d'un projet « Publier une app » ; Claude y
   prépare les fichiers, mais il faut un connecteur GitHub qui écrit pour qu'il crée le dépôt.

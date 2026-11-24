@@ -11,6 +11,7 @@ Chaque app est lancée exactement ainsi :
 - un système de fichiers en lecture seule : seuls `/tmp` (temporaire, 64 Mo) et `/data` (persistant, s'il est déclaré) sont inscriptibles ;
 - aucune capacité Linux, 512 Mo de mémoire, 1 CPU ;
 - l'app écoute en HTTP sur le port 8080, et la variable `PORT` vaut 8080 ; les WebSockets passent par ce même port ;
+- la variable `APP_URL` vaut l'adresse publique de l'app (https) ; comme `PORT`, la plateforme la fournit : ne la déclare pas ;
 - `GET /healthz` répond 200 quand l'app est prête.
 
 HTTPS, nom de domaine, connexion des utilisateurs et routage sont gérés par la plateforme. N'ajoute ni certificat, ni écran de connexion, ni étiquette `traefik`.
@@ -20,7 +21,7 @@ Sauf pour une app publique, la personne est déjà connectée par Keycloak quand
 - `X-Auth-Request-Email` : son e-mail ;
 - `X-Auth-Request-Groups` : ses rôles Keycloak, `role:<rôle>` pour un rôle du realm et `role:<client>:<rôle>` pour un rôle de client (ex. `role:compta`). L'en-tête peut être répété ou réunir plusieurs valeurs séparées par des virgules : lis toutes ses valeurs et découpe-les sur les virgules.
 
-Un lien vers `/oauth2/sign_out` déconnecte la personne de la plateforme et de Keycloak.
+Dans le navigateur, `fetch('/oauth2/userinfo')` renvoie `{"email": …, "groups": […]}` pour la même personne. Un lien vers `/oauth2/sign_out` la déconnecte de la plateforme et de Keycloak.
 
 Une app qui lit les comptes Keycloak (API d'administration) utilise exactement les variables `KEYCLOAK_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID` et `KEYCLOAK_CLIENT_SECRET`, déclarées avec la description « fourni par la plateforme » : la plateforme les remplit avec un compte de service en lecture seule, pour une app à données personnelles.
 
@@ -49,9 +50,9 @@ Une app qui lit les comptes Keycloak (API d'administration) utilise exactement l
    - `variables` : toutes les variables d'environnement que l'app lit, `[]` s'il n'y en a pas. La `description` dit à quoi sert la valeur et où l'obtenir (« clé de l'API OpenWeatherMap, compte gratuit sur openweathermap.org ») : un administrateur la colle ensuite dans le tableau de bord.
    - `donnees_personnelles` : `true` si l'app stocke ou affiche des informations sur des personnes (noms, e-mails, RH, clients…). Dans le doute, `true`.
    - `sorties_reseau` : les services externes que l'app appelle, `[]` sinon.
-4. **Les modifications minimales du code** : écouter sur `PORT` (8080 par défaut), ajouter `/healthz`, écrire les données dans `DATA_DIR` (défaut `/data`), lire les secrets dans des variables d'environnement, désactiver tout mode debug. Une clé ou un mot de passe écrit en dur dans le code passe dans une variable d'environnement, déclarée dans `variables`. Si l'app a sa propre connexion (OIDC, Keycloak, page de login…), garde-la mais fais-lui accepter l'en-tête : quand `X-Auth-Request-Email` est présent, la personne est connectée avec cet e-mail et les rôles de `X-Auth-Request-Groups` (une vérification de rôle porte sur eux), sans redirection ni appel à Keycloak, et son bouton de déconnexion mène à `/oauth2/sign_out` ; sans l'en-tête, rien ne change. Les variables propres à cette connexion (client OIDC, adresse de redirection…) deviennent facultatives, avec la description « inutile derrière la plateforme ».
+4. **Les modifications minimales du code** : écouter sur `PORT` (8080 par défaut), ajouter `/healthz`, écrire les données dans `DATA_DIR` (défaut `/data`), lire les secrets dans des variables d'environnement, désactiver tout mode debug. Une clé ou un mot de passe écrit en dur dans le code passe dans une variable d'environnement, déclarée dans `variables`. Si l'app a sa propre connexion (OIDC, Keycloak, page de login…), garde-la mais fais-lui accepter l'en-tête : quand `X-Auth-Request-Email` est présent, la personne est connectée avec cet e-mail et les rôles de `X-Auth-Request-Groups` (une vérification de rôle porte sur eux), sans redirection ni appel à Keycloak, et son bouton de déconnexion mène à `/oauth2/sign_out` ; sans l'en-tête, rien ne change. Une connexion faite dans le navigateur (keycloak-js, oidc-client…) se retire : l'identité vient de `/oauth2/userinfo`. Les variables propres à cette connexion (client OIDC, adresse de redirection…) deviennent facultatives, avec la description « inutile derrière la plateforme ».
 5. **La documentation du dépôt**, en français et courte, sans rien inventer :
-   - `README.md` : s'il manque ou ne dit pas à quoi sert l'app, écris-le (à quoi elle sert, pour qui, comment s'en servir, réglages à renseigner) ; s'il existe, ajoute seulement ce qui manque ;
+   - `README.md` : s'il manque ou ne dit pas à quoi sert l'app, écris-le (à quoi elle sert, pour qui, comment s'en servir, réglages à renseigner) ; s'il existe, ajoute seulement ce qui manque. Si l'app se sert de l'identité de la personne, une section « Connexion » dit que la plateforme s'en charge (en-têtes `X-Auth-Request-Email` et `X-Auth-Request-Groups`, `/oauth2/userinfo`, déconnexion par `/oauth2/sign_out`) et qu'il ne faut pas ajouter de connexion Keycloak dans l'app ;
    - `.env.example` : une ligne `NOM=` par variable de `variables`, sans valeur, précédée d'un commentaire qui reprend sa description ;
    - `.gitignore` : ajoute `.env` et les dépendances installées localement s'ils n'y sont pas.
    Ne recopie jamais une vraie valeur trouvée dans un fichier `.env` : seulement le nom de la variable.
@@ -62,7 +63,7 @@ Tu lis et modifies les fichiers avec les outils de fichiers. Dans le shell, seul
 
 ## Comment tu vérifies
 
-Lance `{{VERIFIER}} .` depuis le dossier de l'app. Il construit l'image, la lance avec les contraintes ci-dessus, puis vérifie `/healthz`, `/` et un redémarrage. Il affiche `OK`, ou `ECHEC : raison` suivi des journaux du conteneur. Corrige et relance jusqu'à `OK`, en 5 tentatives au plus.
+Lance `{{VERIFIER}} .` depuis le dossier de l'app. Il construit l'image, la lance avec les contraintes ci-dessus, puis vérifie `/healthz`, `/` (aussi avec les en-têtes d'identité de la plateforme : aucun renvoi vers une connexion), l'absence de connexion Keycloak dans le navigateur et un redémarrage. Il affiche `OK`, ou `ECHEC : raison` suivi des journaux du conteneur. Corrige et relance jusqu'à `OK`, en 5 tentatives au plus.
 
 ## Interdits
 

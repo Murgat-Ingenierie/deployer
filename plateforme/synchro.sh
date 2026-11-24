@@ -237,6 +237,8 @@ PY
       --memory 512m --cpus 1 --pids-limit 256 -e PORT=8080
       --label "deployer.app=$nom" --label "deployer.empreinte=$empreinte")
     [ -f "$secrets" ] && args+=(--env-file "$secrets")
+    # Adresse publique de l'app ; -e l'emporte sur une valeur posée dans le tableau.
+    if [ "$voie" = relue ]; then args+=(-e "APP_URL=https://$nom.relue.$DOMAINE_INTERNE"); else args+=(-e "APP_URL=https://$nom.$DOMAINE_INTERNE"); fi
     if [ -n "$donnees" ]; then
       mkdir -p "$DONNEES/$nom/data" && chown "$utilisateur" "$DONNEES/$nom/data"
       args+=(-v "$DONNEES/$nom/data:/data")
