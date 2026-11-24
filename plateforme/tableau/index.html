@@ -865,6 +865,7 @@
       const rep = await fetch('/etat.json', { cache: 'no-store', redirect: 'manual' });
       if (rep.type === 'opaqueredirect' || rep.status === 0 || rep.status === 401 || rep.status === 403) {
         sessionExpiree = true;
+        etat = null; // déconnecté : plus rien n'est affiché
         // Session perdue (redémarrage du serveur…) : la connexion Keycloak du navigateur suffit souvent,
         // un rechargement reconnecte sans rien demander. Une fois toutes les 5 minutes au plus.
         try {

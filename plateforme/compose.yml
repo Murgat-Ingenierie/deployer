@@ -47,8 +47,9 @@ services:
       OAUTH2_PROXY_UPSTREAMS: static://202
       OAUTH2_PROXY_EMAIL_DOMAINS: "*"
       OAUTH2_PROXY_COOKIE_SECURE: "true"
-      # Rôles relus et déconnexion de Keycloak prise en compte en 5 minutes au plus.
-      OAUTH2_PROXY_COOKIE_REFRESH: 5m
+      # Session relue auprès de Keycloak chaque minute : rôles à jour, et une déconnexion faite
+      # dans Keycloak (ou un compte désactivé) coupe l'accès aux apps en une minute au plus.
+      OAUTH2_PROXY_COOKIE_REFRESH: 1m
       # /oauth2/sign_out ferme aussi la session Keycloak.
       OAUTH2_PROXY_BACKEND_LOGOUT_URL: "${KEYCLOAK_ISSUER}/protocol/openid-connect/logout?id_token_hint={id_token}"
       OAUTH2_PROXY_COOKIE_EXPIRE: 12h
@@ -73,7 +74,7 @@ services:
       OAUTH2_PROXY_CLIENT_ID: deployer-apps-relues
       OAUTH2_PROXY_REDIRECT_URL: https://auth.relue.${DOMAINE_INTERNE}/oauth2/callback
       OAUTH2_PROXY_COOKIE_DOMAINS: .relue.${DOMAINE_INTERNE}
-      OAUTH2_PROXY_WHITELIST_DOMAINS: .relue.${DOMAINE_INTERNE}
+      OAUTH2_PROXY_WHITELIST_DOMAINS: .${DOMAINE_INTERNE} # la déconnexion enchaîne sur auth.<domaine>
       OAUTH2_PROXY_COOKIE_NAME: _deployer_relue
       OAUTH2_PROXY_REDIS_CONNECTION_URL: redis://deployer-redis:6379/1
 

@@ -79,6 +79,14 @@ EOF
       middlewares: [securite]
 $(tls "$zone")
 EOF
+    [ "$mode_prive" = keycloak ] && [ "$mode_relue" = keycloak ] && cat <<EOF
+    app-$1-deconnexion:
+      rule: "Host(\`$hote\`) && Path(\`/oauth2/sign_out\`)"
+      entryPoints: [websecure]
+      service: $proxy
+      middlewares: [securite, deconnexion]
+$(tls "$zone")
+EOF
   fi
   cat <<EOF
   services:
@@ -260,6 +268,20 @@ mkdir -p "$ROUTES"
 rm -f "$ROUTES/acces.yml" "$ROUTES/auth.yml" # anciens noms
 acces prive oauth2-proxy "$DOMAINE_INTERNE" "$mode_prive" | ecrire "$ROUTES/prive.yml"
 acces prive-relue oauth2-proxy-relue "relue.$DOMAINE_INTERNE" "$mode_relue" | ecrire "$ROUTES/prive-relue.yml"
+# Déconnexion : /oauth2/sign_out d'une app ferme les deux sessions de la plateforme (apps et apps à
+# données personnelles) et celle de Keycloak, puis revient sur l'app, qui redemande la connexion.
+if [ "$mode_prive" = keycloak ] && [ "$mode_relue" = keycloak ]; then
+  ecrire "$ROUTES/deconnexion.yml" <<EOF
+http:
+  middlewares:
+    deconnexion:
+      redirectRegex:
+        regex: "^https?://([^/]+)/oauth2/sign_out"
+        replacement: "https://auth.relue.$DOMAINE_INTERNE/oauth2/sign_out?rd=https%3A%2F%2Fauth.$DOMAINE_INTERNE%2Foauth2%2Fsign_out%3Frd%3Dhttps%253A%252F%252F\${1}%252F"
+EOF
+else
+  rm -f "$ROUTES/deconnexion.yml"
+fi
 # En-têtes de sécurité sur les réponses de toutes les apps (HTTPS imposé, pas de devinette de type,
 # pas d'intégration dans un site tiers).
 # Les en-têtes d'identité venus du navigateur sont effacés : seul oauth2-proxy les pose ensuite.
