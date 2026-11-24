@@ -1,0 +1,10 @@
+{
+  "nom": "carte-pisciculture-murgat",
+  "depot": "claude-murgat/carte-pisciculture-murgat",
+  "commit": "a1ceeda9fe50afabb696231f37744f8e55cb0155",
+  "voie": "auto",
+  "donnees": false,
+  "proprietaire": "MurgatAdmin",
+  "variables": [],
+  "revue_avant": "2027-05-25"
+}
