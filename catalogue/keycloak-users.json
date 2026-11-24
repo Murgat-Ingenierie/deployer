@@ -1,7 +1,7 @@
 {
   "nom": "keycloak-users",
   "depot": "claude-murgat/keycloak-users",
-  "commit": "69ce7a2a1e36e8044a7fb56fd17b6370e344cc7e",
+  "commit": "2c9569217b7104ccbf06c105e7912351716e6aad",
   "voie": "relue",
   "donnees": false,
   "proprietaire": "MurgatAdmin",
@@ -10,49 +10,49 @@
       "nom": "KEYCLOAK_URL",
       "secret": false,
       "obligatoire": true,
-      "description": "URL de base du serveur Keycloak, sans /admin (ex. https://sso.exemple.fr ; ajouter /auth pour Keycloak < 17)"
+      "description": "fourni par la plateforme"
     },
     {
       "nom": "KEYCLOAK_REALM",
       "secret": false,
       "obligatoire": true,
-      "description": "nom du realm Keycloak dont on lit les utilisateurs, et qui authentifie les visiteurs"
+      "description": "fourni par la plateforme"
     },
     {
       "nom": "KEYCLOAK_CLIENT_ID",
       "secret": false,
       "obligatoire": true,
-      "description": "identifiant d'un client Keycloak confidentiel avec « Service accounts enabled » et le rôle « view-users » de « realm-management »"
+      "description": "fourni par la plateforme"
     },
     {
       "nom": "KEYCLOAK_CLIENT_SECRET",
       "secret": true,
       "obligatoire": true,
-      "description": "secret du client Keycloak ci-dessus (onglet Credentials du client)"
+      "description": "fourni par la plateforme"
     },
     {
       "nom": "APP_URL",
       "secret": false,
-      "obligatoire": true,
-      "description": "URL publique de l'application (ex. https://utilisateurs.exemple.fr) ; base de l'URI de redirection OIDC, à déclarer comme <APP_URL>/callback dans les « Valid redirect URIs » du client"
+      "obligatoire": false,
+      "description": "inutile derrière la plateforme (ne sert qu'à la connexion Keycloak de secours, si APP_ROLE est renseigné)"
     },
     {
       "nom": "OIDC_CLIENT_ID",
       "secret": false,
       "obligatoire": false,
-      "description": "client dédié à la connexion (flux « Standard flow ») ; si vide, le client ci-dessus est réutilisé et doit alors aussi avoir ce flux et l'URI de redirection"
+      "description": "inutile derrière la plateforme, sauf si APP_ROLE est renseigné (client OIDC avec « Standard flow »)"
     },
     {
       "nom": "OIDC_CLIENT_SECRET",
       "secret": true,
       "obligatoire": false,
-      "description": "secret du client de connexion dédié (facultatif : celui du client ci-dessus sinon)"
+      "description": "inutile derrière la plateforme, sauf si APP_ROLE est renseigné (secret du client OIDC ci-dessus)"
     },
     {
       "nom": "APP_ROLE",
       "secret": false,
       "obligatoire": false,
-      "description": "rôle de realm requis pour entrer (ex. keycloak-admin) ; vide = tout compte du realm"
+      "description": "rôle de realm requis pour entrer (ex. keycloak-admin) ; vide = tout compte du realm. La plateforme ne transmet pas les rôles : si ce champ est renseigné, la connexion passe par Keycloak"
     },
     {
       "nom": "PORT",
@@ -67,5 +67,5 @@
       "description": "interface d'écoute ; déjà fixée à 0.0.0.0 par l'image, ne pas modifier"
     }
   ],
-  "revue_avant": "2027-05-24"
+  "revue_avant": "2027-05-25"
 }
