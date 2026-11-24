@@ -278,6 +278,13 @@ http:
       redirectRegex:
         regex: "^https?://([^/]+)/oauth2/sign_out"
         replacement: "https://auth.relue.$DOMAINE_INTERNE/oauth2/sign_out?rd=https%3A%2F%2Fauth.$DOMAINE_INTERNE%2Foauth2%2Fsign_out%3Frd%3Dhttps%253A%252F%252F\${1}%252F"
+  routers:
+    tableau-deconnexion: # bouton « Se déconnecter » du tableau
+      rule: "Host(\`tableau.$DOMAINE_INTERNE\`) && Path(\`/oauth2/sign_out\`)"
+      entryPoints: [websecure]
+      service: oauth2-proxy
+      middlewares: [securite, deconnexion]
+$(tls "$DOMAINE_INTERNE")
 EOF
 else
   rm -f "$ROUTES/deconnexion.yml"

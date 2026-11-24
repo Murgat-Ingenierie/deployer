@@ -85,7 +85,8 @@ sa techno, sa consommation (CPU, mémoire, données), son accès, son propriéta
 de la plateforme et les derniers événements de publication. L'état est relevé chaque minute par
 `plateforme/etat.py` (minuteur `deployer-etat`). Le tableau s'installe comme une application
 (PWA) : « Installer » dans la barre d'adresse sur ordinateur, « Ajouter à l'écran d'accueil » sur
-téléphone ; hors connexion, il affiche le dernier état connu.
+téléphone ; hors connexion, il affiche le dernier état connu. « Se déconnecter » (en haut à droite)
+ferme les sessions de toutes les apps et celle de Keycloak.
 
 Les administrateurs du tableau peuvent désactiver, réactiver ou supprimer une app : le tableau lance
 le workflow [Gérer une app](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/gerer.yml)

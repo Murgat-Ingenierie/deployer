@@ -83,6 +83,14 @@
       mask: var(--vague) repeat-x left center / 32px 8px;
     }
     .menu svg { width: 20px; height: 20px; flex: none; }
+    .sortie { display: flex; align-items: center; gap: 6px; padding: 8px 4px; color: var(--brume); font-weight: 700; font-size: 15px; text-decoration: none; white-space: nowrap; }
+    .sortie:hover { color: var(--encre); }
+    .sortie svg { width: 18px; height: 18px; flex: none; }
+    @media (max-width: 999px) { /* faute de place : l'icône seule, le texte reste lu par les lecteurs d'écran */
+      .sortie { padding: 10px; }
+      .sortie svg { width: 22px; height: 22px; }
+      .sortie span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    }
 
     main { max-width: 960px; margin: 0 auto; padding: 8px max(16px, env(safe-area-inset-right)) 72px max(16px, env(safe-area-inset-left)); }
 
@@ -240,6 +248,7 @@
       <a href="#/historique" data-section="historique"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2" stroke-linecap="round"/></svg><span>Historique</span></a>
       <a href="#/reglages" data-section="reglages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke-linecap="round"/><circle cx="9" cy="6" r="2.2" fill="var(--galet)"/><circle cx="15" cy="12" r="2.2" fill="var(--galet)"/><circle cx="7" cy="18" r="2.2" fill="var(--galet)"/></svg><span>Réglages</span></a>
     </nav>
+    <a class="sortie" href="/oauth2/sign_out" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg><span>Se déconnecter</span></a>
   </div>
 </header>
 
@@ -839,6 +848,10 @@
       if (a.dataset.section === r.section) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     }
     const main = document.getElementById('vue');
+    // Ferme les sessions de toutes les apps et celle de Keycloak (voir synchro.sh, « deconnexion »).
+    const sortie = document.querySelector('.sortie'), reg = (etat && etat.reglages) || {};
+    sortie.hidden = !(reg.keycloak && reg.keycloak_relue);
+    if (etat && etat.moi && etat.moi.email) sortie.title = `Connecté : ${etat.moi.email}`;
     if (!etat) {
       main.replaceChildren(phrase(sessionExpiree ? 'La session a expiré.' : horsLigne ? 'Tableau injoignable.' : 'Chargement…',
         sessionExpiree ? 'Recharger la page pour se reconnecter.' : horsLigne ? 'Vérifier la connexion, puis réessayer.' : ''), ...bandeaux());
