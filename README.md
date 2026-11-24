@@ -43,8 +43,9 @@ de la personne dans l'en-tête `X-Auth-Request-Email` et ses rôles dans `X-Auth
 (`role:<rôle>`, `role:<client>:<rôle>`), retirés des requêtes venues d'Internet et absents pour une
 app publique. Sur l'adresse de chaque app protégée, `/oauth2/userinfo` donne la même identité au
 navigateur et `/oauth2/sign_out` déconnecte de toutes les apps (les deux zones, tableau compris) et
-de Keycloak. La session est relue auprès de Keycloak chaque minute : rôles à jour, et une
-déconnexion faite ailleurs (console Keycloak, compte désactivé) coupe l'accès en une minute au plus ; le tableau (Réglages) montre les rôles reçus. La plateforme fournit
+de Keycloak. La session est revérifiée auprès de Keycloak dès qu'elle a plus de 10 secondes :
+rôles à jour, et une déconnexion faite ailleurs (console Keycloak, compte désactivé) coupe l'accès
+en quelques secondes ; le tableau (Réglages) montre les rôles reçus. La plateforme fournit
 aussi `APP_URL` (adresse publique de l'app). Au déploiement, Claude fait accepter ces en-têtes à
 une app qui a sa propre connexion et documente la section « Connexion » de son README ; le
 vérificateur refuse une app qui, avec ces en-têtes, renvoie encore vers une connexion, ou qui

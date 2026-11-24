@@ -904,6 +904,8 @@
   }
 
   window.addEventListener('hashchange', () => { message = null; rendre(true); });
+  // Retour sur l'onglet : vérifié tout de suite (déconnexion faite ailleurs, nouvelles données).
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) charger(); });
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installation = e; if (route().vue === 'reglages') rendre(); });
   let dernierChargement = 0, rapideJusqua = 0;
   async function chargerSiBesoin() { // toutes les 3 s tant qu'une demande attend, sinon toutes les 30 s

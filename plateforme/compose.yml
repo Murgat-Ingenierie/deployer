@@ -47,9 +47,13 @@ services:
       OAUTH2_PROXY_UPSTREAMS: static://202
       OAUTH2_PROXY_EMAIL_DOMAINS: "*"
       OAUTH2_PROXY_COOKIE_SECURE: "true"
-      # Session relue auprès de Keycloak chaque minute : rôles à jour, et une déconnexion faite
-      # dans Keycloak (ou un compte désactivé) coupe l'accès aux apps en une minute au plus.
-      OAUTH2_PROXY_COOKIE_REFRESH: 1m
+      # Session revérifiée auprès de Keycloak dès qu'elle a plus de 10 s (environ 0,2 s, au plus une
+      # fois par 10 s et par personne) : rôles à jour, et une déconnexion faite dans Keycloak (ou un
+      # compte désactivé) coupe l'accès aux apps en quelques secondes.
+      OAUTH2_PROXY_COOKIE_REFRESH: 10s
+      # Plusieurs onglets peuvent se connecter en même temps (sinon : « CSRF cookie not found »).
+      OAUTH2_PROXY_COOKIE_CSRF_PER_REQUEST: "true"
+      OAUTH2_PROXY_COOKIE_CSRF_PER_REQUEST_LIMIT: "10"
       # /oauth2/sign_out ferme aussi la session Keycloak.
       OAUTH2_PROXY_BACKEND_LOGOUT_URL: "${KEYCLOAK_ISSUER}/protocol/openid-connect/logout?id_token_hint={id_token}"
       OAUTH2_PROXY_COOKIE_EXPIRE: 12h
