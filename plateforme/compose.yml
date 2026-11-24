@@ -47,7 +47,10 @@ services:
       OAUTH2_PROXY_UPSTREAMS: static://202
       OAUTH2_PROXY_EMAIL_DOMAINS: "*"
       OAUTH2_PROXY_COOKIE_SECURE: "true"
-      OAUTH2_PROXY_COOKIE_REFRESH: 1h
+      # Rôles relus et déconnexion de Keycloak prise en compte en 5 minutes au plus.
+      OAUTH2_PROXY_COOKIE_REFRESH: 5m
+      # /oauth2/sign_out ferme aussi la session Keycloak.
+      OAUTH2_PROXY_BACKEND_LOGOUT_URL: "${KEYCLOAK_ISSUER}/protocol/openid-connect/logout?id_token_hint={id_token}"
       OAUTH2_PROXY_COOKIE_EXPIRE: 12h
       OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
       OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"

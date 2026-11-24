@@ -39,8 +39,10 @@ la nouvelle version est en ligne 5 à 10 minutes après l'envoi. Le bouton reste
 ## Connexion Keycloak dans une app
 
 Une app n'a rien à configurer dans Keycloak : la plateforme connecte les salariés et transmet l'e-mail
-de la personne dans l'en-tête `X-Auth-Request-Email` (retiré des requêtes venues d'Internet, absent
-pour une app publique). Au déploiement, Claude fait accepter cet en-tête à une app qui a sa propre
+de la personne dans l'en-tête `X-Auth-Request-Email` et ses rôles dans `X-Auth-Request-Groups`
+(`role:<rôle>`, `role:<client>:<rôle>`), retirés des requêtes venues d'Internet et absents pour une
+app publique. Les rôles sont relus toutes les 5 minutes. `/oauth2/sign_out`, sur l'adresse de l'app,
+déconnecte de la plateforme et de Keycloak ; le tableau (Réglages) montre les rôles reçus. Au déploiement, Claude fait accepter cet en-tête à une app qui a sa propre
 connexion. Une app à données personnelles qui lit l'annuaire Keycloak reçoit `KEYCLOAK_URL`,
 `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID` et `KEYCLOAK_CLIENT_SECRET` d'un compte de service en lecture
 seule (client `keycloak-users` du realm charlesmurgat, rôle `view-users`, rangé dans

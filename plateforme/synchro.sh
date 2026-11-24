@@ -54,10 +54,10 @@ EOF
 }
 
 route() { # $1 nom, $2 voie
-  local hote="$1.$DOMAINE_INTERNE" zone="$DOMAINE_INTERNE" mw="securite, prive"
+  local hote="$1.$DOMAINE_INTERNE" zone="$DOMAINE_INTERNE" mw="securite, prive" proxy=oauth2-proxy mode=$mode_prive
   case "$2" in
-    relue) hote="$1.relue.$DOMAINE_INTERNE" zone="relue.$DOMAINE_INTERNE" mw="securite, prive-relue" ;;
-    publique) mw="securite" ;; # même domaine, sans Keycloak
+    relue) hote="$1.relue.$DOMAINE_INTERNE" zone="relue.$DOMAINE_INTERNE" mw="securite, prive-relue" proxy=oauth2-proxy-relue mode=$mode_relue ;;
+    publique) mw="securite" mode=ip ;; # même domaine, sans Keycloak
   esac
   cat <<EOF
 http:
@@ -68,6 +68,19 @@ http:
       service: app-$1
       middlewares: [${mw}]
 $(tls "$zone")
+EOF
+  # Déconnexion : /oauth2/sign_out sur l'adresse de l'app ferme la session de la plateforme et celle de Keycloak.
+  if [ "$mode" = keycloak ]; then
+    cat <<EOF
+    app-$1-oauth2:
+      rule: "Host(\`$hote\`) && PathPrefix(\`/oauth2/\`)"
+      entryPoints: [websecure]
+      service: $proxy
+      middlewares: [securite]
+$(tls "$zone")
+EOF
+  fi
+  cat <<EOF
   services:
     app-$1:
       loadBalancer:
@@ -95,7 +108,7 @@ http:
       forwardAuth:
         address: "http://$2:4180/"
         trustForwardHeader: true
-        authResponseHeaders: ["X-Auth-Request-User", "X-Auth-Request-Email"]
+        authResponseHeaders: ["X-Auth-Request-User", "X-Auth-Request-Email", "X-Auth-Request-Groups"]
   routers:
     auth-$1:
       rule: "Host(\`auth.$3\`)"
@@ -256,6 +269,7 @@ http:
         customRequestHeaders:
           X-Auth-Request-Email: ""
           X-Auth-Request-User: ""
+          X-Auth-Request-Groups: ""
         stsSeconds: 31536000
         contentTypeNosniff: true
         referrerPolicy: strict-origin-when-cross-origin

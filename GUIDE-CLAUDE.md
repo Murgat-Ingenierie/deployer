@@ -18,9 +18,11 @@ Elle n'est peut-être pas développeuse : fais le maximum toi-même, explique si
 - Si l'app garde des données (fichiers, base SQLite…), elle les écrit dans un dossier donné par
   la variable `DATA_DIR`.
 - Connexion des utilisateurs : n'en code pas. Sur la plateforme, les salariés sont déjà connectés
-  par Keycloak et l'app reçoit l'e-mail de la personne dans l'en-tête HTTP `X-Auth-Request-Email`
-  (absent en local et pour une app publique : la personne est alors traitée comme non connectée).
-  Rien à créer dans Keycloak.
+  par Keycloak ; l'app reçoit l'e-mail de la personne dans l'en-tête HTTP `X-Auth-Request-Email`
+  et ses rôles Keycloak dans `X-Auth-Request-Groups` (`role:<rôle>` ; en-tête répété ou valeurs
+  séparées par des virgules). Absents en local et pour une app publique : la personne est alors
+  traitée comme non connectée. Bouton de déconnexion : un lien vers `/oauth2/sign_out`. Rien à
+  créer dans Keycloak.
 - Si l'app lit la liste des comptes Keycloak : variables `KEYCLOAK_URL`, `KEYCLOAK_REALM`,
   `KEYCLOAK_CLIENT_ID` et `KEYCLOAK_CLIENT_SECRET`, fournies par la plateforme.
 

@@ -746,6 +746,9 @@
         ? "Le salon support-dev est prévenu si la publication automatique ne termine plus aucun passage pendant 20 minutes, puis quand elle reprend. Seule une panne complète du serveur ne peut pas se signaler elle-même."
         : r.supervision ? 'Uptime Kuma reçoit un signal de vie à chaque publication.'
           : "Personne n'est prévenu si la publication automatique elle-même s'arrête : brancher les alertes du chat (ci-dessus)."],
+      [(moi.roles || []).length > 0, 'Rôles Keycloak transmis aux apps', (moi.roles || []).length
+        ? `Les apps reçoivent tes rôles dans l'en-tête X-Auth-Request-Groups : ${moi.roles.join(', ')}.`
+        : "Aucun rôle reçu pour toi : vérifier que le client deployer-apps de Keycloak garde la portée « roles »."],
       [true, 'Apps publiques', `Sur la même adresse que les autres (<nom>.${r.domaine_interne || 'apps.charlesmurgat.com'}), ouvertes à tout Internet sans connexion.`],
       [r.keycloak, 'Connexion Keycloak des apps', r.keycloak ? `Les apps de *.${r.domaine_interne} demandent une connexion Keycloak.` : 'Pas branchée : seules quelques adresses du réseau passent.'],
       [r.keycloak_relue, 'Connexion Keycloak des apps à données personnelles', r.keycloak_relue ? 'Les apps à données personnelles ont leur propre adresse (*.relue) et leur propre connexion.' : 'Pas branchée.'],

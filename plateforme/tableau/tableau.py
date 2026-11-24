@@ -32,6 +32,9 @@ class Tableau(SimpleHTTPRequestHandler):
     def email(self):
         return (self.headers.get("X-Auth-Request-Email") or "").strip().lower()
 
+    def roles(self):  # posés par oauth2-proxy : en-tête répété ou valeurs séparées par des virgules
+        return sorted({r.strip() for v in self.headers.get_all("X-Auth-Request-Groups") or [] for r in v.split(",") if r.strip()})
+
     def admin(self):
         return self.email() in ADMINS
 
@@ -49,7 +52,7 @@ class Tableau(SimpleHTTPRequestHandler):
             return self.json(200, {"ok": True})
         if self.path == "/etat.json":
             # Les boutons s'affichent pour les administrateurs ; sans jeton, la page indique le chemin par GitHub.
-            moi = {"email": self.email(), "admin": self.admin(), "actions_directes": bool(JETON)}
+            moi = {"email": self.email(), "roles": self.roles(), "admin": self.admin(), "actions_directes": bool(JETON)}
             if self.admin():
                 moi["administrateurs"] = sorted(ADMINS)
             return self.json(200, {**lire_etat(), "moi": moi})
