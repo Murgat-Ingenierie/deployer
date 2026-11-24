@@ -1,7 +1,7 @@
 {
   "nom": "keycloak-users",
   "depot": "claude-murgat/keycloak-users",
-  "commit": "2c9569217b7104ccbf06c105e7912351716e6aad",
+  "commit": "7fb03c05d117d13369139a7f27b43b22f26086dc",
   "voie": "relue",
   "donnees": false,
   "proprietaire": "MurgatAdmin",
@@ -34,25 +34,25 @@
       "nom": "APP_URL",
       "secret": false,
       "obligatoire": false,
-      "description": "inutile derrière la plateforme (ne sert qu'à la connexion Keycloak de secours, si APP_ROLE est renseigné)"
+      "description": "inutile derrière la plateforme"
     },
     {
       "nom": "OIDC_CLIENT_ID",
       "secret": false,
       "obligatoire": false,
-      "description": "inutile derrière la plateforme, sauf si APP_ROLE est renseigné (client OIDC avec « Standard flow »)"
+      "description": "inutile derrière la plateforme"
     },
     {
       "nom": "OIDC_CLIENT_SECRET",
       "secret": true,
       "obligatoire": false,
-      "description": "inutile derrière la plateforme, sauf si APP_ROLE est renseigné (secret du client OIDC ci-dessus)"
+      "description": "inutile derrière la plateforme"
     },
     {
       "nom": "APP_ROLE",
       "secret": false,
       "obligatoire": false,
-      "description": "rôle de realm requis pour entrer (ex. keycloak-admin) ; vide = tout compte du realm. La plateforme ne transmet pas les rôles : si ce champ est renseigné, la connexion passe par Keycloak"
+      "description": "rôle requis pour entrer, ex. keycloak-admin (ou compta:admin pour un rôle de client) ; vide = tout compte du realm"
     },
     {
       "nom": "PORT",
