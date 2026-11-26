@@ -135,7 +135,7 @@ jobs:
               f.write("\n")
           print(nom, voie, ",".join(v["nom"] for v in d["variables"] if v.get("obligatoire")))
           PY
-          read -r nom voie a_poser <"$RUNNER_TEMP/fiche.txt"
+          read -r nom _ a_poser <"$RUNNER_TEMP/fiche.txt"
 
           # 3. Envoi : l'app d'abord (la VM y récupère ce commit), puis le catalogue.
           "${git_app[@]}" -c "$(auth "$JETON_APP")" push -q origin HEAD
