@@ -50,9 +50,13 @@ for chemin in sorted(glob.glob(f"{RACINE}/catalogue/*.json")):
         if not depot or fiche.get("active") is False or not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", depot):
             continue
         commit = tete(depot)
+        suivi = f"{SUIVI}/{nom}.json"
+        if commit and commit == fiche.get("commit") and os.path.exists(suivi):
+            # Version en ligne (souvent le commit de préparation posé par-dessus celui repéré) :
+            # plus rien « en cours » au tableau.
+            os.remove(suivi)
         if not commit or commit == fiche.get("commit"):
             continue
-        suivi = f"{SUIVI}/{nom}.json"
         deja = json.load(open(suivi)) if os.path.exists(suivi) else {}
         if deja.get("commit") == commit or time.time() - deja.get("quand", 0) < ATTENTE:
             continue

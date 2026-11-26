@@ -377,8 +377,13 @@
   const manquantes = app => (app.variables || []).filter(v => v.obligatoire && !(app.renseignees || []).includes(v.nom)).map(v => v.nom);
   const phraseManque = noms => `À renseigner : ${noms.join(', ')}. Sans ${noms.length > 1 ? 'ces réglages' : 'ce réglage'}, l'app ne peut pas fonctionner (page de l'app, « Clés et réglages »).`;
   // Nouvelle version poussée sur GitHub et redéployée toute seule : affichée pendant une heure au plus.
-  const nouvelle = app => app.nouvelle_version && Date.now() / 1000 - app.nouvelle_version.quand < 3600;
-  const phraseNouvelle = app => `Nouvelle version repérée sur GitHub il y a ${duree(Date.now() / 1000 - app.nouvelle_version.quand)} : déploiement automatique en cours (5 à 10 minutes).`;
+  // Effacée par surveiller.py dès que la version est en ligne : encore là après 20 minutes, c'est un échec.
+  const nouvelle = app => Boolean(app.nouvelle_version);
+  const phraseNouvelle = app => {
+    const age = Date.now() / 1000 - app.nouvelle_version.quand;
+    return age < 1200 ? `Nouvelle version repérée sur GitHub il y a ${duree(age)} : déploiement automatique en cours (5 à 10 minutes).`
+      : `Nouvelle version repérée sur GitHub il y a ${duree(age)}, pas encore en ligne : le déploiement automatique n'a pas abouti (détail dans « Déployer une app », Déploiements récents, et dans le salon support-dev).`;
+  };
   const phraseDemande = d => `${VERBES[d.action].demande} il y a ${duree(depuis(d.quand))}. Le serveur l'applique dans quelques secondes.`;
   const phraseRevue = r => `À revoir avant le ${r.date} (dans ${pluriel(Math.max(r.jours, 0), 'jour')}) : sans redéploiement, l'app sera retirée.`;
 
