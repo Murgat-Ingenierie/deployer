@@ -37,8 +37,7 @@ def fiche(nom):
 
 
 def liens(nom, f):
-    sous = "relue." if f.get("voie") == "relue" else ""
-    l = {"appUrl": f"https://{nom}.{sous}{DOMAINE}", "dashboardUrl": f"https://tableau.{DOMAINE}/#/apps/{nom}"}
+    l = {"appUrl": f"https://{nom}.{DOMAINE}", "dashboardUrl": f"https://tableau.{DOMAINE}/#/apps/{nom}"}
     if f.get("depot"):
         l["repoUrl"] = f"https://github.com/{f['depot']}"
     return l

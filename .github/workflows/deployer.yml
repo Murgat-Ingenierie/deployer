@@ -102,8 +102,8 @@ jobs:
             "${git_app[@]}" commit -q -m "Préparation pour la plateforme" -m "Co-Authored-By: Claude <noreply@anthropic.com>"
           commit=$("${git_app[@]}" rev-parse HEAD)
 
-          # 2. Fiche du catalogue : dépôt et commit figés, publiée sans relecture. Une app à données
-          #    personnelles garde sa voie « relue » : adresse et connexion à part.
+          # 2. Fiche du catalogue : dépôt et commit figés, publiée sans relecture. Adresse
+          #    <nom>.<domaine> pour toutes : derrière Keycloak, ou publique.
           python3 - "$APP/deploy.json" "$commit" >"$RUNNER_TEMP/fiche.txt" <<'PY'
           import datetime, json, os, re, sys
           d, commit, depot = json.load(open(sys.argv[1])), sys.argv[2], os.environ["DEPOT"]
@@ -116,12 +116,7 @@ jobs:
               with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as s:
                   s.write(f"## Le nom « {nom} » est déjà pris par une autre app : change « nom » dans deploy.json, puis relance.\n")
               sys.exit(1)
-          if os.environ["ACCES"] == "public":
-              voie = "publique"
-          elif d["donnees_personnelles"] or ancienne.get("voie") == "relue":
-              voie = "relue"
-          else:
-              voie = "auto"
+          voie = "publique" if os.environ["ACCES"] == "public" else "auto"
           fiche = {
               "nom": nom,
               "depot": depot,
@@ -148,8 +143,7 @@ jobs:
           git diff --cached --quiet || git commit -q -m "Déploie $nom ($DEPOT@${commit:0:12})"
           git -c "$(auth "$JETON_DEPLOYER")" pull -q --rebase origin main
           git -c "$(auth "$JETON_DEPLOYER")" push -q origin HEAD
-          sous=""; [ "$voie" = relue ] && sous="relue."
-          echo "APP_URL=https://$nom.$sous$DOMAINE_INTERNE" >>"$GITHUB_ENV"
+          echo "APP_URL=https://$nom.$DOMAINE_INTERNE" >>"$GITHUB_ENV"
           if [ -n "$a_poser" ]; then
             echo "## À renseigner avant que l'app fonctionne : ${a_poser//,/, }" >>"$GITHUB_STEP_SUMMARY"
             echo "Un administrateur colle les valeurs dans le tableau de bord, page de l'app : https://tableau.$DOMAINE_INTERNE/#/apps/$nom (elles restent sur le serveur, jamais sur GitHub)." >>"$GITHUB_STEP_SUMMARY"

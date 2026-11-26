@@ -273,10 +273,10 @@
     supprimer: { bouton: 'Supprimer', demande: 'Suppression demandée', titre: n => `Supprimer ${n} ?`,
                  texte: "L'app est retirée de la plateforme et son adresse ne répond plus. Ses données restent sur le serveur. Pour la retrouver, il faudra la redéployer avec « Déployer une app »." },
   };
-  const POUR = { auto: 'pour les salariés connectés', relue: 'pour les salariés connectés (données personnelles)', publique: 'pour tout le monde, sans connexion' };
-  const QUI_PEUT = { auto: 'Les salariés, après connexion Keycloak', relue: 'Les salariés, après connexion Keycloak (données personnelles : connexion à part)', publique: 'Tout le monde, sans connexion' };
+  const POUR = { auto: 'pour les salariés connectés', publique: 'pour tout le monde, sans connexion' };
+  const QUI_PEUT = { auto: 'Les salariés, après connexion Keycloak', publique: 'Tout le monde, sans connexion' };
   const SERVICES = { traefik: 'Aiguillage des adresses (Traefik)', 'oauth2-proxy': 'Connexion des salariés (oauth2-proxy)',
-                     'oauth2-proxy-relue': 'Connexion aux apps à données personnelles (oauth2-proxy)', 'deployer-redis': 'Sessions de connexion (Redis)',
+ 'deployer-redis': 'Sessions de connexion (Redis)',
                      'deployer-tableau': 'Ce tableau de bord' };
   const nombre = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
   const entier = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
@@ -641,7 +641,7 @@
     const memUtilisee = v.memoire.total - v.memoire.disponible, memPart = memUtilisee / v.memoire.total * 100;
     const disque = v.disques[0], disquePart = disque ? disque.utilise / disque.total * 100 : 0;
     const services = etat.plateforme || [];
-    const arretes = services.filter(s => s.etat !== 'running' && !(s.nom === 'oauth2-proxy-relue' && s.etat === 'absente'));
+    const arretes = services.filter(s => s.etat !== 'running');
     const certJours = v.certificat_https ? Math.floor((new Date(v.certificat_https) - Date.now()) / 86400000) : null;
     let titre = 'Le serveur va bien.', ton = '';
     if (depuis(etat.genere) > 180) [titre, ton] = ["L'état n'est plus à jour.", 'attente']; // rien ci-dessous n'est sûr
@@ -764,7 +764,6 @@
         : "Aucun rôle reçu pour toi : vérifier que le client deployer-apps de Keycloak garde la portée « roles »."],
       [true, 'Apps publiques', `Sur la même adresse que les autres (<nom>.${r.domaine_interne || 'apps.charlesmurgat.com'}), ouvertes à tout Internet sans connexion.`],
       [r.keycloak, 'Connexion Keycloak des apps', r.keycloak ? `Les apps de *.${r.domaine_interne} demandent une connexion Keycloak.` : 'Pas branchée : seules quelques adresses du réseau passent.'],
-      [r.keycloak_relue, 'Connexion Keycloak des apps à données personnelles', r.keycloak_relue ? 'Les apps à données personnelles ont leur propre adresse (*.relue) et leur propre connexion.' : 'Pas branchée.'],
       [r.certificats_ovh, 'Certificats HTTPS automatiques', r.certificats_ovh ? "Obtenus et renouvelés seuls (Let's Encrypt, DNS OVH)." : 'Pas branchés : certificat auto-signé.'],
       [r.jeton_lecture, 'Lecture des dépôts privés', r.jeton_lecture ? 'Le serveur peut lire le code des apps privées sur GitHub.' : 'Pas branchée : seules les apps de dépôts publics se construisent.'],
     ].sort((a, b) => Boolean(a[0]) - Boolean(b[0])); // ce qui reste à faire d'abord
@@ -858,7 +857,7 @@
     const main = document.getElementById('vue');
     // Ferme les sessions de toutes les apps et celle de Keycloak (voir synchro.sh, « deconnexion »).
     const sortie = document.querySelector('.sortie'), reg = (etat && etat.reglages) || {};
-    sortie.hidden = !(reg.keycloak && reg.keycloak_relue);
+    sortie.hidden = !reg.keycloak;
     if (etat && etat.moi && etat.moi.email) sortie.title = `Connecté : ${etat.moi.email}`;
     if (!etat) {
       main.replaceChildren(phrase(sessionExpiree ? 'La session a expiré.' : horsLigne ? 'Tableau injoignable.' : 'Chargement…',

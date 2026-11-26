@@ -23,7 +23,7 @@ Sauf pour une app publique, la personne est déjà connectée par Keycloak quand
 
 Dans le navigateur, `fetch('/oauth2/userinfo')` renvoie `{"email": …, "groups": […]}` pour la même personne. Un lien vers `/oauth2/sign_out` la déconnecte de la plateforme et de Keycloak.
 
-Une app qui lit les comptes Keycloak (API d'administration) utilise exactement les variables `KEYCLOAK_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID` et `KEYCLOAK_CLIENT_SECRET`, déclarées avec la description « fourni par la plateforme » : la plateforme les remplit avec un compte de service en lecture seule, pour une app à données personnelles.
+Une app qui lit les comptes Keycloak (API d'administration) utilise exactement les variables `KEYCLOAK_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID` et `KEYCLOAK_CLIENT_SECRET`, déclarées avec la description « fourni par la plateforme » : la plateforme les remplit avec un compte de service en lecture seule, sauf pour une app publique.
 
 ## Ce que tu produis
 

@@ -5,7 +5,7 @@ import datetime, glob, json, os, re, socket, ssl, subprocess, time, urllib.error
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SORTIE = "/var/lib/deployer/etat/etat.json"
-PLATEFORME = ["traefik", "oauth2-proxy", "oauth2-proxy-relue", "deployer-redis", "deployer-tableau"]
+PLATEFORME = ["traefik", "oauth2-proxy", "deployer-redis", "deployer-tableau"]
 # Variable posée par l'image officielle de chaque langage -> techno affichée. Jamais les
 # variables du conteneur : elles contiennent les secrets de l'app.
 TECHNOS = {"NODE_VERSION": "Node", "PYTHON_VERSION": "Python", "NGINX_VERSION": "nginx",
@@ -132,7 +132,7 @@ for chemin in sorted(glob.glob(os.path.join(RACINE, "catalogue", "*.json"))):
     except (ValueError, KeyError, OSError):
         continue
     voie = fiche.get("voie")
-    hote = f"{nom}.relue.{conf.get('DOMAINE_INTERNE')}" if voie == "relue" else f"{nom}.{conf.get('DOMAINE_INTERNE')}"
+    hote = f"{nom}.{conf.get('DOMAINE_INTERNE')}"
     # Même règle que synchro.sh : une demande du tableau compte jusqu'à ce que le catalogue dise pareil.
     actif, forcage = fiche.get("active") is not False, None
     try:
@@ -234,7 +234,6 @@ serveur = {
 }
 reglages = {
     "keycloak": os.path.exists(f"{secrets}/oauth2-proxy.env"),
-    "keycloak_relue": os.path.exists(f"{secrets}/oauth2-proxy-relue.env"),
     "certificats_ovh": os.path.exists(f"{secrets}/traefik-ovh.env"),
     "jeton_lecture": os.path.exists(f"{secrets}/github-lecture.token"),
     "domaine_interne": conf.get("DOMAINE_INTERNE"),

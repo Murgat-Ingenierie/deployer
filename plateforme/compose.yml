@@ -65,23 +65,6 @@ services:
       OAUTH2_PROXY_SESSION_STORE_TYPE: redis
       OAUTH2_PROXY_REDIS_CONNECTION_URL: redis://deployer-redis:6379/0
 
-  # Apps à données personnelles (voie relue) : client et cookie à part, sur relue.<domaine>.
-  oauth2-proxy-relue:
-    <<: *oauth2
-    container_name: oauth2-proxy-relue
-    profiles: [auth-relue]
-    env_file:
-      - path: /etc/deployer/secrets/oauth2-proxy-relue.env
-        required: false
-    environment:
-      <<: *oauth2-env
-      OAUTH2_PROXY_CLIENT_ID: deployer-apps-relues
-      OAUTH2_PROXY_REDIRECT_URL: https://auth.relue.${DOMAINE_INTERNE}/oauth2/callback
-      OAUTH2_PROXY_COOKIE_DOMAINS: .relue.${DOMAINE_INTERNE}
-      OAUTH2_PROXY_WHITELIST_DOMAINS: .${DOMAINE_INTERNE} # la déconnexion enchaîne sur auth.<domaine>
-      OAUTH2_PROXY_COOKIE_NAME: _deployer_relue
-      OAUTH2_PROXY_REDIS_CONNECTION_URL: redis://deployer-redis:6379/1
-
   # Tableau de bord des apps : lit l'état écrit chaque minute par etat.py (pas d'accès à Docker)
   # et transmet à GitHub les désactivations et suppressions demandées par ses administrateurs.
   tableau:
@@ -101,12 +84,12 @@ services:
       - /var/lib/deployer/etat:/etat:ro
       - /var/lib/deployer/demandes:/demandes # dépôt des demandes, appliquées aussitôt par demandes.py
 
-  # Sessions des deux oauth2-proxy, en mémoire seulement : un redémarrage demande
+  # Sessions d'oauth2-proxy, en mémoire seulement : un redémarrage demande
   # simplement de repasser par Keycloak.
   redis:
     image: redis:8.10.3-alpine
     container_name: deployer-redis
-    profiles: [auth, auth-relue]
+    profiles: [auth]
     restart: unless-stopped
     user: "65534:65534"
     read_only: true

@@ -20,12 +20,11 @@ erreurs=0
 voulues=" "
 journal() { echo "$(date '+%F %T') $*"; }
 
-# Accès : chaque protection (apps courantes, apps relues) passe sur Keycloak dès que le secret
-# de son client est posé ; sinon, seules les adresses IP_AUTORISEES passent.
-mode_prive=ip mode_relue=ip profils=""
+# Accès : les apps protégées passent par Keycloak dès que le secret du client est posé ; sinon,
+# seules les adresses IP_AUTORISEES passent.
+mode_prive=ip profils=""
 if [[ "$KEYCLOAK_ISSUER" != *A_RENSEIGNER* ]]; then
   [ -f "$SECRETS/oauth2-proxy.env" ] && mode_prive=keycloak profils+="auth,"
-  [ -f "$SECRETS/oauth2-proxy-relue.env" ] && mode_relue=keycloak profils+="auth-relue,"
 fi
 export COMPOSE_PROFILES=${profils%,}
 # Certificats Let's Encrypt dès que les identifiants OVH sont posés ; sinon certificat auto-signé.
@@ -54,38 +53,28 @@ EOF
 }
 
 route() { # $1 nom, $2 voie
-  local hote="$1.$DOMAINE_INTERNE" zone="$DOMAINE_INTERNE" mw="securite, prive" proxy=oauth2-proxy mode=$mode_prive
-  case "$2" in
-    relue) hote="$1.relue.$DOMAINE_INTERNE" zone="relue.$DOMAINE_INTERNE" mw="securite, prive-relue" proxy=oauth2-proxy-relue mode=$mode_relue ;;
-    publique) mw="securite" mode=ip ;; # même domaine, sans Keycloak
-  esac
+  local mw="securite, prive" mode=$mode_prive
+  [ "$2" = publique ] && mw="securite" mode=ip # même adresse, sans Keycloak
   cat <<EOF
 http:
   routers:
     app-$1:
-      rule: "Host(\`$hote\`)"
+      rule: "Host(\`$1.$DOMAINE_INTERNE\`)"
       entryPoints: [websecure]
       service: app-$1
       middlewares: [${mw}]
-$(tls "$zone")
+$(tls "$DOMAINE_INTERNE")
 EOF
-  # Déconnexion : /oauth2/sign_out sur l'adresse de l'app ferme la session de la plateforme et celle de Keycloak.
+  # /oauth2/ sur l'adresse de l'app : /oauth2/userinfo, et /oauth2/sign_out qui ferme la session de
+  # la plateforme et celle de Keycloak.
   if [ "$mode" = keycloak ]; then
     cat <<EOF
     app-$1-oauth2:
-      rule: "Host(\`$hote\`) && PathPrefix(\`/oauth2/\`)"
+      rule: "Host(\`$1.$DOMAINE_INTERNE\`) && PathPrefix(\`/oauth2/\`)"
       entryPoints: [websecure]
-      service: $proxy
+      service: oauth2-proxy
       middlewares: [securite]
-$(tls "$zone")
-EOF
-    [ "$mode_prive" = keycloak ] && [ "$mode_relue" = keycloak ] && cat <<EOF
-    app-$1-deconnexion:
-      rule: "Host(\`$hote\`) && Path(\`/oauth2/sign_out\`)"
-      entryPoints: [websecure]
-      service: $proxy
-      middlewares: [securite, deconnexion]
-$(tls "$zone")
+$(tls "$DOMAINE_INTERNE")
 EOF
   fi
   cat <<EOF
@@ -169,7 +158,8 @@ def refus(raison):
 if not isinstance(nom, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", nom) or nom in ("auth", "relue", "tableau"):
     refus("nom invalide")
 if f.get("voie") not in ("auto", "relue", "publique"):
-    refus("voie invalide (auto, relue ou publique)")
+    refus("voie invalide (auto ou publique)")
+voie = "auto" if f["voie"] == "relue" else f["voie"]  # ancienne zone *.relue, fusionnée dans les apps protégées
 depot, commit, image = f.get("depot", ""), f.get("commit", ""), f.get("image", "")
 if depot:
     # App publiée depuis son code source : image construite sur la VM à ce commit précis.
@@ -180,8 +170,8 @@ if depot:
     image = f"local/{nom}:{commit[:12]}"
 elif not isinstance(image, str) or not image:
     refus("image ou depot manquant")
-elif f["voie"] != "auto" and "sha256:" not in image:
-    refus("voie relue ou publique : image figée par empreinte sha256 ou commit obligatoire")
+elif voie == "publique" and "sha256:" not in image:
+    refus("app publique : image figée par empreinte sha256 ou commit obligatoire")
 if not isinstance(f.get("donnees"), bool):
     refus("donnees doit valoir true ou false")
 try:
@@ -203,7 +193,7 @@ try:
         actif = voulu
 except (OSError, ValueError, KeyError, AttributeError, TypeError):
     pass
-print(f"nom={nom} voie={f['voie']} donnees={'1' if f['donnees'] else ''} image={shlex.quote(image)} depot={shlex.quote(depot)} commit={commit}"
+print(f"nom={nom} voie={voie} donnees={'1' if f['donnees'] else ''} image={shlex.quote(image)} depot={shlex.quote(depot)} commit={commit}"
       f" actif={'1' if actif else ''}")
 PY
   ) || { journal "refusée : $vars"; return 1; }
@@ -226,9 +216,9 @@ PY
   fi
 
   secrets="$SECRETS/$nom.env"
-  # Annuaire Keycloak (compte de service en lecture seule) : rempli pour une app à données
-  # personnelles qui le déclare ; une valeur posée dans le tableau reste prioritaire.
-  if [ "$voie" = relue ] && [ -f "$SECRETS/keycloak-annuaire.env" ] && grep -q '"nom": "KEYCLOAK_CLIENT_SECRET"' "$1"; then
+  # Annuaire Keycloak (compte de service en lecture seule) : rempli pour une app protégée (pas
+  # publique) qui le déclare ; une valeur posée dans le tableau reste prioritaire.
+  if [ "$voie" != publique ] && [ -f "$SECRETS/keycloak-annuaire.env" ] && grep -q '"nom": "KEYCLOAK_CLIENT_SECRET"' "$1"; then
     while IFS= read -r ligne; do
       if [[ "$ligne" =~ ^[A-Z_][A-Z0-9_]*= ]] && ! grep -q "^${ligne%%=*}=" "$secrets" 2>/dev/null; then
         (umask 077; printf '%s\n' "$ligne" >>"$secrets")
@@ -246,7 +236,7 @@ PY
       --label "deployer.app=$nom" --label "deployer.empreinte=$empreinte")
     [ -f "$secrets" ] && args+=(--env-file "$secrets")
     # Adresse publique de l'app ; -e l'emporte sur une valeur posée dans le tableau.
-    if [ "$voie" = relue ]; then args+=(-e "APP_URL=https://$nom.relue.$DOMAINE_INTERNE"); else args+=(-e "APP_URL=https://$nom.$DOMAINE_INTERNE"); fi
+    args+=(-e "APP_URL=https://$nom.$DOMAINE_INTERNE")
     if [ -n "$donnees" ]; then
       mkdir -p "$DONNEES/$nom/data" && chown "$utilisateur" "$DONNEES/$nom/data"
       args+=(-v "$DONNEES/$nom/data:/data")
@@ -267,28 +257,25 @@ fi
 mkdir -p "$ROUTES"
 rm -f "$ROUTES/acces.yml" "$ROUTES/auth.yml" # anciens noms
 acces prive oauth2-proxy "$DOMAINE_INTERNE" "$mode_prive" | ecrire "$ROUTES/prive.yml"
-acces prive-relue oauth2-proxy-relue "relue.$DOMAINE_INTERNE" "$mode_relue" | ecrire "$ROUTES/prive-relue.yml"
-# Déconnexion : /oauth2/sign_out d'une app ferme les deux sessions de la plateforme (apps et apps à
-# données personnelles) et celle de Keycloak, puis revient sur l'app, qui redemande la connexion.
-if [ "$mode_prive" = keycloak ] && [ "$mode_relue" = keycloak ]; then
-  ecrire "$ROUTES/deconnexion.yml" <<EOF
+# Ancienne zone des apps à données personnelles (*.relue.<domaine>), fusionnée le 2026-11-26 : ses
+# adresses mènent à la nouvelle (même chemin), pour que les anciens liens marchent encore.
+rm -f "$ROUTES/prive-relue.yml" "$ROUTES/deconnexion.yml"
+ecrire "$ROUTES/ancienne-zone.yml" <<EOF
 http:
-  middlewares:
-    deconnexion:
-      redirectRegex:
-        regex: "^https?://([^/]+)/oauth2/sign_out"
-        replacement: "https://auth.relue.$DOMAINE_INTERNE/oauth2/sign_out?rd=https%3A%2F%2Fauth.$DOMAINE_INTERNE%2Foauth2%2Fsign_out%3Frd%3Dhttps%253A%252F%252F\${1}%252F"
   routers:
-    tableau-deconnexion: # bouton « Se déconnecter » du tableau
-      rule: "Host(\`tableau.$DOMAINE_INTERNE\`) && Path(\`/oauth2/sign_out\`)"
+    ancienne-zone:
+      rule: 'HostRegexp(\`^[a-z0-9-]+\.relue\.${DOMAINE_INTERNE//./\\.}$\`)'
       entryPoints: [websecure]
-      service: oauth2-proxy
-      middlewares: [securite, deconnexion]
-$(tls "$DOMAINE_INTERNE")
+      service: noop@internal
+      middlewares: [ancienne-zone]
+$(tls "relue.$DOMAINE_INTERNE")
+  middlewares:
+    ancienne-zone:
+      redirectRegex:
+        regex: '^https?://([a-z0-9-]+)\.relue\.(.*)$'
+        replacement: 'https://\${1}.\${2}'
+        permanent: true
 EOF
-else
-  rm -f "$ROUTES/deconnexion.yml"
-fi
 # En-têtes de sécurité sur les réponses de toutes les apps (HTTPS imposé, pas de devinette de type,
 # pas d'intégration dans un site tiers).
 # Les en-têtes d'identité venus du navigateur sont effacés : seul oauth2-proxy les pose ensuite.
@@ -308,6 +295,13 @@ http:
 EOF
 # Tableau de bord des apps (plateforme/tableau), pour les salariés connectés. Son manifeste et ses
 # icônes restent publics : le navigateur les lit sans cookie pour installer l'application.
+sortie_tableau="" # bouton « Se déconnecter » : /oauth2/sign_out
+[ "$mode_prive" = keycloak ] && sortie_tableau="    tableau-oauth2:
+      rule: \"Host(\`tableau.$DOMAINE_INTERNE\`) && PathPrefix(\`/oauth2/\`)\"
+      entryPoints: [websecure]
+      service: oauth2-proxy
+      middlewares: [securite]
+$(tls "$DOMAINE_INTERNE")"
 ecrire "$ROUTES/tableau.yml" <<EOF
 http:
   routers:
@@ -323,6 +317,7 @@ $(tls "$DOMAINE_INTERNE")
       service: tableau
       middlewares: [securite]
 $(tls "$DOMAINE_INTERNE")
+$sortie_tableau
   services:
     tableau:
       loadBalancer:

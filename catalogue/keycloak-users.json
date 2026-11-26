@@ -2,7 +2,7 @@
   "nom": "keycloak-users",
   "depot": "claude-murgat/keycloak-users",
   "commit": "7fb03c05d117d13369139a7f27b43b22f26086dc",
-  "voie": "relue",
+  "voie": "auto",
   "donnees": false,
   "proprietaire": "MurgatAdmin",
   "variables": [

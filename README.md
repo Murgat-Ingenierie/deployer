@@ -14,8 +14,7 @@ Stratégie : [document partagé](https://claude.ai/artifact/5SdrWhAVJyC9ZmNaBusm
    - `public` : la même adresse, ouverte à tout Internet sans connexion.
 3. Le code est d'abord passé à gitleaks (un secret écrit dans le code bloque le déploiement).
    Claude prépare ensuite l'app, `verifier.sh` la teste, la VM la construit et la publie : elle est
-   en ligne 5 à 10 minutes plus tard, sans demande à valider. Une app qui touche des données
-   personnelles a sa propre adresse (`<nom>.relue.apps.charlesmurgat.com`) et sa propre connexion.
+   en ligne 5 à 10 minutes plus tard, sans demande à valider.
 
 Toutes les technos qui tournent dans un conteneur Linux passent : site statique (servi par nginx),
 Node, Python… Les WebSockets passent par le port de l'app. Toutes les réponses reçoivent des
@@ -42,15 +41,14 @@ Une app n'a rien à configurer dans Keycloak : la plateforme connecte les salari
 de la personne dans l'en-tête `X-Auth-Request-Email` et ses rôles dans `X-Auth-Request-Groups`
 (`role:<rôle>`, `role:<client>:<rôle>`), retirés des requêtes venues d'Internet et absents pour une
 app publique. Sur l'adresse de chaque app protégée, `/oauth2/userinfo` donne la même identité au
-navigateur et `/oauth2/sign_out` déconnecte de toutes les apps (les deux zones, tableau compris) et
-de Keycloak. La session est revérifiée auprès de Keycloak dès qu'elle a plus de 10 secondes :
+navigateur et `/oauth2/sign_out` déconnecte de toutes les apps (tableau compris) et de Keycloak. La session est revérifiée auprès de Keycloak dès qu'elle a plus de 10 secondes :
 rôles à jour, et une déconnexion faite ailleurs (console Keycloak, compte désactivé) coupe l'accès
 en quelques secondes ; le tableau (Réglages) montre les rôles reçus. La plateforme fournit
 aussi `APP_URL` (adresse publique de l'app). Au déploiement, Claude fait accepter ces en-têtes à
 une app qui a sa propre connexion et documente la section « Connexion » de son README ; le
 vérificateur refuse une app qui, avec ces en-têtes, renvoie encore vers une connexion, ou qui
 embarque keycloak-js (ou équivalent). `GUIDE-CLAUDE.md` le dit à l'IA de la personne dès la
-création de l'app, avec des exemples de code. Une app à données personnelles qui lit l'annuaire Keycloak reçoit `KEYCLOAK_URL`,
+création de l'app, avec des exemples de code. Une app protégée (pas publique) qui lit l'annuaire Keycloak reçoit `KEYCLOAK_URL`,
 `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID` et `KEYCLOAK_CLIENT_SECRET` d'un compte de service en lecture
 seule (client `keycloak-users` du realm charlesmurgat, rôle `view-users`, rangé dans
 `/etc/deployer/secrets/keycloak-annuaire.env`) ; une valeur posée dans le tableau reste prioritaire.
