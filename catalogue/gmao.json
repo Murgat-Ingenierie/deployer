@@ -1,0 +1,47 @@
+{
+  "nom": "gmao",
+  "depot": "claude-murgat/gmao",
+  "commit": "675c4653e110b8596e60daa8ce1062269431c2d2",
+  "voie": "relue",
+  "donnees": true,
+  "proprietaire": "MurgatAdmin",
+  "variables": [
+    {
+      "nom": "PREFIXE_ROLES",
+      "secret": false,
+      "obligatoire": false,
+      "description": "début des rôles Keycloak réservés à la GMAO ; par défaut role:gmao: (rôles demandeur, technicien, responsable, admin du client Keycloak « gmao »)"
+    },
+    {
+      "nom": "AQ_DB_HOST",
+      "secret": false,
+      "obligatoire": false,
+      "description": "reprise ponctuelle d'AQ Manager : hôte MySQL de la copie de sa base ; inutile en marche courante"
+    },
+    {
+      "nom": "AQ_DB_PORT",
+      "secret": false,
+      "obligatoire": false,
+      "description": "reprise d'AQ Manager : port MySQL (3306 par défaut)"
+    },
+    {
+      "nom": "AQ_DB_NAME",
+      "secret": false,
+      "obligatoire": false,
+      "description": "reprise d'AQ Manager : nom de la base (db_gmao par défaut)"
+    },
+    {
+      "nom": "AQ_DB_USER",
+      "secret": false,
+      "obligatoire": false,
+      "description": "reprise d'AQ Manager : compte MySQL en lecture"
+    },
+    {
+      "nom": "AQ_DB_PASSWORD",
+      "secret": true,
+      "obligatoire": false,
+      "description": "reprise d'AQ Manager : mot de passe de ce compte"
+    }
+  ],
+  "revue_avant": "2027-05-27"
+}
