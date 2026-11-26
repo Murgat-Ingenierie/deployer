@@ -782,7 +782,7 @@
     const blocs = [phrase(aFaire ? `${pluriel(aFaire, 'réglage reste', 'réglages restent')} à faire.` : 'Tout est en place.', 'Ce qui est branché sur la plateforme, et ce qui manque.', aFaire ? 'attente' : ''),
       ...bandeaux(), vague(), el('h2', {}, 'La plateforme'), liste];
     if (moi.admin) blocs.push(el('h2', {}, 'Administrateurs du tableau'), panneau(
-      el('p', {}, `Toute personne qui a le rôle Keycloak « ${moi.role_admin} » (rôle du realm). Ils déployent, mettent en pause, remettent en ligne et suppriment les apps, et renseignent leurs clés.`),
+      el('p', {}, `Toute personne qui a le rôle Keycloak « ${moi.role_admin} » (rôle du realm). Ils déploient, mettent en pause, remettent en ligne et suppriment les apps, et renseignent leurs clés.`),
       el('ol', { class: 'note' },
         el('li', {}, 'Ajouter quelqu\'un : console Keycloak, realm charlesmurgat, Users, la personne, onglet Role mapping, Assign role, ' + `« ${moi.role_admin} » (parmi les rôles du realm).`),
         el('li', {}, `Première fois seulement : créer ce rôle dans Realm roles, Create role, nom « ${moi.role_admin} ».`),
