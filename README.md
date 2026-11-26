@@ -92,8 +92,12 @@ ferme les sessions de toutes les apps et celle de Keycloak.
 Les administrateurs du tableau peuvent désactiver, réactiver ou supprimer une app : le tableau lance
 le workflow [Gérer une app](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/gerer.yml)
 (aussi utilisable à la main), qui modifie le catalogue ; la VM applique en 5 minutes au plus et garde
-les données. Réglages dans `/etc/deployer/secrets/tableau.env` sur la VM : `ADMINS` (e-mails Keycloak,
-séparés par des espaces) et `GITHUB_TOKEN` (jeton fine-grained limité à ce dépôt, Actions en écriture).
+les données. Est administrateur du tableau (déployer, mettre en pause, supprimer, renseigner les clés)
+toute personne qui a le **rôle Keycloak `admin-apps`** (rôle du realm charlesmurgat) : l'ajouter ou
+le retirer dans Keycloak suffit, effet en 10 secondes. Réglages dans `/etc/deployer/secrets/tableau.env`
+sur la VM : `ADMINS` (e-mails toujours administrateurs, en secours, séparés par des espaces),
+`ROLE_ADMIN` (autre nom de rôle, facultatif) et `GITHUB_TOKEN` (jeton fine-grained limité à ce dépôt,
+Actions en écriture).
 
 ## Contenu
 

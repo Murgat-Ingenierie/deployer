@@ -494,7 +494,7 @@
         "Le tableau n'est pas encore relié à GitHub : ces boutons expliquent comment faire la demande sur GitHub. Pour qu'ils agissent directement, voir ",
         el('a', { href: '#/reglages' }, 'Réglages'), '.'));
     } else {
-      gerer.append(el('p', { class: 'note' }, 'Seuls les administrateurs du tableau peuvent mettre une app en pause ou la supprimer. Pour en devenir un, demander à un référent.'));
+      gerer.append(el('p', { class: 'note' }, `Seuls les administrateurs du tableau peuvent mettre une app en pause ou la supprimer. ${devenirAdmin()}`));
     }
 
     const cpu = parseFloat(app.cpu) || 0;
@@ -572,12 +572,16 @@
   }
 
   // Page « Déployer une app » : le bouton « Déployer » sans passer par GitHub.
+  function devenirAdmin() {
+    const role = (etat && etat.moi && etat.moi.role_admin) || 'admin-apps';
+    return `Pour en devenir un : le rôle Keycloak « ${role} », à demander à un administrateur de Keycloak.`;
+  }
   function vueDeployer() {
     const moi = etat.moi || {};
     const blocs = [el('a', { class: 'retour', href: '#/apps', dataset: { cle: 'retour' } }, 'Toutes les apps'),
       phrase('Déployer une app', "Claude la prépare, le serveur la vérifie puis la met en ligne : 5 à 10 minutes. L'équipe est prévenue dans le chat."),
       ...bandeaux(), vague()];
-    if (!moi.admin) blocs.push(panneau(el('p', { class: 'note' }, 'Seuls les administrateurs du tableau peuvent déployer une app. Pour en devenir un, demander à un référent.')));
+    if (!moi.admin) blocs.push(panneau(el('p', { class: 'note' }, `Seuls les administrateurs du tableau peuvent déployer une app. ${devenirAdmin()}`)));
     else if (!moi.actions_directes) blocs.push(panneau(el('p', { class: 'note' }, "Le tableau n'est pas encore relié à GitHub : voir ", el('a', { href: '#/reglages' }, 'Réglages'), '.')));
     else blocs.push(formulaireDeploiement());
     blocs.push(el('h2', {}, 'Déploiements récents'), listeDeploiements());
@@ -778,8 +782,12 @@
     const blocs = [phrase(aFaire ? `${pluriel(aFaire, 'réglage reste', 'réglages restent')} à faire.` : 'Tout est en place.', 'Ce qui est branché sur la plateforme, et ce qui manque.', aFaire ? 'attente' : ''),
       ...bandeaux(), vague(), el('h2', {}, 'La plateforme'), liste];
     if (moi.admin) blocs.push(el('h2', {}, 'Administrateurs du tableau'), panneau(
-      el('p', { class: 'note' }, (moi.administrateurs || []).join(', ') || '—'),
-      el('p', { class: 'note' }, 'Ils peuvent mettre en pause, remettre en ligne et supprimer les apps. Pour en ajouter : liste ADMINS du fichier /etc/deployer/secrets/tableau.env sur le serveur.')));
+      el('p', {}, `Toute personne qui a le rôle Keycloak « ${moi.role_admin} » (rôle du realm). Ils déployent, mettent en pause, remettent en ligne et suppriment les apps, et renseignent leurs clés.`),
+      el('ol', { class: 'note' },
+        el('li', {}, 'Ajouter quelqu\'un : console Keycloak, realm charlesmurgat, Users, la personne, onglet Role mapping, Assign role, ' + `« ${moi.role_admin} » (parmi les rôles du realm).`),
+        el('li', {}, `Première fois seulement : créer ce rôle dans Realm roles, Create role, nom « ${moi.role_admin} ».`),
+        el('li', {}, "Effet en 10 secondes au plus ; retirer le rôle retire l'accès aussi vite.")),
+      el('p', { class: 'note' }, `Toujours administrateurs, en secours (liste ADMINS sur le serveur) : ${(moi.administrateurs || []).join(', ') || '—'}.`)));
     blocs.push(el('h2', {}, 'Sur cet appareil'), appareil);
     if (moi.email) blocs.push(el('p', { class: 'note espace' }, `Connecté en tant que ${moi.email}${moi.admin ? ', administrateur du tableau' : ''}.`));
     return blocs;

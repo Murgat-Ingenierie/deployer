@@ -1,7 +1,9 @@
 # Tableau de bord des apps : sert la page et l'état écrit chaque minute par etat.py, et transmet
 # à GitHub (workflow « Gérer une app ») les désactivations et suppressions demandées par ses
-# administrateurs. L'identité vient de Keycloak : Traefik efface l'en-tête X-Auth-Request-Email
-# venu du navigateur, puis le pose d'après oauth2-proxy.
+# administrateurs. L'identité vient de Keycloak : Traefik efface les en-têtes X-Auth-Request-Email
+# et X-Auth-Request-Groups venus du navigateur, puis les pose d'après oauth2-proxy.
+# Administrateur : le rôle Keycloak ROLE_ADMIN (rôle du realm, relu toutes les 10 s), ou un e-mail
+# de la liste de secours ADMINS.
 import json, os, re, urllib.error, urllib.request, uuid
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
@@ -9,6 +11,7 @@ ETAT = "/etat/etat.json"
 DEPOT = "Murgat-Ingenierie/deployer"
 ACTIONS = {"desactiver", "reactiver", "supprimer"}
 ADMINS = {e.lower() for e in os.environ.get("ADMINS", "").split()}
+ROLE_ADMIN = os.environ.get("ROLE_ADMIN", "admin-apps")
 JETON = os.environ.get("GITHUB_TOKEN", "")
 # Seuls ces fichiers du dossier sont servis (pas ce script) ; l'application installable (PWA) en a besoin.
 FICHIERS = re.compile(r"/(index\.html|manifest\.webmanifest|sw\.js|police\.woff2|police-licence\.txt|icones/[a-z0-9-]+\.(svg|png))")
@@ -36,7 +39,7 @@ class Tableau(SimpleHTTPRequestHandler):
         return sorted({r.strip() for v in self.headers.get_all("X-Auth-Request-Groups") or [] for r in v.split(",") if r.strip()})
 
     def admin(self):
-        return self.email() in ADMINS
+        return f"role:{ROLE_ADMIN}" in self.roles() or self.email() in ADMINS
 
     def json(self, code, corps):
         data = json.dumps(corps, ensure_ascii=False).encode()
@@ -52,7 +55,8 @@ class Tableau(SimpleHTTPRequestHandler):
             return self.json(200, {"ok": True})
         if self.path == "/etat.json":
             # Les boutons s'affichent pour les administrateurs ; sans jeton, la page indique le chemin par GitHub.
-            moi = {"email": self.email(), "roles": self.roles(), "admin": self.admin(), "actions_directes": bool(JETON)}
+            moi = {"email": self.email(), "roles": self.roles(), "admin": self.admin(), "role_admin": ROLE_ADMIN,
+                   "actions_directes": bool(JETON)}
             if self.admin():
                 moi["administrateurs"] = sorted(ADMINS)
             return self.json(200, {**lire_etat(), "moi": moi})
