@@ -1,7 +1,7 @@
 {
   "nom": "gmao",
   "depot": "claude-murgat/gmao",
-  "commit": "7bf8f5b73f9250ff8c62cbb3bb45dea14c5f7c83",
+  "commit": "31025648130985fe5253179eaf947b6cce6d530c",
   "voie": "relue",
   "donnees": true,
   "proprietaire": "MurgatAdmin",
@@ -41,6 +41,12 @@
       "secret": true,
       "obligatoire": false,
       "description": "reprise d'AQ Manager : mot de passe de ce compte"
+    },
+    {
+      "nom": "DATA_DIR",
+      "secret": false,
+      "obligatoire": false,
+      "description": "dossier des données ; inutile, /data est fixé par l'image"
     }
   ],
   "revue_avant": "2027-05-27"
