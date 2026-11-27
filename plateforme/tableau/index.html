@@ -735,7 +735,7 @@
     const r = etat.reglages || {}, moi = etat.moi || {};
     const manquent = (etat.apps || []).filter(a => a.active && manquantes(a).length);
     const chat = {
-      ok: 'Les mises en ligne et les échecs de déploiement y sont annoncés, avec les liens.',
+      ok: "La première mise en ligne de chaque app y est annoncée, puis seulement les échecs de déploiement, avec leur raison exacte et les liens.",
       'chat-a-mettre-a-jour': "Prêt du côté de la plateforme : il reste à mettre à jour le serveur du chat (pull request #501 de murgatchat).",
       'secret-refuse': "Le chat refuse le secret de la plateforme : le reprendre dans le .env du chat (SUPPORT_NOTIFY_TOKEN).",
       desactive: 'Les alertes sont désactivées côté chat (SUPPORT_NOTIFY_TOKEN vide).',

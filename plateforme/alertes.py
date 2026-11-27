@@ -1,6 +1,7 @@
 # Prévient l'équipe dans le salon support-dev du chat (MurgaChat, POST /support/deploy) :
-# - app en ligne : première publication ou nouvelle version, avec ses liens (app, code, tableau) ;
-# - déploiement en échec : sur GitHub (secret, vérification…) ou sur le serveur (construction, démarrage…) ;
+# - app en ligne : sa première publication seulement (les mises à jour restent silencieuses) ;
+# - déploiement en échec : sur GitHub (secret, vérification…) ou sur le serveur (construction,
+#   démarrage…), avec la raison exacte (champ detail) et les liens (détail, code, tableau) ;
 # Lancé par synchro.sh à chaque passage, en root. Chaque événement n'est annoncé qu'une fois ; un
 # échec qui se répète à chaque passage aussi. Rien sans /etc/deployer/secrets/chat.env.
 import json, os, re, subprocess, time, urllib.error, urllib.request
@@ -36,6 +37,16 @@ def fiche(nom):
         return {}
 
 
+def court(texte):  # le chat prend 400 caractères au plus, sur une ligne
+    texte = " ".join(texte.split())
+    return texte if len(texte) <= 400 else texte[:399] + "…"
+
+
+class SansSuivre(urllib.request.HTTPRedirectHandler):  # le jeton GitHub ne suit pas la redirection
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
 def liens(nom, f):
     l = {"appUrl": f"https://{nom}.{DOMAINE}", "dashboardUrl": f"https://tableau.{DOMAINE}/#/apps/{nom}"}
     if f.get("depot"):
@@ -60,7 +71,8 @@ def echec(nom, raison, **autres):
     if etat["echecs"].get(nom) == raison:
         return  # déjà annoncé : la synchronisation réessaie toutes les 5 minutes
     etat["echecs"][nom] = raison
-    envoyer({"event": "echec", "app": nom, "reason": raison, **liens(nom, fiche(nom)), **autres})
+    envoyer({"event": "echec", "app": nom, "reason": raison, **liens(nom, fiche(nom)),
+             **{k: court(v) if k == "detail" else v for k, v in autres.items()}})
 
 
 if premier_passage:  # les apps déjà en ligne ne sont pas annoncées comme nouvelles
@@ -83,16 +95,16 @@ for ligne in lignes:
         f = fiche(nom)
         version = (f.get("commit") or "")[:7] or f.get("image", "")
         etat["echecs"].pop(nom, None)
-        if etat["annonces"].get(nom) != version:
-            etat["annonces"][nom] = version
+        if nom not in etat["annonces"]:  # première mise en ligne seulement
             envoyer({"event": "en-ligne", "app": nom, **({"version": version} if re.fullmatch(r"[0-9a-f]{7}", version) else {}),
                      **liens(nom, f)})
-    elif m := re.match(rf"refusée : ({NOM}) : ", texte):
-        echec(m.group(1), "refus")
-    elif m := re.match(rf"({NOM}) : ", texte):
-        for motif, raison in RAISONS:
-            if re.search(motif, texte):
-                echec(m.group(1), raison)
+        etat["annonces"][nom] = version
+    elif m := re.match(rf"refusée : ({NOM}) : (.*)", texte):
+        echec(m.group(1), "refus", detail=m.group(2))
+    elif m := re.match(rf"({NOM}) : (.*)", texte):
+        raison = next((r for motif, r in RAISONS if re.search(motif, texte)), None)
+        if raison:
+            echec(m.group(1), raison, detail=m.group(2))
 
 # 2. Déploiements en échec sur GitHub (avant d'arriver au serveur).
 jeton = lire_env(f"{SECRETS}/tableau.env").get("GITHUB_TOKEN", "")
@@ -102,6 +114,20 @@ if jeton:
         requete = urllib.request.Request(f"https://api.github.com/repos/{DEPOT_PLATEFORME}/{chemin}",
                                          headers={"Authorization": f"Bearer {jeton}", "Accept": "application/vnd.github+json"})
         return json.load(urllib.request.urlopen(requete, timeout=15))
+
+    def raison_exacte(job):  # première erreur posée par le workflow (::error::) dans le journal du job
+        requete = urllib.request.Request(f"https://api.github.com/repos/{DEPOT_PLATEFORME}/actions/jobs/{job}/logs",
+                                         headers={"Authorization": f"Bearer {jeton}"})
+        try:
+            urllib.request.build_opener(SansSuivre).open(requete, timeout=15).close()
+            return ""
+        except urllib.error.HTTPError as e:
+            lien = e.headers.get("Location") if 300 <= e.code < 400 else None
+        if not lien:
+            return ""
+        journal = urllib.request.urlopen(lien, timeout=30).read().decode("utf-8", "replace")  # lien signé, sans jeton
+        return next((l.split("##[error]", 1)[1] for l in journal.splitlines()
+                     if "##[error]" in l and "Process completed with exit code" not in l), "")
     try:
         for run in api("actions/workflows/deployer.yml/runs?status=failure&per_page=10")["workflow_runs"]:
             if run["id"] in etat["runs"] or time.time() - time.mktime(time.strptime(run["created_at"], "%Y-%m-%dT%H:%M:%SZ")) > 86400:
@@ -111,9 +137,19 @@ if jeton:
             nom = re.sub(r"[^a-z0-9-]", "-", m.group(2).lower()).strip("-")[:41] if m else ""
             if not re.fullmatch(NOM, nom):
                 continue
-            etapes = [e["name"] for j in api(f"actions/runs/{run['id']}/jobs")["jobs"] for e in j.get("steps", []) if e.get("conclusion") == "failure"]
+            jobs = api(f"actions/runs/{run['id']}/jobs")["jobs"]
+            etapes = [e["name"] for j in jobs for e in j.get("steps", []) if e.get("conclusion") == "failure"]
+            if etapes == ["Attendre la mise en ligne"]:
+                continue  # le serveur annonce lui-même pourquoi il n'a pas publié (construction, démarrage…)
             raison = next((ETAPES[e] for e in etapes if e in ETAPES), "autre")
-            envoyer({"event": "echec", "app": nom, "reason": raison, "detailUrl": run["html_url"],
+            try:
+                detail = next((d for j in jobs if (d := raison_exacte(j["id"]))), "")
+            except (urllib.error.URLError, OSError) as e:
+                detail = ""
+            detail = detail or (f"échec à l'étape « {etapes[0]} »" if etapes else "")
+            f = fiche(nom)
+            envoyer({"event": "echec", "app": nom, "reason": raison, **({"detail": court(detail)} if detail else {}),
+                     **(liens(nom, f) if f.get("nom") else {}), "detailUrl": run["html_url"],
                      "repoUrl": f"https://github.com/{m.group(1)}/{m.group(2)}"})
     except (urllib.error.URLError, OSError, ValueError, KeyError) as e:
         print(f"alertes : déploiements GitHub illisibles ({e})", flush=True)

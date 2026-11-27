@@ -38,12 +38,15 @@ jobs:
         env:
           JETON: ${{ secrets.APPS_TOKEN }}
         run: |
-          [[ "$DEPOT" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]] || { echo "## Nom de dépôt invalide : « $DEPOT » (attendu : propriétaire/nom)" >>"$GITHUB_STEP_SUMMARY"; exit 1; }
+          [[ "$DEPOT" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]] || {
+            echo "::error::Nom de dépôt invalide : « $DEPOT » (attendu : propriétaire/nom)"
+            echo "## Nom de dépôt invalide : « $DEPOT » (attendu : propriétaire/nom)" >>"$GITHUB_STEP_SUMMARY"; exit 1; }
           # Le dossier porte le nom du dépôt : Claude en tire le nom de l'app, donc son adresse.
           app="$RUNNER_TEMP/apps/${DEPOT#*/}"
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$JETON" | base64 -w0)" \
             clone -q "https://github.com/$DEPOT.git" "$app" ||
-            { echo "## Dépôt introuvable ou inaccessible : $DEPOT" >>"$GITHUB_STEP_SUMMARY"; exit 1; }
+            { echo "::error::Dépôt introuvable ou inaccessible : $DEPOT (dépôt privé hors de claude-murgat ?)"
+              echo "## Dépôt introuvable ou inaccessible : $DEPOT" >>"$GITHUB_STEP_SUMMARY"; exit 1; }
           # Historique git hors de portée de Claude (crochets, réglages) jusqu'à l'enregistrement.
           mv "$app/.git" "$RUNNER_TEMP/app.git"
           echo "APP=$app" >>"$GITHUB_ENV"
@@ -54,7 +57,9 @@ jobs:
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c --quiet
           tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
           # Avant Claude : ce qu'il écrit ensuite ne peut pas désactiver la recherche.
-          if ! "$RUNNER_TEMP/gitleaks" dir "$APP" --redact --no-banner --verbose; then
+          if ! "$RUNNER_TEMP/gitleaks" dir "$APP" --redact --no-banner --verbose --report-format json --report-path "$RUNNER_TEMP/fuites.json"; then
+            fuites=$(jq -r --arg app "$APP/" '[.[] | "\(.RuleID) dans \(.File | ltrimstr($app)), ligne \(.StartLine)"] | "\(length) trouvé(s) : " + (.[:3] | join(" ; "))' "$RUNNER_TEMP/fuites.json" 2>/dev/null || echo "détail dans le journal")
+            echo "::error::Secret écrit dans le code, ${fuites//%/%25}. Le retirer du code (et le changer chez son fournisseur), puis le coller dans le tableau."
             echo "## Un secret (mot de passe, clé d'API…) semble écrit dans le code : le détail, masqué, est dans le journal de cette étape. Retire-le du code et demande à un référent de le poser sur la VM, puis relance." >>"$GITHUB_STEP_SUMMARY"
             exit 1
           fi
@@ -80,8 +85,11 @@ jobs:
 
       - name: Vérification indépendante
         run: |
+          set -o pipefail # sans lui, le code de sortie serait celui de tee et un échec passerait
           if ! ./verifier.sh "$APP" 2>&1 | tee "$RUNNER_TEMP/verif.txt"; then
-            echo "## Échec de la vérification : $(tail -n 1 "$RUNNER_TEMP/verif.txt")" >>"$GITHUB_STEP_SUMMARY"
+            raison=$(tail -n 1 "$RUNNER_TEMP/verif.txt")
+            echo "::error::${raison//%/%25}"
+            echo "## Échec de la vérification : $raison" >>"$GITHUB_STEP_SUMMARY"
             exit 1
           fi
 
@@ -113,9 +121,10 @@ jobs:
           chemin = f"catalogue/{nom}.json"
           ancienne = json.load(open(chemin)) if os.path.exists(chemin) else {}
           if ancienne.get("depot") and ancienne["depot"] != depot:  # une app d'essai sans dépôt peut être remplacée
+              message = f"Le nom « {nom} » est déjà pris par une autre app : change « nom » dans deploy.json, puis relance."
               with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as s:
-                  s.write(f"## Le nom « {nom} » est déjà pris par une autre app : change « nom » dans deploy.json, puis relance.\n")
-              sys.exit(1)
+                  s.write(f"## {message}\n")
+              sys.exit(f"::error::{message}")
           voie = "publique" if os.environ["ACCES"] == "public" else "auto"
           fiche = {
               "nom": nom,
@@ -160,5 +169,6 @@ jobs:
             esac
             sleep 20
           done
+          echo "::error::$url ne répond pas après 15 minutes"
           echo "## $url ne répond pas après 15 minutes : transmets le lien de cette page à un référent." >>"$GITHUB_STEP_SUMMARY"
           exit 1

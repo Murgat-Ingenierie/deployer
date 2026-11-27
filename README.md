@@ -55,9 +55,11 @@ seule (client `keycloak-users` du realm charlesmurgat, rôle `view-users`, rang�
 
 ## Alertes dans le chat
 
-Le serveur annonce dans le salon `support-dev` de MurgaChat (réservé aux admins) les apps mises en
-ligne, avec les liens de l'app, de son code et de sa page du tableau, et les déploiements en échec,
-sur GitHub ou sur le serveur (`plateforme/alertes.py`, à chaque synchronisation). Il passe par `POST /support/deploy` du chat, avec le même secret que les alertes
+Le serveur annonce dans le salon `support-dev` de MurgaChat (réservé aux admins) la première mise en
+ligne de chaque app (pas ses mises à jour), puis seulement les déploiements en échec, sur GitHub ou
+sur le serveur, avec la raison exacte (ligne « Raison : » ; sur GitHub, l'annotation `::error::` posée
+par le workflow) et les liens du détail, du code et de la page du tableau (`plateforme/alertes.py`,
+à chaque synchronisation). La publication automatique arrêtée puis repartie est aussi annoncée. Il passe par `POST /support/deploy` du chat, avec le même secret que les alertes
 de disque du serveur TSE, rangé dans `/etc/deployer/secrets/chat.env` (`CHAT_URL`, `CHAT_TOKEN`).
 
 ## Faire publier une app par Claude
