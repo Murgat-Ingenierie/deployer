@@ -1,7 +1,7 @@
 {
   "nom": "gmao",
   "depot": "claude-murgat/gmao",
-  "commit": "147b97204c34a4b14a5b904dadd4c7c804c460bb",
+  "commit": "133e9928be410dec38bba8f87c631765a15100fe",
   "voie": "auto",
   "donnees": true,
   "proprietaire": "MurgatAdmin",
@@ -41,6 +41,30 @@
       "secret": true,
       "obligatoire": false,
       "description": "reprise d'AQ Manager : mot de passe de ce compte"
+    },
+    {
+      "nom": "KEYCLOAK_URL",
+      "secret": false,
+      "obligatoire": false,
+      "description": "fourni par la plateforme"
+    },
+    {
+      "nom": "KEYCLOAK_REALM",
+      "secret": false,
+      "obligatoire": false,
+      "description": "fourni par la plateforme"
+    },
+    {
+      "nom": "KEYCLOAK_CLIENT_ID",
+      "secret": false,
+      "obligatoire": false,
+      "description": "fourni par la plateforme"
+    },
+    {
+      "nom": "KEYCLOAK_CLIENT_SECRET",
+      "secret": true,
+      "obligatoire": false,
+      "description": "fourni par la plateforme"
     },
     {
       "nom": "DATA_DIR",
