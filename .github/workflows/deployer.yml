@@ -147,7 +147,18 @@ jobs:
           read -r nom _ a_poser <"$RUNNER_TEMP/fiche.txt"
 
           # 3. Envoi : l'app d'abord (la VM y récupère ce commit), puis le catalogue.
-          "${git_app[@]}" -c "$(auth "$JETON_APP")" push -q origin HEAD
+          if ! envoi=$("${git_app[@]}" -c "$(auth "$JETON_APP")" push -q origin HEAD 2>&1); then
+            # Rejeté = un commit est arrivé sur l'app pendant la run : le code contrôlé plus
+            # haut n'est plus le dernier. Pas de rebase ici, il mettrait en ligne du code que
+            # gitleaks et verifier.sh n'ont pas vu.
+            case $envoi in
+              *rejected*) raison="Un commit est arrivé sur $DEPOT pendant le déploiement : le code vérifié ici n'est plus le dernier. Relance le déploiement, il repartira du dernier commit." ;;
+              *) raison="Échec de l'envoi vers $DEPOT : $(echo "$envoi" | tail -n 1)" ;;
+            esac
+            echo "::error::${raison//%/%25}"
+            echo "## $raison" >>"$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           git add "catalogue/$nom.json"
           git diff --cached --quiet || git commit -q -m "Déploie $nom ($DEPOT@${commit:0:12})"
           git -c "$(auth "$JETON_DEPLOYER")" pull -q --rebase origin main
