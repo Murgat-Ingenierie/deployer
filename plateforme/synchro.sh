@@ -52,32 +52,32 @@ tls() { # $1 zone couverte par un certificat générique
 EOF
 }
 
-route() { # $1 nom, $2 voie
-  local mw="securite, prive" mode=$mode_prive
-  [ "$2" = publique ] && mw="securite" mode=ip # même adresse, sans Keycloak
-  [ "$2" = reseau ] && mw="securite, reseau, prive" # bureau ou VPN, puis Keycloak
+routeur() { # $1 nom, $2 règle, $3 service, $4 middlewares, $5 priorité (facultative)
   cat <<EOF
-http:
-  routers:
-    app-$1:
-      rule: "Host(\`$1.$DOMAINE_INTERNE\`)"
+    $1:
+      rule: "$2"
       entryPoints: [websecure]
-      service: app-$1
-      middlewares: [${mw}]
+      service: $3
+      middlewares: [$4]${5:+
+      priority: $5}
 $(tls "$DOMAINE_INTERNE")
 EOF
+}
+
+route() { # $1 nom, $2 voie
+  local hote="Host(\`$1.$DOMAINE_INTERNE\`)" relais="${RELAIS%% *}"
+  echo "http:"
+  echo "  routers:"
+  case "$2" in
+    publique) routeur "app-$1" "$hote" "app-$1" "securite" ;; # même adresse, sans Keycloak
+    reseau) # bureau ou VPN, puis Keycloak : via le relais, l'adresse du bureau ; en direct, une adresse privée
+      routeur "app-$1" "$hote && ClientIP(\`$relais\`)" "app-$1" "securite, reseau, prive"
+      routeur "app-$1-direct" "$hote && !ClientIP(\`$relais\`)" "app-$1" "securite, reseau-direct, prive" ;;
+    *) routeur "app-$1" "$hote" "app-$1" "securite, prive" ;;
+  esac
   # /oauth2/ sur l'adresse de l'app : /oauth2/userinfo, et /oauth2/sign_out qui ferme la session de
-  # la plateforme et celle de Keycloak.
-  if [ "$mode" = keycloak ]; then
-    cat <<EOF
-    app-$1-oauth2:
-      rule: "Host(\`$1.$DOMAINE_INTERNE\`) && PathPrefix(\`/oauth2/\`)"
-      entryPoints: [websecure]
-      service: oauth2-proxy
-      middlewares: [securite]
-$(tls "$DOMAINE_INTERNE")
-EOF
-  fi
+  # la plateforme et celle de Keycloak. Priorité haute : passe avant les règles de l'app.
+  [ "$2" != publique ] && [ "$mode_prive" = keycloak ] && routeur "app-$1-oauth2" "$hote && PathPrefix(\`/oauth2/\`)" oauth2-proxy securite 1000
   cat <<EOF
   services:
     app-$1:
@@ -268,17 +268,21 @@ fi
 mkdir -p "$ROUTES"
 rm -f "$ROUTES/acces.yml" "$ROUTES/auth.yml" # anciens noms
 acces prive oauth2-proxy "$DOMAINE_INTERNE" "$mode_prive" | ecrire "$ROUTES/prive.yml"
-# Voie « reseau » : seulement depuis le réseau de l'entreprise (ses adresses publiques, IP_ENTREPRISE,
-# vues par le relais) ou une adresse privée (accès direct, VPN). L'adresse du visiteur est lue dans
-# X-Forwarded-For, que Traefik ne croit que venant du relais (traefik.yml), relais lui-même sauté.
+# Voie « reseau » : seulement depuis le réseau de l'entreprise. Via le relais, l'adresse réelle du
+# visiteur (X-Forwarded-For, cru seulement venant du relais : traefik.yml ; relais lui-même sauté)
+# doit être une adresse publique du bureau (IP_ENTREPRISE) ; en direct (DNS interne, VPN), l'adresse
+# de la connexion doit être privée. route() choisit l'un ou l'autre selon la provenance.
 ecrire "$ROUTES/reseau.yml" <<EOF
 http:
   middlewares:
     reseau:
       ipAllowList:
-        sourceRange: [$(printf '"%s", ' $IP_ENTREPRISE 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 | sed 's/, $//')]
+        sourceRange: [$(printf '"%s", ' $IP_ENTREPRISE | sed 's/, $//')]
         ipStrategy:
           excludedIPs: [$(printf '"%s", ' $RELAIS | sed 's/, $//')]
+    reseau-direct:
+      ipAllowList:
+        sourceRange: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
 EOF
 # Ancienne zone des apps à données personnelles (*.relue.<domaine>), fusionnée le 2026-11-26 : ses
 # adresses mènent à la nouvelle (même chemin), pour que les anciens liens marchent encore.
