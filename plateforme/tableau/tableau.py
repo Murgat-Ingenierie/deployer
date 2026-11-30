@@ -4,7 +4,7 @@
 # et X-Auth-Request-Groups venus du navigateur, puis les pose d'après oauth2-proxy.
 # Administrateur : le rôle Keycloak ROLE_ADMIN (rôle du realm, relu toutes les 10 s), ou un e-mail
 # de la liste de secours ADMINS.
-import json, os, re, urllib.error, urllib.request, uuid
+import json, os, re, time, urllib.error, urllib.parse, urllib.request, uuid
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 ETAT = "/etat/etat.json"
@@ -13,6 +13,10 @@ ACTIONS = {"desactiver", "reactiver", "supprimer"}
 ADMINS = {e.lower() for e in os.environ.get("ADMINS", "").split()}
 ROLE_ADMIN = os.environ.get("ROLE_ADMIN", "admin-apps")
 JETON = os.environ.get("GITHUB_TOKEN", "")
+# Étapes du workflow « Déployer une app », dans l'ordre : la page les suit en direct (GET /suivi).
+ETAPES = ["Récupérer l'app", "Chercher des secrets dans le code", "Claude prépare l'app",
+          "Vérification indépendante", "Publier", "Attendre la mise en ligne"]
+SUIVIS, RAISONS = {}, {}  # réponses récentes (3 s : plusieurs onglets, un seul appel) ; raisons d'échec, définitives
 # Seuls ces fichiers du dossier sont servis (pas ce script) ; l'application installable (PWA) en a besoin.
 FICHIERS = re.compile(r"/(index\.html|manifest\.webmanifest|sw\.js|police\.woff2|police-licence\.txt|icones/[a-z0-9-]+\.(svg|png))")
 
@@ -23,6 +27,52 @@ def lire_etat():
             return json.load(f)
     except (OSError, ValueError):
         return {"apps": [], "plateforme": [], "evenements": []}
+
+
+def github(chemin):
+    requete = urllib.request.Request(f"https://api.github.com/repos/{DEPOT}/{chemin}", headers={
+        "Authorization": f"Bearer {JETON}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"})
+    with urllib.request.urlopen(requete, timeout=10) as reponse:
+        return json.load(reponse)
+
+
+class SansSuivre(urllib.request.HTTPRedirectHandler):  # le jeton GitHub ne suit pas la redirection
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def raison_exacte(job):  # première erreur posée par le workflow (::error::) dans le journal du job
+    requete = urllib.request.Request(f"https://api.github.com/repos/{DEPOT}/actions/jobs/{job}/logs",
+                                     headers={"Authorization": f"Bearer {JETON}"})
+    try:
+        urllib.request.build_opener(SansSuivre).open(requete, timeout=10).close()
+        return ""
+    except urllib.error.HTTPError as e:
+        lien = e.headers.get("Location") if 300 <= e.code < 400 else None
+    if not lien:
+        return ""
+    journal = urllib.request.urlopen(lien, timeout=20).read().decode("utf-8", "replace")  # lien signé, sans jeton
+    return next((l.split("##[error]", 1)[1].strip() for l in journal.splitlines()
+                 if "##[error]" in l and "Process completed with exit code" not in l), "")
+
+
+def suivre(depot, depuis):
+    """Où en est le déploiement de « depot » lancé vers « depuis » : étapes, issue, raison d'un échec."""
+    apres = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(depuis - 120))
+    runs = github(f"actions/workflows/deployer.yml/runs?event=workflow_dispatch&per_page=20&created=%3E%3D{apres}")["workflow_runs"]
+    run = next((r for r in runs if r.get("display_title", "").startswith(f"Déployer {depot} (")), None)  # le plus récent
+    if not run:
+        return {"statut": "en-attente", "etapes": []}
+    jobs = github(f"actions/runs/{run['id']}/jobs")["jobs"]
+    pas = {s["name"]: s for j in jobs for s in j.get("steps", [])}
+    reponse = {"statut": run["status"], "conclusion": run["conclusion"], "url": run["html_url"],
+               "etapes": [{"nom": n, **{k: pas.get(n, {}).get(k) for k in ("status", "conclusion", "started_at", "completed_at")}}
+                          for n in ETAPES]}
+    if run["conclusion"] == "failure":
+        if run["id"] not in RAISONS:
+            RAISONS[run["id"]] = next((r for j in jobs if (r := raison_exacte(j["id"]))), "")
+        reponse["raison"] = RAISONS[run["id"]]
+    return reponse
 
 
 class Tableau(SimpleHTTPRequestHandler):
@@ -60,11 +110,36 @@ class Tableau(SimpleHTTPRequestHandler):
             if self.admin():
                 moi["administrateurs"] = sorted(ADMINS)
             return self.json(200, {**lire_etat(), "moi": moi})
+        if self.path.startswith("/suivi?"):
+            return self.suivi()
         if self.path == "/":
             self.path = "/index.html"
         if not FICHIERS.fullmatch(self.path):
             return self.json(404, {"erreur": "introuvable"})
         return super().do_GET()
+
+    def suivi(self):  # déploiement lancé depuis la page, suivi en direct
+        if not self.admin():
+            return self.json(403, {"erreur": "réservé aux administrateurs du tableau de bord"})
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        depot, depuis = q.get("depot", [""])[0], q.get("depuis", [""])[0]
+        if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*", depot) or not depuis.isdigit() \
+                or not 0 <= time.time() - int(depuis) < 7200:
+            return self.json(400, {"erreur": "suivi invalide"})
+        if not JETON:
+            return self.json(503, {"erreur": "le tableau n'est pas encore relié à GitHub (jeton à poser)"})
+        cle = (depot, int(depuis))
+        if (deja := SUIVIS.get(cle)) and time.time() - deja[0] < 3:
+            return self.json(200, deja[1])
+        try:
+            reponse = suivre(depot, int(depuis))
+        except (OSError, ValueError, KeyError) as e:
+            print(f"suivi de {depot} impossible : {e}", flush=True)
+            return self.json(502, {"erreur": "GitHub injoignable"})
+        for vieux in [k for k, (quand, _) in SUIVIS.items() if time.time() - quand > 7200]:
+            SUIVIS.pop(vieux, None)
+        SUIVIS[cle] = (time.time(), reponse)
+        return self.json(200, reponse)
 
     def end_headers(self):
         if self.command == "GET" and FICHIERS.fullmatch(self.path):
@@ -139,7 +214,7 @@ class Tableau(SimpleHTTPRequestHandler):
         if erreur := self.lancer("deployer.yml", {"depot": depot, "acces": acces}):
             return erreur
         print(f"{self.email()} déploie {depot} ({acces})", flush=True)
-        return self.json(202, {"ok": True, "depot": depot})
+        return self.json(202, {"ok": True, "depot": depot, "depuis": int(time.time())})
 
     def secret(self, app, demande):
         # Clés et réglages d'une app : gardés sur le serveur seulement, jamais renvoyés au navigateur.

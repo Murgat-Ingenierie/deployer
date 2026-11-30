@@ -200,6 +200,58 @@
     .choix > span { display: grid; }
     .deploiements { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
     .deploiements li { display: flex; gap: 6px 12px; align-items: baseline; flex-wrap: wrap; }
+    .cache { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+    /* Suivi d'un déploiement lancé d'ici : les étapes du workflow, en direct. La vague de la page
+       coule tant qu'il tourne. */
+    .suivi--neuf { animation: deplier .4s ease-out; }
+    .suivi__tete { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+    .suivi__titre { margin: 0; font-size: 22px; line-height: 1.25; transition: color .3s; }
+    .suivi[data-issue="reussi"] .suivi__titre { color: var(--vif); }
+    .suivi[data-issue="echec"] .suivi__titre, .suivi[data-issue="annule"] .suivi__titre { color: var(--alerte); }
+    .suivi__chrono { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--brume); }
+    .suivi__sous-titre { margin: 4px 0 0; }
+    .etapes { list-style: none; margin: 20px 0 0; padding: 0; }
+    .etape { position: relative; display: grid; grid-template-columns: 28px 1fr auto; column-gap: 12px; align-items: start; padding-bottom: 16px; }
+    .etape:last-child { padding-bottom: 0; }
+    .etape:not(:last-child)::before, .etape:not(:last-child)::after {
+      content: ""; position: absolute; left: 13px; top: 30px; bottom: 2px; width: 2px; border-radius: 2px; background: var(--trait);
+    }
+    .etape:not(:last-child)::after { background: var(--vif); transform: scaleY(0); transform-origin: top; transition: transform .45s ease .1s; }
+    .etape[data-etat="fait"]::after { transform: scaleY(1); }
+    .etape__point {
+      width: 28px; height: 28px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--trait); background: var(--ecume);
+      display: grid; place-items: center; color: var(--ecume); font-size: 14px; font-weight: 800; line-height: 1;
+      transition: background-color .3s, border-color .3s;
+    }
+    .etape__point span { transform: scale(0); transition: transform .3s cubic-bezier(.3, 1.6, .5, 1); }
+    .etape[data-etat="fait"] .etape__point { background: var(--vif); border-color: var(--vif); }
+    .etape[data-etat="echec"] .etape__point { background: var(--alerte); border-color: var(--alerte); }
+    .etape[data-etat="fait"] .etape__point span, .etape[data-etat="echec"] .etape__point span { transform: scale(1); }
+    .etape[data-etat="en-cours"] .etape__point { border-color: var(--attente); animation: pouls 1.6s ease-out infinite; }
+    .etape__titre { font-weight: 700; padding-top: 3px; display: inline-block; }
+    .etape[data-etat="a-venir"] .etape__titre, .etape[data-etat="saute"] .etape__titre { color: var(--brume); font-weight: 400; }
+    .etape[data-etat="saute"] .etape__titre { text-decoration: line-through; }
+    .etape__aide { display: none; margin-top: 2px; }
+    .etape[data-etat="en-cours"] .etape__aide { display: block; }
+    .etape__duree { font-variant-numeric: tabular-nums; padding-top: 4px; }
+    .suivi__raison { margin: 18px 0 0; padding: 10px 14px; border-radius: 10px; background: color-mix(in srgb, var(--alerte) 11%, transparent); overflow-wrap: anywhere; }
+    .suivi__raison:empty { display: none; }
+    .vague[data-mode="coule"] { background: var(--attente); animation: couler 1.6s linear infinite; }
+    .vague[data-mode="reussi"] { background: var(--vif); }
+    .vague[data-mode="echec"] { background: var(--alerte); }
+    @keyframes couler { to { -webkit-mask-position: 80px center; mask-position: 80px center; } }
+    @keyframes pouls { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--attente) 55%, transparent); } to { box-shadow: 0 0 0 9px transparent; } }
+    @keyframes deplier { from { opacity: 0; transform: translateY(8px); } }
+
+    /* Mouvements qui répondent à une action : changer de section, appuyer sur un bouton. */
+    #vue { view-transition-name: vue; }
+    ::view-transition-old(vue) { animation: .12s ease-in both fondu; }
+    ::view-transition-new(vue) { animation: .22s ease-out both arrivee; }
+    @keyframes fondu { to { opacity: 0; } }
+    @keyframes arrivee { from { opacity: 0; transform: translateY(6px); } }
+    .menu a[aria-current="page"]::after { animation: tracer .35s ease-out; }
+    @keyframes tracer { from { clip-path: inset(0 100% 0 0); } }
 
     .bouton {
       font: inherit; font-weight: 700; font-size: 15px; line-height: 1.2;
@@ -207,6 +259,13 @@
       border-radius: 999px; padding: 9px 18px; border: 2px solid var(--encre); background: transparent; color: var(--encre);
     }
     .bouton--plein { background: var(--encre); color: var(--sur-encre); }
+    .bouton { transition: transform .1s ease, opacity .2s; }
+    .bouton:active { transform: scale(.97); }
+    .bouton[aria-busy="true"] { opacity: .7; cursor: progress; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+      ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+    }
     .bouton--danger { border-color: var(--alerte); color: var(--alerte); }
     .bouton--danger.bouton--plein { background: var(--alerte); color: #fff; }
     .vide { color: var(--brume); }
@@ -398,9 +457,16 @@
       el('button', { type: 'button', class: 'bouton', onclick: () => location.reload() }, 'Se reconnecter')));
     else if (horsLigne && etat) liste.push(el('p', { class: 'bandeau' }, `Hors connexion : dernier état connu, relevé à ${heure.format(new Date(etat.genere))}.`));
     if (message) liste.push(el('p', { class: 'bandeau', dataset: { ton: message.ton } }, message.texte));
+    if (suivi && route().vue !== 'deployer' && (!suivi.fin || Date.now() - suivi.fin < 600000)) {
+      const issue = issueSuivi(), nom = nomApp(suivi.depot), etape = ETAPES.find(([n]) => etatEtape(n, suivi.donnees) === 'en-cours');
+      liste.push(el('p', { class: 'bandeau', dataset: { ton: { reussi: 'vif', echec: 'alerte', annule: 'alerte' }[issue] || '' } },
+        { 'en-cours': `Déploiement de ${nom} en cours${etape ? ` : ${etape[1].toLowerCase()}` : ''}. `, reussi: `${nom} est en ligne. `,
+          echec: `Le déploiement de ${nom} a échoué. `, annule: `Le déploiement de ${nom} a été annulé. ` }[issue],
+        el('a', { href: '#/deployer' }, issue === 'en-cours' ? 'Suivre' : 'Voir le détail')));
+    }
     return liste;
   }
-  const vague = () => el('div', { class: 'vague', 'aria-hidden': 'true' });
+  const vague = (mode = '') => el('div', { class: 'vague', dataset: { mode }, 'aria-hidden': 'true' });
   function jauge(titre, valeur, part, detail) {
     return el('div', { class: 'jauge', dataset: { niveau: niveau(part) } },
       el('div', { class: 'jauge__titre' }, el('strong', {}, titre), el('span', {}, valeur)),
@@ -583,12 +649,13 @@
   }
   function vueDeployer() {
     const moi = etat.moi || {};
+    const mode = suivi ? { 'en-cours': 'coule', reussi: 'reussi' }[issueSuivi()] || 'echec' : '';
     const blocs = [el('a', { class: 'retour', href: '#/apps', dataset: { cle: 'retour' } }, 'Toutes les apps'),
-      phrase('Déployer une app', "Claude la prépare, le serveur la vérifie puis la met en ligne : 5 à 10 minutes. L'équipe est prévenue dans le chat."),
-      ...bandeaux(), vague()];
+      phrase('Déployer une app', "Claude la prépare, le serveur la vérifie puis la met en ligne, en 5 à 10 minutes. Chaque étape s'affiche ici en direct."),
+      ...bandeaux(), vague(mode)];
     if (!moi.admin) blocs.push(panneau(el('p', { class: 'note' }, `Seuls les administrateurs du tableau peuvent déployer une app. ${devenirAdmin()}`)));
     else if (!moi.actions_directes) blocs.push(panneau(el('p', { class: 'note' }, "Le tableau n'est pas encore relié à GitHub : voir ", el('a', { href: '#/reglages' }, 'Réglages'), '.')));
-    else blocs.push(formulaireDeploiement());
+    else blocs.push(suivi ? panneauSuivi() : formulaireDeploiement());
     blocs.push(el('h2', {}, 'Déploiements récents'), listeDeploiements());
     return blocs;
   }
@@ -624,19 +691,134 @@
     })));
   }
   async function deployer(depot, acces) {
-    if (!depot) return;
+    if (!depot || envoi) return;
+    envoi = true;
+    const bouton = document.querySelector('[data-cle="lancer"]');
+    if (bouton) { bouton.disabled = true; bouton.setAttribute('aria-busy', 'true'); bouton.textContent = 'Lancement…'; }
     try {
       const rep = await fetch('/deployer', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Tableau': '1' }, body: JSON.stringify({ depot, acces }) });
       const corps = await rep.json().catch(() => ({}));
       if (!rep.ok) throw new Error(corps.erreur || `erreur ${rep.status}`);
       delete brouillons.depot;
+      message = null;
+      suivi = { depot: corps.depot || depot, acces, depuis: corps.depuis || Math.floor(Date.now() / 1000), debut: Date.now() };
+      suiviEl = null;
+      garderSuivi();
       rapideJusqua = Date.now() + 120000;
-      message = { ton: 'vif', texte: `Déploiement de ${corps.depot || depot} lancé : il apparaît ci-dessous dans la minute, et l'app sera en ligne dans 5 à 10 minutes.` };
     } catch (e) {
-      message = { ton: 'alerte', texte: `Le déploiement de ${depot} n'est pas parti (${e.message}).` };
+      message = { ton: 'alerte', texte: `Le déploiement de ${depot} n'est pas parti : ${e.message}.` };
     }
+    envoi = false;
     document.activeElement && document.activeElement.blur();
-    rendre();
+    avecTransition(() => rendre());
+    suivre();
+  }
+
+  // Suivi en direct du déploiement lancé d'ici : étapes du workflow GitHub (GET /suivi, toutes les 3 s).
+  const ETAPES = [
+    ['', 'Lancer le déploiement', 'GitHub démarre le déploiement : quelques secondes.'],
+    ["Récupérer l'app", 'Récupérer le code', ''],
+    ['Chercher des secrets dans le code', 'Chercher des secrets dans le code', ''],
+    ["Claude prépare l'app", "Préparer l'app", "Claude écrit ce qu'il faut pour la plateforme et teste l'app : 1 à 3 minutes."],
+    ['Vérification indépendante', "Vérifier l'app", "L'app est construite et lancée comme sur le serveur."],
+    ['Publier', 'Publier', ''],
+    ['Attendre la mise en ligne', 'Mettre en ligne', "Le serveur construit l'app et la démarre : jusqu'à 5 minutes."],
+  ];
+  const ETAT_ETAPE = { fait: 'terminée', 'en-cours': 'en cours', 'a-venir': 'à venir', echec: 'en échec', saute: 'non lancée' };
+  let suivi = (() => { try { const s = JSON.parse(sessionStorage.getItem('suivi') || 'null'); return s && Date.now() - s.debut < 7200000 ? s : null; } catch { return null; } })();
+  let suiviEl = null, envoi = false;
+  function garderSuivi() { try { if (suivi) sessionStorage.setItem('suivi', JSON.stringify(suivi)); else sessionStorage.removeItem('suivi'); } catch {} }
+  const nomApp = depot => depot.split('/')[1].toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/^-+|-+$/g, '').slice(0, 41);
+  const chrono = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  function issueSuivi() {
+    const d = suivi && suivi.donnees;
+    if (!d || d.statut !== 'completed') return 'en-cours';
+    return d.conclusion === 'success' ? 'reussi' : d.conclusion === 'cancelled' ? 'annule' : 'echec';
+  }
+  function etatEtape(nom, d) {
+    if (!nom) return d && d.statut !== 'en-attente' ? 'fait' : 'en-cours';
+    const e = ((d && d.etapes) || []).find(x => x.nom === nom) || {};
+    if (e.conclusion === 'success') return 'fait';
+    if (e.conclusion === 'failure' || e.conclusion === 'cancelled') return 'echec';
+    if (e.conclusion === 'skipped' || (d && d.statut === 'completed')) return 'saute';
+    return e.status === 'in_progress' ? 'en-cours' : 'a-venir';
+  }
+  function panneauSuivi() {
+    const cle = `${suivi.depot}@${suivi.depuis}`;
+    if (!suiviEl || suiviEl.dataset.cle !== cle) {
+      suiviEl = el('section', { class: 'panneau suivi suivi--neuf', dataset: { cle }, 'aria-live': 'polite' },
+        el('div', { class: 'suivi__tete' }, el('h2', { class: 'suivi__titre' }), el('span', { class: 'suivi__chrono', 'aria-hidden': 'true' })),
+        el('p', { class: 'suivi__sous-titre petit' }),
+        el('ol', { class: 'etapes' }, ETAPES.map(([nom, titre, aide]) => el('li', { class: 'etape', dataset: { nom } },
+          el('span', { class: 'etape__point', 'aria-hidden': 'true' }, el('span')),
+          el('span', {}, el('span', { class: 'etape__titre' }, titre), el('span', { class: 'cache etape__statut' }),
+            aide ? el('span', { class: 'etape__aide petit' }, aide) : null),
+          el('span', { class: 'etape__duree petit' })))),
+        el('p', { class: 'suivi__raison' }),
+        el('div', { class: 'gerer suivi__actions' }));
+      const neuf = suiviEl;
+      setTimeout(() => neuf.classList.remove('suivi--neuf'), 450); // l'apparition ne rejoue pas à chaque relevé
+    }
+    majSuivi();
+    return suiviEl;
+  }
+  function majSuivi() {
+    if (!suiviEl || !suivi) return;
+    const d = suivi.donnees, issue = issueSuivi(), nom = nomApp(suivi.depot);
+    suiviEl.dataset.issue = issue;
+    suiviEl.querySelector('.suivi__titre').textContent = { 'en-cours': `Déploiement de ${nom} en cours`, reussi: `${nom} est en ligne.`,
+      echec: `Le déploiement de ${nom} a échoué.`, annule: `Le déploiement de ${nom} a été annulé.` }[issue];
+    suiviEl.querySelector('.suivi__sous-titre').textContent = `${suivi.depot}, ${suivi.acces === 'public' ? 'ouverte à tout le monde' : 'pour les salariés connectés'}. Lancé à ${heure.format(new Date(suivi.debut))}.`;
+    for (const li of suiviEl.querySelectorAll('.etape')) {
+      const etatLi = etatEtape(li.dataset.nom, d), e = ((d && d.etapes) || []).find(x => x.nom === li.dataset.nom);
+      li.dataset.etat = etatLi;
+      li.querySelector('.etape__point span').textContent = etatLi === 'echec' ? '✕' : '✓';
+      li.querySelector('.etape__statut').textContent = `, ${ETAT_ETAPE[etatLi]}`;
+      li.querySelector('.etape__duree').textContent = e && e.started_at && e.completed_at && etatLi === 'fait'
+        ? chrono((new Date(e.completed_at) - new Date(e.started_at)) / 1000) : '';
+    }
+    suiviEl.querySelector('.suivi__raison').textContent = issue === 'echec' ? `Raison : ${(d && d.raison) || 'voir le détail sur GitHub.'}` : '';
+    majChrono();
+    const actions = suiviEl.querySelector('.suivi__actions'), cleActions = `${issue}|${(d && d.url) || ''}`;
+    if (actions.dataset.cle === cleActions) return;
+    actions.dataset.cle = cleActions;
+    const domaine = (etat && etat.reglages && etat.reglages.domaine_interne) || 'apps.charlesmurgat.com';
+    const autre = el('button', { type: 'button', class: 'bouton', onclick: () => { suivi = null; suiviEl = null; garderSuivi(); avecTransition(() => rendre()); } }, 'Déployer une autre app');
+    const relancer = el('button', { type: 'button', class: 'bouton bouton--plein', onclick: () => deployer(suivi.depot, suivi.acces) }, 'Relancer');
+    const detail = d && d.url ? lienExterne(d.url, issue === 'en-cours' ? 'Suivre sur GitHub' : 'Voir le détail', { class: 'bouton' }) : null;
+    actions.replaceChildren(...{
+      'en-cours': [detail],
+      reussi: [lienExterne(`https://${nom}.${domaine}`, "Ouvrir l'app", { class: 'bouton bouton--plein' }), el('a', { class: 'bouton', href: `#/apps/${nom}` }, 'Voir sa page'), autre],
+      echec: [relancer, detail, autre],
+      annule: [relancer, autre],
+    }[issue].filter(Boolean));
+  }
+  function majChrono() {
+    const c = suiviEl && suiviEl.querySelector('.suivi__chrono');
+    if (c && suivi) c.textContent = chrono(((suivi.fin || Date.now()) - suivi.debut) / 1000);
+  }
+  async function suivre() {
+    if (!suivi || suivi.fin || envoi) return;
+    const avant = `${issueSuivi()}|${ETAPES.findIndex(([n]) => etatEtape(n, suivi.donnees) === 'en-cours')}`;
+    try {
+      const rep = await fetch(`/suivi?depot=${encodeURIComponent(suivi.depot)}&depuis=${suivi.depuis}`, { cache: 'no-store', redirect: 'manual' });
+      if (!rep.ok || !suivi) return;
+      suivi.donnees = await rep.json();
+    } catch { return; }
+    if (suivi.donnees.statut === 'completed') {
+      suivi.fin = Date.now();
+      rapideJusqua = Date.now() + 120000; // la liste des apps et des déploiements suit
+    }
+    garderSuivi();
+    majSuivi();
+    const apres = `${issueSuivi()}|${ETAPES.findIndex(([n]) => etatEtape(n, suivi.donnees) === 'en-cours')}`;
+    // Fin : la vague s'arrête une fois la dernière coche posée ; ailleurs, le bandeau suit l'étape en cours.
+    if (suivi.fin) setTimeout(rendre, 700);
+    else if (avant !== apres && route().vue !== 'deployer') rendre();
+  }
+  function avecTransition(maj) {
+    if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return maj();
+    document.startViewTransition(maj);
   }
 
   // Section « Serveur » : la VM, sa consommation, son stockage.
@@ -915,7 +1097,7 @@
     rendre();
   }
 
-  window.addEventListener('hashchange', () => { message = null; rendre(true); });
+  window.addEventListener('hashchange', () => { message = null; avecTransition(() => rendre(true)); });
   // Retour sur l'onglet : vérifié tout de suite (déconnexion faite ailleurs, nouvelles données).
   document.addEventListener('visibilitychange', () => { if (!document.hidden) charger(); });
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installation = e; if (route().vue === 'reglages') rendre(); });
@@ -928,6 +1110,8 @@
   }
   chargerSiBesoin();
   setInterval(chargerSiBesoin, 3000);
+  setInterval(suivre, 3000);
+  setInterval(majChrono, 1000);
   setInterval(() => {
     for (const s of document.querySelectorAll('[data-depuis]')) s.textContent = s.dataset.modele.replace('{}', duree(depuis(s.dataset.depuis)));
   }, 10000);
