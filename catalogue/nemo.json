@@ -1,70 +1,76 @@
 {
   "nom": "nemo",
   "depot": "claude-murgat/nemo",
-  "commit": "b840c84c177f407201b9357f0e6881ab08e71fb2",
+  "commit": "ea2b165ddb66f2cb9203c8859fa47259d3bc6ee3",
   "voie": "auto",
-  "donnees": false,
+  "donnees": true,
   "proprietaire": "MurgatAdmin",
   "variables": [
-    {
-      "nom": "DB_HOST",
-      "secret": false,
-      "obligatoire": true,
-      "description": "nom d'hôte ou adresse IP du serveur MySQL qui héberge le registre d'élevage, fourni par l'administrateur de la base"
-    },
-    {
-      "nom": "DB_PORT",
-      "secret": false,
-      "obligatoire": false,
-      "description": "port du serveur MySQL, 3306 si rien n'est précisé"
-    },
-    {
-      "nom": "DB_NAME",
-      "secret": false,
-      "obligatoire": false,
-      "description": "nom de la base du registre d'élevage, « nemo » si rien n'est précisé"
-    },
-    {
-      "nom": "DB_USER",
-      "secret": false,
-      "obligatoire": true,
-      "description": "compte MySQL de l'application, avec lecture et écriture sur la base du registre, fourni par l'administrateur de la base"
-    },
-    {
-      "nom": "DB_PASS",
-      "secret": true,
-      "obligatoire": true,
-      "description": "mot de passe du compte MySQL de l'application, fourni par l'administrateur de la base"
-    },
-    {
-      "nom": "DB_CHARSET",
-      "secret": false,
-      "obligatoire": false,
-      "description": "jeu de caractères de la connexion MySQL, « utf8mb4 » si rien n'est précisé"
-    },
-    {
-      "nom": "AQUASTOCK_DB_NAME",
-      "secret": false,
-      "obligatoire": false,
-      "description": "nom de la base de la page « Prévisions des ventes » (AquaStock), sur le même serveur, « aquastock » si rien n'est précisé ; sans elle, seule cette page est indisponible"
-    },
-    {
-      "nom": "DB_RAW_NAME",
-      "secret": false,
-      "obligatoire": false,
-      "description": "nom de la base de staging NOVAFISH, lue seulement par les scripts de migration ; inutile en exploitation courante"
-    },
     {
       "nom": "PHP_MEMORY_LIMIT",
       "secret": false,
       "obligatoire": false,
-      "description": "limite mémoire de PHP par requête, 192M si rien n'est précisé ; ne pas dépasser la mémoire du conteneur (512 Mo)"
+      "description": "limite mémoire de PHP par requête, 192M si rien n'est précisé ; la base et PHP partagent les 512 Mo du conteneur, ne pas monter sans raison"
     },
     {
       "nom": "LOTS_MAX",
       "secret": false,
       "obligatoire": false,
       "description": "nombre maximal de lots renvoyés en une seule réponse, 2000 si rien n'est précisé"
+    },
+    {
+      "nom": "NEMO_DEMO",
+      "secret": false,
+      "obligatoire": false,
+      "description": "mettre 1 UNIQUEMENT sur une installation d'essai : sème un élevage de démonstration (bassins, lots, températures inventés) dans une base vide ; ne rien mettre sur une installation réelle"
+    },
+    {
+      "nom": "DB_HOST",
+      "secret": false,
+      "obligatoire": false,
+      "description": "laisser vide : la base vit dans le conteneur et l'image pointe déjà sur 127.0.0.1. À renseigner seulement pour brancher l'app sur un serveur MySQL extérieur, ce qui demande aussi une exception dans le"
+    },
+    {
+      "nom": "DB_PORT",
+      "secret": false,
+      "obligatoire": false,
+      "description": "laisser vide ; utile seulement avec un serveur MySQL extérieur"
+    },
+    {
+      "nom": "DB_NAME",
+      "secret": false,
+      "obligatoire": false,
+      "description": "laisser vide ; la base du conteneur s'appelle nemo"
+    },
+    {
+      "nom": "DB_USER",
+      "secret": false,
+      "obligatoire": false,
+      "description": "laisser vide ; le compte applicatif est créé dans le conteneur au premier démarrage"
+    },
+    {
+      "nom": "DB_PASS",
+      "secret": true,
+      "obligatoire": false,
+      "description": "laisser vide : le mot de passe de la base est tiré au hasard au premier démarrage et ne quitte jamais /data. À ne renseigner que pour un serveur MySQL extérieur"
+    },
+    {
+      "nom": "DB_CHARSET",
+      "secret": false,
+      "obligatoire": false,
+      "description": "jeu de caractères de la connexion à la base, utf8mb4 si rien n'est précisé ; laisser vide"
+    },
+    {
+      "nom": "AQUASTOCK_DB_NAME",
+      "secret": false,
+      "obligatoire": false,
+      "description": "base de la page « Prévisions des ventes » (AquaStock), « aquastock » si rien n'est précisé ; elle n'existe pas encore dans le conteneur, seule cette page est donc indisponible"
+    },
+    {
+      "nom": "DB_RAW_NAME",
+      "secret": false,
+      "obligatoire": false,
+      "description": "base de staging NOVAFISH, lue seulement par les scripts de migration en ligne de commande ; inutile en exploitation"
     }
   ],
   "revue_avant": "2027-05-31"
