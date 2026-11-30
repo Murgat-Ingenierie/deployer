@@ -16,6 +16,10 @@ Stratégie : [document partagé](https://claude.ai/artifact/5SdrWhAVJyC9ZmNaBusm
    Claude prépare ensuite l'app, `verifier.sh` la teste, la VM la construit et la publie : elle est
    en ligne 5 à 10 minutes plus tard, sans demande à valider.
 
+Chaque app a 1 CPU et 512 Mo de mémoire ; `"memoire"` dans son `deploy.json` (en Mo, 2048 au plus) lui en
+donne plus. Le serveur a 4 Go pour toutes les apps : au-delà de quelques grosses apps, ajouter de la
+mémoire à la VM.
+
 Toutes les technos qui tournent dans un conteneur Linux passent : site statique (servi par nginx),
 Node, Python… Les WebSockets passent par le port de l'app. Toutes les réponses reçoivent des
 en-têtes de sécurité (HTTPS imposé, pas d'intégration dans un site tiers).

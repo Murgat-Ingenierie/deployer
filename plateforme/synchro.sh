@@ -144,7 +144,7 @@ construire() { # $1 nom, $2 dépôt GitHub, $3 commit, $4 image à produire
 }
 
 publier() { # $1 fiche du catalogue
-  local vars nom image voie donnees depot commit actif id utilisateur uid empreinte secrets args
+  local vars nom image voie donnees memoire depot commit actif id utilisateur uid empreinte secrets args
   vars=$(python3 -I - "$1" "$FORCAGES" 2>&1 <<'PY'
 import datetime, json, os, re, shlex, sys, time
 fiche, forcages = sys.argv[1], sys.argv[2]
@@ -174,6 +174,9 @@ elif voie == "publique" and "sha256:" not in image:
     refus("app publique : image figée par empreinte sha256 ou commit obligatoire")
 if not isinstance(f.get("donnees"), bool):
     refus("donnees doit valoir true ou false")
+memoire = f.get("memoire", 512)
+if not isinstance(memoire, int) or isinstance(memoire, bool) or not 128 <= memoire <= 2048:
+    refus("memoire invalide (Mo, de 128 à 2048)")
 try:
     revue = datetime.date.fromisoformat(f.get("revue_avant", ""))
 except ValueError:
@@ -193,7 +196,7 @@ try:
         actif = voulu
 except (OSError, ValueError, KeyError, AttributeError, TypeError):
     pass
-print(f"nom={nom} voie={voie} donnees={'1' if f['donnees'] else ''} image={shlex.quote(image)} depot={shlex.quote(depot)} commit={commit}"
+print(f"nom={nom} voie={voie} donnees={'1' if f['donnees'] else ''} memoire={memoire} image={shlex.quote(image)} depot={shlex.quote(depot)} commit={commit}"
       f" actif={'1' if actif else ''}")
 PY
   ) || { journal "refusée : $vars"; return 1; }
@@ -232,7 +235,7 @@ PY
   if [ "$(docker inspect -f '{{index .Config.Labels "deployer.empreinte"}}' "app-$nom" 2>/dev/null)" != "$empreinte" ]; then
     args=(--name "app-$nom" --network "app-$nom" --restart unless-stopped
       --read-only --tmpfs /tmp:rw,size=64m --cap-drop ALL --security-opt no-new-privileges
-      --memory 512m --cpus 1 --pids-limit 256 -e PORT=8080
+      --memory "${memoire}m" --cpus 1 --pids-limit 256 -e PORT=8080
       --label "deployer.app=$nom" --label "deployer.empreinte=$empreinte")
     [ -f "$secrets" ] && args+=(--env-file "$secrets")
     # Adresse publique de l'app ; -e l'emporte sur une valeur posée dans le tableau.

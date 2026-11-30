@@ -30,7 +30,10 @@ if not isinstance(d.get("variables"), list) or not isinstance(d.get("sorties_res
 envs = [v.get("nom", "") for v in d["variables"] if v.get("obligatoire")]
 if any(not re.fullmatch(r"[A-Z_][A-Z0-9_]*", e) for e in envs):
     sys.exit("ECHEC : nom de variable invalide dans 'variables'")
-print(f"nom={shlex.quote(nom)}; donnees={'1' if d['donnees'] else ''}; envs=({' '.join(map(shlex.quote, envs))})")
+memoire = d.get("memoire", 512)
+if not isinstance(memoire, int) or isinstance(memoire, bool) or not 128 <= memoire <= 2048:
+    sys.exit("ECHEC : 'memoire' doit être un nombre de Mo entre 128 et 2048 (512 si absent)")
+print(f"nom={shlex.quote(nom)}; donnees={'1' if d['donnees'] else ''}; memoire={memoire}; envs=({' '.join(map(shlex.quote, envs))})")
 PY
 ) || exit 1
 eval "$vars"
@@ -57,7 +60,7 @@ docker image inspect -f '{{json .Config.Labels}}' "$image" | grep -qi traefik &&
 
 # Mêmes contraintes que sur le serveur.
 args=(--read-only --tmpfs /tmp:rw,size=64m --cap-drop ALL --security-opt no-new-privileges
-      --memory 512m --cpus 1 -e PORT=8080 -e APP_URL=https://verification.apps.exemple.invalid -p 127.0.0.1::8080)
+      --memory "${memoire}m" --cpus 1 -e PORT=8080 -e APP_URL=https://verification.apps.exemple.invalid -p 127.0.0.1::8080)
 [ -n "$donnees" ] && args+=(-v "$data:/data")
 for e in "${envs[@]}"; do args+=(-e "$e=valeur-de-test"); done
 

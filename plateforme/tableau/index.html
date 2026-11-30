@@ -186,6 +186,11 @@
     .statut[data-ton="attente"] { color: var(--attente); background: color-mix(in srgb, var(--attente) 15%, transparent); }
     .statut[data-ton="alerte"] { color: var(--alerte); background: color-mix(in srgb, var(--alerte) 13%, transparent); }
     .formulaire { display: grid; gap: 10px; }
+    .formulaire > input[aria-invalid="true"] { border-color: var(--alerte); }
+    .erreur-champ { margin: 0; color: var(--alerte); font-weight: 700; }
+    /* Au clic sur « Déployer », le formulaire se transforme en suivi (même nom de transition). */
+    .deploiement { view-transition-name: deploiement; }
+    ::view-transition-group(deploiement) { animation-duration: .38s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
     .vague + .panneau { margin-top: 24px; }
     .formulaire > input {
       font: inherit; padding: 10px 14px; border-radius: 10px;
@@ -668,10 +673,12 @@
     const choix = (valeur, titre, texte) => el('label', { class: 'choix' },
       el('input', { type: 'radio', name: 'acces', value: valeur, checked: acces === valeur ? 'checked' : null, onchange: () => { brouillons.acces = valeur; } }),
       el('span', {}, el('strong', {}, titre), el('span', { class: 'petit' }, texte)));
-    return el('form', { class: 'panneau formulaire', onsubmit: e => { e.preventDefault(); deployer(champ.value.trim(), brouillons.acces || 'keycloak'); } },
+    if (erreurFormulaire) { champ.setAttribute('aria-invalid', 'true'); champ.setAttribute('aria-describedby', 'erreur-depot'); }
+    return el('form', { class: 'panneau formulaire deploiement', onsubmit: e => { e.preventDefault(); deployer(champ.value.trim(), brouillons.acces || 'keycloak'); } },
       el('label', { for: 'depot' }, el('strong', {}, "Dépôt GitHub de l'app")),
       el('p', { class: 'note' }, "Son nom donne l'adresse de l'app : claude-murgat/mon-app sera sur https://mon-app.apps.charlesmurgat.com. Une app déjà en ligne est simplement mise à jour."),
       champ,
+      erreurFormulaire ? el('p', { class: 'erreur-champ', id: 'erreur-depot', role: 'alert' }, erreurFormulaire) : null,
       el('datalist', { id: 'depots' }, (etat.depots || []).map(d => el('option', { value: d }, deployes.has(d) ? 'déjà en ligne' : ''))),
       el('fieldset', {}, el('legend', {}, el('strong', {}, "Qui pourra l'ouvrir")),
         choix('keycloak', 'Les salariés', 'après connexion Keycloak, depuis Internet, sans VPN'),
@@ -690,28 +697,47 @@
         lienExterne(r.url, 'Détail'));
     })));
   }
+  // Au clic : le suivi s'affiche tout de suite (la demande part en arrière-plan) ; un refus ramène
+  // le formulaire avec l'explication sous le champ.
   async function deployer(depot, acces) {
-    if (!depot || envoi) return;
+    if (envoi) return;
+    depot = depot.includes('/') ? depot : `claude-murgat/${depot}`;
+    if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(depot)) {
+      erreurFormulaire = "Nom de dépôt invalide : attendu propriétaire/nom, par exemple claude-murgat/mon-app.";
+      rendre(true);
+      const champ = document.getElementById('depot');
+      if (champ) champ.focus();
+      return;
+    }
     envoi = true;
-    const bouton = document.querySelector('[data-cle="lancer"]');
-    if (bouton) { bouton.disabled = true; bouton.setAttribute('aria-busy', 'true'); bouton.textContent = 'Lancement…'; }
+    erreurFormulaire = message = null;
+    document.activeElement && document.activeElement.blur(); // sinon rendre() attend la fin de la saisie
+    suivi = { depot, acces, depuis: Math.floor(Date.now() / 1000), debut: Date.now() };
+    suiviEl = null;
+    await avecTransition(() => rendre());
+    const titre = suiviEl && suiviEl.querySelector('.suivi__titre');
+    if (titre) { titre.focus({ preventScroll: true }); suiviEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
     try {
       const rep = await fetch('/deployer', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Tableau': '1' }, body: JSON.stringify({ depot, acces }) });
       const corps = await rep.json().catch(() => ({}));
       if (!rep.ok) throw new Error(corps.erreur || `erreur ${rep.status}`);
       delete brouillons.depot;
-      message = null;
-      suivi = { depot: corps.depot || depot, acces, depuis: corps.depuis || Math.floor(Date.now() / 1000), debut: Date.now() };
-      suiviEl = null;
+      Object.assign(suivi, { depot: corps.depot || depot, depuis: corps.depuis || suivi.depuis });
       garderSuivi();
       rapideJusqua = Date.now() + 120000;
+      envoi = false;
+      majSuivi();
+      suivre();
     } catch (e) {
-      message = { ton: 'alerte', texte: `Le déploiement de ${depot} n'est pas parti : ${e.message}.` };
+      envoi = false;
+      suivi = suiviEl = null;
+      garderSuivi();
+      brouillons.depot = depot;
+      erreurFormulaire = `Le déploiement n'est pas parti : ${e.message}. Corrigez puis relancez.`;
+      await avecTransition(() => rendre());
+      const champ = document.getElementById('depot');
+      if (champ) champ.focus();
     }
-    envoi = false;
-    document.activeElement && document.activeElement.blur();
-    avecTransition(() => rendre());
-    suivre();
   }
 
   // Suivi en direct du déploiement lancé d'ici : étapes du workflow GitHub (GET /suivi, toutes les 3 s).
@@ -726,7 +752,7 @@
   ];
   const ETAT_ETAPE = { fait: 'terminée', 'en-cours': 'en cours', 'a-venir': 'à venir', echec: 'en échec', saute: 'non lancée' };
   let suivi = (() => { try { const s = JSON.parse(sessionStorage.getItem('suivi') || 'null'); return s && Date.now() - s.debut < 7200000 ? s : null; } catch { return null; } })();
-  let suiviEl = null, envoi = false;
+  let suiviEl = null, envoi = false, erreurFormulaire = null;
   function garderSuivi() { try { if (suivi) sessionStorage.setItem('suivi', JSON.stringify(suivi)); else sessionStorage.removeItem('suivi'); } catch {} }
   const nomApp = depot => depot.split('/')[1].toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/^-+|-+$/g, '').slice(0, 41);
   const chrono = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -746,8 +772,8 @@
   function panneauSuivi() {
     const cle = `${suivi.depot}@${suivi.depuis}`;
     if (!suiviEl || suiviEl.dataset.cle !== cle) {
-      suiviEl = el('section', { class: 'panneau suivi suivi--neuf', dataset: { cle }, 'aria-live': 'polite' },
-        el('div', { class: 'suivi__tete' }, el('h2', { class: 'suivi__titre' }), el('span', { class: 'suivi__chrono', 'aria-hidden': 'true' })),
+      suiviEl = el('section', { class: 'panneau suivi deploiement suivi--neuf', dataset: { cle }, 'aria-live': 'polite' },
+        el('div', { class: 'suivi__tete' }, el('h2', { class: 'suivi__titre', tabindex: '-1' }), el('span', { class: 'suivi__chrono', 'aria-hidden': 'true' })),
         el('p', { class: 'suivi__sous-titre petit' }),
         el('ol', { class: 'etapes' }, ETAPES.map(([nom, titre, aide]) => el('li', { class: 'etape', dataset: { nom } },
           el('span', { class: 'etape__point', 'aria-hidden': 'true' }, el('span')),
@@ -777,6 +803,8 @@
       li.querySelector('.etape__duree').textContent = e && e.started_at && e.completed_at && etatLi === 'fait'
         ? chrono((new Date(e.completed_at) - new Date(e.started_at)) / 1000) : '';
     }
+    const lancement = suiviEl.querySelector('.etape[data-nom=""] .etape__aide');
+    if (lancement) lancement.textContent = envoi ? 'Envoi de la demande…' : 'GitHub démarre le déploiement : quelques secondes.';
     suiviEl.querySelector('.suivi__raison').textContent = issue === 'echec' ? `Raison : ${(d && d.raison) || 'voir le détail sur GitHub.'}` : '';
     majChrono();
     const actions = suiviEl.querySelector('.suivi__actions'), cleActions = `${issue}|${(d && d.url) || ''}`;
@@ -816,9 +844,9 @@
     if (suivi.fin) setTimeout(rendre, 700);
     else if (avant !== apres && route().vue !== 'deployer') rendre();
   }
-  function avecTransition(maj) {
-    if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return maj();
-    document.startViewTransition(maj);
+  function avecTransition(maj) { // promesse tenue une fois la page à jour
+    if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve(maj());
+    return document.startViewTransition(maj).updateCallbackDone;
   }
 
   // Section « Serveur » : la VM, sa consommation, son stockage.

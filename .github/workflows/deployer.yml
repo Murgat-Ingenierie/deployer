@@ -137,6 +137,7 @@ jobs:
               "variables": [{"nom": v["nom"], "secret": bool(v.get("secret")), "obligatoire": bool(v.get("obligatoire")),
                              "description": str(v.get("description") or "")[:200]}
                             for v in d["variables"] if re.fullmatch(r"[A-Z_][A-Z0-9_]{0,63}", str(v.get("nom")))],
+              "memoire": d.get("memoire", 512),  # Mo, vérifié par verifier.sh (128 à 2048)
               "revue_avant": (datetime.date.today() + datetime.timedelta(days=182)).isoformat(),
           }
           with open(chemin, "w") as f:

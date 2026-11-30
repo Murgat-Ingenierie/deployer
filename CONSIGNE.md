@@ -9,7 +9,7 @@ Chaque app est lancée exactement ainsi :
 - un conteneur construit depuis le `Dockerfile` à la racine du dépôt ;
 - un utilisateur non root : l'image déclare `USER` avec un UID numérique non nul ;
 - un système de fichiers en lecture seule : seuls `/tmp` (temporaire, 64 Mo) et `/data` (persistant, s'il est déclaré) sont inscriptibles ;
-- aucune capacité Linux, 512 Mo de mémoire, 1 CPU ;
+- aucune capacité Linux, 1 CPU, et 512 Mo de mémoire sauf si `deploy.json` en demande plus (`memoire`) ;
 - l'app écoute en HTTP sur le port 8080, et la variable `PORT` vaut 8080 ; les WebSockets passent par ce même port ;
 - la variable `APP_URL` vaut l'adresse publique de l'app (https) ; comme `PORT`, la plateforme la fournit : ne la déclare pas ;
 - `GET /healthz` répond 200 quand l'app est prête.
@@ -29,12 +29,13 @@ Une app qui lit les comptes Keycloak (API d'administration) utilise exactement l
 
 1. **`Dockerfile`** : image officielle avec une version précise (jamais `latest`), plusieurs étapes si utile, aucune dépendance de développement dans l'image finale, aucun secret.
 2. **`.dockerignore`** : exclut au moins `.git`, les dépendances installées localement, les bases de données et les fichiers de données.
-3. **`deploy.json`**, exactement de cette forme (JSON valide, sans commentaire) :
+3. **`deploy.json`**, exactement de cette forme (JSON valide, sans commentaire). S'il existe déjà, complète-le en gardant ses valeurs, notamment `memoire` :
 
    ```json
    {
      "nom": "suivi-conges",
      "donnees": true,
+     "memoire": 512,
      "variables": [
        {"nom": "SMTP_PASSWORD", "secret": true, "obligatoire": true, "description": "envoi des e-mails de confirmation"}
      ],
@@ -50,6 +51,7 @@ Une app qui lit les comptes Keycloak (API d'administration) utilise exactement l
    - `variables` : toutes les variables d'environnement que l'app lit, `[]` s'il n'y en a pas. La `description` dit à quoi sert la valeur et où l'obtenir (« clé de l'API OpenWeatherMap, compte gratuit sur openweathermap.org ») : un administrateur la colle ensuite dans le tableau de bord.
    - `donnees_personnelles` : `true` si l'app stocke ou affiche des informations sur des personnes (noms, e-mails, RH, clients…). Dans le doute, `true`.
    - `sorties_reseau` : les services externes que l'app appelle, `[]` sinon.
+   - `memoire` : la mémoire maximale de l'app, en Mo. 512 sauf besoin réel (Java, traitement d'images ou de gros fichiers, modèle chargé en mémoire…), 2048 au plus ; dis pourquoi dans `remarques`. Le serveur n'a que 4 Go pour toutes les apps.
 4. **Les modifications minimales du code** : écouter sur `PORT` (8080 par défaut), ajouter `/healthz`, écrire les données dans `DATA_DIR` (défaut `/data`), lire les secrets dans des variables d'environnement, désactiver tout mode debug. Une clé ou un mot de passe écrit en dur dans le code passe dans une variable d'environnement, déclarée dans `variables`. Si l'app a sa propre connexion (OIDC, Keycloak, page de login…), garde-la mais fais-lui accepter l'en-tête : quand `X-Auth-Request-Email` est présent, la personne est connectée avec cet e-mail et les rôles de `X-Auth-Request-Groups` (une vérification de rôle porte sur eux), sans redirection ni appel à Keycloak, et son bouton de déconnexion mène à `/oauth2/sign_out` ; sans l'en-tête, rien ne change. Une connexion faite dans le navigateur (keycloak-js, oidc-client…) se retire : l'identité vient de `/oauth2/userinfo`. Les variables propres à cette connexion (client OIDC, adresse de redirection…) deviennent facultatives, avec la description « inutile derrière la plateforme ».
 5. **La documentation du dépôt**, en français et courte, sans rien inventer :
    - `README.md` : s'il manque ou ne dit pas à quoi sert l'app, écris-le (à quoi elle sert, pour qui, comment s'en servir, réglages à renseigner) ; s'il existe, ajoute seulement ce qui manque. Si l'app se sert de l'identité de la personne, une section « Connexion » dit que la plateforme s'en charge (en-têtes `X-Auth-Request-Email` et `X-Auth-Request-Groups`, `/oauth2/userinfo`, déconnexion par `/oauth2/sign_out`) et qu'il ne faut pas ajouter de connexion Keycloak dans l'app ;
