@@ -1,0 +1,29 @@
+{
+  "nom": "fumee-noel",
+  "depot": "claude-murgat/fumee-noel",
+  "commit": "5b1df46a0d7cc69222003873af3dcd291de0aa0a",
+  "voie": "auto",
+  "donnees": true,
+  "proprietaire": "MurgatAdmin",
+  "variables": [
+    {
+      "nom": "ADMIN_ROLES",
+      "secret": false,
+      "obligatoire": false,
+      "description": "rôles Keycloak qui rendent administrateur de l'app, séparés par des espaces (défaut : admin-apps fumee-noel:admin) ; inutile derrière la plateforme"
+    },
+    {
+      "nom": "TRUST_AUTH_HEADERS",
+      "secret": false,
+      "obligatoire": false,
+      "description": "false pour ignorer les en-têtes X-Auth-Request-* hors plateforme (défaut : true) ; inutile derrière la plateforme"
+    },
+    {
+      "nom": "COOKIE_SECURE",
+      "secret": false,
+      "obligatoire": false,
+      "description": "true pour forcer le cookie de session en Secure (défaut : automatique selon X-Forwarded-Proto) ; inutile derrière la plateforme"
+    }
+  ],
+  "revue_avant": "2027-05-31"
+}
