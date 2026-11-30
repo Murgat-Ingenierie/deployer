@@ -95,7 +95,8 @@ connexion Keycloak dans le navigateur.
    https://tableau.apps.charlesmurgat.com/#/deployer ; sinon, ouvrir
    https://github.com/Murgat-Ingenierie/deployer/actions/workflows/deployer.yml et cliquer
    « Run workflow ». Saisir `claude-murgat/<nom>`, choisir l'accès : `keycloak` (les salariés,
-   après connexion) ou `public` (tout Internet, sans connexion). Valider. L'app est en ligne en
+   après connexion), `reseau` (les salariés au bureau ou sur le VPN, après connexion) ou `public`
+   (tout Internet, sans connexion). Valider. L'app est en ligne en
    5 à 10 minutes, sans rien d'autre à valider.
 2. **Renseigner les réglages**, s'il y en a (rien pour Keycloak : connexion, rôles et annuaire
    sont fournis) : un administrateur du tableau de bord colle les

@@ -55,6 +55,7 @@ EOF
 route() { # $1 nom, $2 voie
   local mw="securite, prive" mode=$mode_prive
   [ "$2" = publique ] && mw="securite" mode=ip # même adresse, sans Keycloak
+  [ "$2" = reseau ] && mw="securite, reseau, prive" # bureau ou VPN, puis Keycloak
   cat <<EOF
 http:
   routers:
@@ -162,8 +163,8 @@ def refus(raison):
     sys.exit(f"{nom or fiche} : {raison}")
 if not isinstance(nom, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", nom) or nom in ("auth", "relue", "tableau"):
     refus("nom invalide")
-if f.get("voie") not in ("auto", "relue", "publique"):
-    refus("voie invalide (auto ou publique)")
+if f.get("voie") not in ("auto", "relue", "publique", "reseau"):
+    refus("voie invalide (auto, publique ou reseau)")
 voie = "auto" if f["voie"] == "relue" else f["voie"]  # ancienne zone *.relue, fusionnée dans les apps protégées
 depot, commit, image = f.get("depot", ""), f.get("commit", ""), f.get("image", "")
 if depot:
@@ -267,6 +268,18 @@ fi
 mkdir -p "$ROUTES"
 rm -f "$ROUTES/acces.yml" "$ROUTES/auth.yml" # anciens noms
 acces prive oauth2-proxy "$DOMAINE_INTERNE" "$mode_prive" | ecrire "$ROUTES/prive.yml"
+# Voie « reseau » : seulement depuis le réseau de l'entreprise (ses adresses publiques, IP_ENTREPRISE,
+# vues par le relais) ou une adresse privée (accès direct, VPN). L'adresse du visiteur est lue dans
+# X-Forwarded-For, que Traefik ne croit que venant du relais (traefik.yml), relais lui-même sauté.
+ecrire "$ROUTES/reseau.yml" <<EOF
+http:
+  middlewares:
+    reseau:
+      ipAllowList:
+        sourceRange: [$(printf '"%s", ' $IP_ENTREPRISE 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 | sed 's/, $//')]
+        ipStrategy:
+          excludedIPs: [$(printf '"%s", ' $RELAIS | sed 's/, $//')]
+EOF
 # Ancienne zone des apps à données personnelles (*.relue.<domaine>), fusionnée le 2026-11-26 : ses
 # adresses mènent à la nouvelle (même chemin), pour que les anciens liens marchent encore.
 rm -f "$ROUTES/prive-relue.yml" "$ROUTES/deconnexion.yml"

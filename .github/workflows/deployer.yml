@@ -13,9 +13,9 @@ on:
         required: true
         type: string
       acces:
-        description: "Qui peut ouvrir l'app : keycloak = les salariés, après connexion ; public = tout Internet, sans connexion"
+        description: "Qui peut ouvrir l'app : keycloak = les salariés, après connexion ; reseau = les salariés au bureau ou sur le VPN, après connexion ; public = tout Internet, sans connexion"
         type: choice
-        options: [keycloak, public]
+        options: [keycloak, reseau, public]
         default: keycloak
 
 permissions:
@@ -125,7 +125,7 @@ jobs:
               with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as s:
                   s.write(f"## {message}\n")
               sys.exit(f"::error::{message}")
-          voie = "publique" if os.environ["ACCES"] == "public" else "auto"
+          voie = {"public": "publique", "reseau": "reseau"}.get(os.environ["ACCES"], "auto")
           fiche = {
               "nom": nom,
               "depot": depot,

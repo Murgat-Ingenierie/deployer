@@ -9,6 +9,10 @@ entryPoints:
           scheme: https
   websecure:
     address: ":8443"
+    # X-Forwarded-For n'est cru que venant du relais (machine « app » du bureau, 172.16.1.186 ; voir
+    # RELAIS dans config.env) : la voie « reseau » lit l'adresse réelle du visiteur.
+    forwardedHeaders:
+      trustedIPs: ["172.16.1.186/32"]
     http:
       # Refuse l'usurpation des en-têtes d'identité posés après Keycloak (X_Auth_Request_Email…).
       aliasHeadersStrategy: delete

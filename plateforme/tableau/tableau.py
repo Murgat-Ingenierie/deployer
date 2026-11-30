@@ -209,8 +209,8 @@ class Tableau(SimpleHTTPRequestHandler):
         if isinstance(depot, str) and "/" not in depot:
             depot = f"claude-murgat/{depot}"
         if not isinstance(depot, str) or not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*", depot) \
-                or acces not in ("keycloak", "public"):
-            return self.json(400, {"erreur": "dépôt ou accès invalide (attendu : propriétaire/nom, keycloak ou public)"})
+                or acces not in ("keycloak", "reseau", "public"):
+            return self.json(400, {"erreur": "dépôt ou accès invalide (attendu : propriétaire/nom, keycloak, reseau ou public)"})
         if erreur := self.lancer("deployer.yml", {"depot": depot, "acces": acces}):
             return erreur
         print(f"{self.email()} déploie {depot} ({acces})", flush=True)

@@ -11,6 +11,9 @@ Stratégie : [document partagé](https://claude.ai/artifact/5SdrWhAVJyC9ZmNaBusm
    **Run workflow** : saisir le nom du dépôt, choisir l'accès, valider :
    - `keycloak` (par défaut) : `https://<nom du dépôt>.apps.charlesmurgat.com`, pour les salariés
      après connexion, depuis Internet sans VPN ;
+   - `reseau` : la même adresse, pour les salariés après connexion, mais seulement depuis le réseau de
+     l'entreprise ou le VPN (adresses publiques du bureau, `IP_ENTREPRISE` dans `plateforme/config.env`,
+     ou adresse privée) ; ailleurs, la page répond « Forbidden ». Le VPN compte s'il sort par le bureau ;
    - `public` : la même adresse, ouverte à tout Internet sans connexion.
 3. Le code est d'abord passé à gitleaks (un secret écrit dans le code bloque le déploiement).
    Claude prépare ensuite l'app, `verifier.sh` la teste, la VM la construit et la publie : elle est
