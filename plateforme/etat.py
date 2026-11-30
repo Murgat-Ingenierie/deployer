@@ -4,6 +4,12 @@
 import datetime, glob, json, os, re, socket, ssl, subprocess, time, urllib.error, urllib.request
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def fiche_reecrite_apres(chemin, quand):  # redéployée depuis la demande de suppression : fiche réécrite ensuite
+    r = subprocess.run(["git", "-C", os.path.dirname(chemin), "log", "-1", "--format=%ct", "--", os.path.basename(chemin)],
+                       capture_output=True, text=True, timeout=10)
+    return r.stdout.strip().isdigit() and int(r.stdout.strip()) > quand
 SORTIE = "/var/lib/deployer/etat/etat.json"
 PLATEFORME = ["traefik", "oauth2-proxy", "deployer-redis", "deployer-tableau"]
 # Variable posée par l'image officielle de chaque langage -> techno affichée. Jamais les
@@ -138,7 +144,8 @@ for chemin in sorted(glob.glob(os.path.join(RACINE, "catalogue", "*.json"))):
     try:
         demande = json.load(open(f"/var/lib/deployer/forcages/{nom}.json"))
         voulu = demande.get("action") == "reactiver"
-        if time.time() - float(demande["quand"]) <= 900 and (demande.get("action") == "supprimer" or voulu != actif):
+        if time.time() - float(demande["quand"]) <= 900 and (demande.get("action") == "supprimer" or voulu != actif) \
+                and not (demande.get("action") == "supprimer" and fiche_reecrite_apres(chemin, float(demande["quand"]))):
             forcage, actif = demande.get("action"), voulu
     except (OSError, ValueError, KeyError, AttributeError, TypeError):
         pass

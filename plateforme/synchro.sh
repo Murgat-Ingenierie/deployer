@@ -146,8 +146,13 @@ construire() { # $1 nom, $2 dépôt GitHub, $3 commit, $4 image à produire
 publier() { # $1 fiche du catalogue
   local vars nom image voie donnees memoire depot commit actif id utilisateur uid empreinte secrets args
   vars=$(python3 -I - "$1" "$FORCAGES" 2>&1 <<'PY'
-import datetime, json, os, re, shlex, sys, time
+import datetime, json, os, re, shlex, subprocess, sys, time
 fiche, forcages = sys.argv[1], sys.argv[2]
+def fiche_reecrite_apres(chemin, quand):  # redéployée depuis la demande de suppression : fiche réécrite ensuite
+    r = subprocess.run(["git", "-C", os.path.dirname(chemin), "log", "-1", "--format=%ct", "--", os.path.basename(chemin)],
+                       capture_output=True, text=True, timeout=10)
+    return r.stdout.strip().isdigit() and int(r.stdout.strip()) > quand
+
 try:
     f = json.load(open(fiche))
 except Exception as e:
@@ -186,11 +191,13 @@ if revue < datetime.date.today():
 actif = f.get("active") is not False
 # Pause, remise en ligne ou suppression demandée au tableau : appliquée tout de suite, jusqu'à ce que
 # le catalogue dise la même chose (GitHub l'enregistre en parallèle) ; 15 minutes au plus, au cas où.
+# Une app redéployée après une demande de suppression repart tout de suite.
 forcage = os.path.join(forcages, f"{nom}.json")
 try:
     demande = json.load(open(forcage))
     voulu = demande.get("action") == "reactiver"
-    if time.time() - float(demande["quand"]) > 900 or (demande.get("action") != "supprimer" and voulu == actif):
+    if time.time() - float(demande["quand"]) > 900 or (demande.get("action") != "supprimer" and voulu == actif) \
+            or (demande.get("action") == "supprimer" and fiche_reecrite_apres(fiche, float(demande["quand"]))):
         os.remove(forcage)
     else:
         actif = voulu
