@@ -1,0 +1,71 @@
+{
+  "nom": "nemo",
+  "depot": "claude-murgat/nemo",
+  "commit": "eea3e90ef0f9447d4b3aa7fcc024b0158e94da39",
+  "voie": "auto",
+  "donnees": false,
+  "proprietaire": "MurgatAdmin",
+  "variables": [
+    {
+      "nom": "DB_HOST",
+      "secret": false,
+      "obligatoire": true,
+      "description": "nom d'hôte ou adresse IP du serveur MySQL qui héberge le registre d'élevage, fourni par l'administrateur de la base"
+    },
+    {
+      "nom": "DB_PORT",
+      "secret": false,
+      "obligatoire": false,
+      "description": "port du serveur MySQL, 3306 si rien n'est précisé"
+    },
+    {
+      "nom": "DB_NAME",
+      "secret": false,
+      "obligatoire": false,
+      "description": "nom de la base du registre d'élevage, « nemo » si rien n'est précisé"
+    },
+    {
+      "nom": "DB_USER",
+      "secret": false,
+      "obligatoire": true,
+      "description": "compte MySQL de l'application, avec lecture et écriture sur la base du registre, fourni par l'administrateur de la base"
+    },
+    {
+      "nom": "DB_PASS",
+      "secret": true,
+      "obligatoire": true,
+      "description": "mot de passe du compte MySQL de l'application, fourni par l'administrateur de la base"
+    },
+    {
+      "nom": "DB_CHARSET",
+      "secret": false,
+      "obligatoire": false,
+      "description": "jeu de caractères de la connexion MySQL, « utf8mb4 » si rien n'est précisé"
+    },
+    {
+      "nom": "AQUASTOCK_DB_NAME",
+      "secret": false,
+      "obligatoire": false,
+      "description": "nom de la base de la page « Prévisions des ventes » (AquaStock), sur le même serveur, « aquastock » si rien n'est précisé ; sans elle, seule cette page est indisponible"
+    },
+    {
+      "nom": "DB_RAW_NAME",
+      "secret": false,
+      "obligatoire": false,
+      "description": "nom de la base de staging NOVAFISH, lue seulement par les scripts de migration ; inutile en exploitation courante"
+    },
+    {
+      "nom": "PHP_MEMORY_LIMIT",
+      "secret": false,
+      "obligatoire": false,
+      "description": "limite mémoire de PHP par requête, 192M si rien n'est précisé ; ne pas dépasser la mémoire du conteneur (512 Mo)"
+    },
+    {
+      "nom": "LOTS_MAX",
+      "secret": false,
+      "obligatoire": false,
+      "description": "nombre maximal de lots renvoyés en une seule réponse, 2000 si rien n'est précisé"
+    }
+  ],
+  "revue_avant": "2027-05-31"
+}
