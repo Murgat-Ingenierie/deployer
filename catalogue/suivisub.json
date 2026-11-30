@@ -1,0 +1,29 @@
+{
+  "nom": "suivisub",
+  "depot": "claude-murgat/suivisub",
+  "commit": "8f371a329c28406b7594a01c1cfbcb6fac45b659",
+  "voie": "auto",
+  "donnees": true,
+  "proprietaire": "MurgatAdmin",
+  "variables": [
+    {
+      "nom": "ODOO_API_URL",
+      "secret": false,
+      "obligatoire": true,
+      "description": "adresse de la passerelle Odoo en lecture seule, sur le réseau interne : http://172.16.1.34:8765"
+    },
+    {
+      "nom": "ODOO_API_KEY",
+      "secret": true,
+      "obligatoire": true,
+      "description": "clé de la passerelle Odoo en lecture seule (factures « Agence de l'eau » et PDF des pièces), à demander à l'administrateur de la passerelle"
+    },
+    {
+      "nom": "ODOO_ROUTE_AGENCE",
+      "secret": false,
+      "obligatoire": false,
+      "description": "route qui liste les factures « Agence de l'eau » ; laisser vide (défaut : /hashtags?nom=Agence%20de%20l'eau)"
+    }
+  ],
+  "revue_avant": "2027-05-31"
+}
