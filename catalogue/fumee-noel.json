@@ -1,7 +1,7 @@
 {
   "nom": "fumee-noel",
   "depot": "claude-murgat/fumee-noel",
-  "commit": "7805dc8515b980f4a23d7e32c194febb9b8634c5",
+  "commit": "06020592c93b23020973f9cbe4eb4f87758b48de",
   "voie": "auto",
   "donnees": true,
   "proprietaire": "MurgatAdmin",
@@ -23,6 +23,24 @@
       "secret": false,
       "obligatoire": false,
       "description": "true pour forcer le cookie de session en Secure (défaut : automatique selon X-Forwarded-Proto) ; inutile derrière la plateforme"
+    },
+    {
+      "nom": "DATA_DIR",
+      "secret": false,
+      "obligatoire": false,
+      "description": "dossier des données (défaut : /data, déjà réglé dans l'image) ; inutile sur la plateforme"
+    },
+    {
+      "nom": "DB_FILE",
+      "secret": false,
+      "obligatoire": false,
+      "description": "chemin complet de la base SQLite (défaut : DATA_DIR/fumee-noel.db) ; inutile sur la plateforme"
+    },
+    {
+      "nom": "HOST",
+      "secret": false,
+      "obligatoire": false,
+      "description": "adresse d'écoute (défaut : 0.0.0.0, déjà réglé dans l'image) ; inutile sur la plateforme"
     }
   ],
   "memoire": 512,
