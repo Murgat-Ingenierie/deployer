@@ -1,97 +1,157 @@
 #!/usr/bin/env python3
-# Bases de données des apps. Une app qui déclare "base" dans son deploy.json reçoit :
-# - "mariadb" ou "postgres" : un serveur à elle, conteneur base-<nom> sur le réseau de l'app (nom
-#   d'hôte « base »), données dans /srv/apps/<nom>/base/<type>, mots de passe tirés une fois et
-#   gardés dans /etc/deployer/secrets/<nom>.base ; l'app lit DATABASE_URL ou DB_HOST, DB_PORT,
-#   DB_NAME, DB_USER, DB_PASSWORD ;
-# - "sqlite:<chemin dans /data>" : rien à faire tourner, le fichier vit dans les données de l'app.
-# Un fichier envoyé depuis le tableau (bouton « Charger une base ») y est importé.
+# Bases de données des apps, déclarées par "base" dans deploy.json : un moteur ou une liste.
+# - mariadb, mysql, postgres, mongodb, redis, couchdb : un serveur par moteur, conteneur
+#   base-<nom>-<moteur> sur le réseau de l'app (nom d'hôte : le moteur), non root, sans capacité,
+#   512 Mo ; données dans /srv/apps/<nom>/base/<moteur> ; mot de passe tiré une fois
+#   (/etc/deployer/secrets/<nom>.base). L'app reçoit les variables de connexion usuelles :
+#   DATABASE_URL, DB_* (et DB_PASS, DB_USERNAME, DB_DATABASE), MYSQL_* ou PG*, MONGODB_URI,
+#   REDIS_URL, COUCHDB_URL… La base porte le nom de l'app (tirets changés en _).
+# - sqlite:<chemin dans /data> : un fichier dans les données de l'app.
+# Un fichier envoyé depuis le tableau (« Charger une base ») est importé dans le moteur choisi.
 #
-#   base.py lancer <nom> <type>                 serveur prêt, variables de l'app sur la sortie (root, synchro.sh)
-#   base.py essai <conteneur> <type> <réseau>   serveur jetable pour verifier.sh, variables sur la sortie
-#   base.py importer <nom> <fichier> <nom d'origine>   (root, lancé par demandes.py)
+#   base.py lancer <nom> [<base>…]                serveurs prêts, les autres retirés ; variables sur la sortie (root, synchro.sh)
+#   base.py essai <préfixe> <réseau> <base>…      serveurs jetables pour verifier.sh ; variables sur la sortie
+#   base.py importer <nom> <moteur> <fichier> <nom d'origine>   (root, lancé par demandes.py)
 import gzip, json, os, re, secrets as aleas, shutil, subprocess, sys, tempfile, time
 
-IMAGES = {"mariadb": "mariadb:11.8.10", "postgres": "postgres:17.12"}
-PORTS = {"mariadb": 3306, "postgres": 5432}
-CHEMINS = {"mariadb": "/var/lib/mysql", "postgres": "/var/lib/postgresql/data"}
-TMPFS = {"mariadb": ["/run/mysqld", "/tmp"], "postgres": ["/var/run/postgresql", "/tmp"]}
-UID = 999  # utilisateur mysql et postgres des images officielles
+MOTEURS = {  # image, port, utilisateur de l'image, données, dossiers inscriptibles (tmpfs)
+    "mariadb": ("mariadb:11.8.10", 3306, 999, "/var/lib/mysql", ["/run/mysqld", "/tmp"]),
+    "mysql": ("mysql:8.4.13", 3306, 999, "/var/lib/mysql", ["/var/run/mysqld", "/tmp"]),
+    "postgres": ("postgres:17.12", 5432, 999, "/var/lib/postgresql/data", ["/var/run/postgresql", "/tmp"]),
+    "mongodb": ("mongo:8.0.38", 27017, 999, "/data/db", ["/data/configdb", "/tmp"]),
+    "redis": ("redis:8.10.3-alpine", 6379, 999, "/data", ["/tmp"]),  # même image que la plateforme
+    "couchdb": ("couchdb:3.5.3", 5984, 5984, "/opt/couchdb/data", ["/opt/couchdb/etc/local.d", "/tmp"]),
+}
+SQL = ("mariadb", "mysql", "postgres")
+BASE = re.compile(r"(mariadb|mysql|postgres|mongodb|redis|couchdb|sqlite:(?!.*\.\.)[A-Za-z0-9._/-]{1,100})")
 DONNEES, SECRETS, IMPORTS = "/srv/apps", "/etc/deployer/secrets", "/var/lib/deployer/etat/imports"
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TYPE = re.compile(r"mariadb|postgres|sqlite:(?!.*\.\.)[A-Za-z0-9._/-]{1,100}")
 
 
 def docker(*args, **options):
     return subprocess.run(["docker", *args], capture_output=True, text=True, **options)
 
 
-def variables(type_, mot_de_passe):
-    port = PORTS[type_]
-    schema = {"mariadb": "mysql", "postgres": "postgresql"}[type_]
-    return {"DATABASE_URL": f"{schema}://app:{mot_de_passe}@base:{port}/app", "DB_HOST": "base", "DB_PORT": str(port),
-            "DB_NAME": "app", "DB_USER": "app", "DB_PASSWORD": mot_de_passe}
+def nom_base(nom):
+    return re.sub(r"[^a-z0-9_]", "_", nom)
 
 
-def demarrer(conteneur, type_, reseau, mots, volume=None, etiquettes=()):
-    env = {"mariadb": {"MARIADB_DATABASE": "app", "MARIADB_USER": "app", "MARIADB_PASSWORD": mots["app"],
-                       "MARIADB_ROOT_PASSWORD": mots["root"]},
-           "postgres": {"POSTGRES_DB": "app", "POSTGRES_USER": "app", "POSTGRES_PASSWORD": mots["app"]}}[type_]
-    args = ["run", "-d", "--name", conteneur, "--network", reseau, "--network-alias", "base",
-            "--user", f"{UID}:{UID}", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+def environnement(moteur, mdp, db):
+    return {"mariadb": {"MARIADB_ROOT_PASSWORD": mdp, "MARIADB_DATABASE": db},
+            "mysql": {"MYSQL_ROOT_PASSWORD": mdp, "MYSQL_DATABASE": db},
+            "postgres": {"POSTGRES_USER": "app", "POSTGRES_PASSWORD": mdp, "POSTGRES_DB": db},
+            "mongodb": {"MONGO_INITDB_ROOT_USERNAME": "root", "MONGO_INITDB_ROOT_PASSWORD": mdp, "MONGO_INITDB_DATABASE": db},
+            "redis": {}, "couchdb": {"COUCHDB_USER": "admin", "COUCHDB_PASSWORD": mdp}}[moteur]
+
+
+def commande(moteur, mdp):  # options pour tenir dans 512 Mo
+    return {"mysql": ["mysqld", "--performance-schema=OFF"],
+            "mongodb": ["mongod", "--wiredTigerCacheSizeGB", "0.25"],
+            "redis": ["redis-server", "--requirepass", mdp, "--appendonly", "yes", "--dir", "/data"]}.get(moteur, [])
+
+
+def test_pret(moteur, conteneur, mdp):
+    # Par TCP : le serveur provisoire d'une première initialisation n'écoute que sur sa socket.
+    return {"mariadb": ["-e", f"MYSQL_PWD={mdp}", conteneur, "mariadb", "-h", "127.0.0.1", "-uroot", "-e", "SELECT 1"],
+            "mysql": ["-e", f"MYSQL_PWD={mdp}", conteneur, "mysql", "-h", "127.0.0.1", "-uroot", "-e", "SELECT 1"],
+            "postgres": [conteneur, "pg_isready", "-h", "127.0.0.1", "-U", "app"],
+            "mongodb": [conteneur, "mongosh", "--quiet", "--host", "127.0.0.1", "-u", "root", "-p", mdp,
+                        "--authenticationDatabase", "admin", "--eval", "db.adminCommand('ping').ok"],
+            "redis": ["-e", f"REDISCLI_AUTH={mdp}", conteneur, "redis-cli", "-h", "127.0.0.1", "ping"],
+            "couchdb": [conteneur, "curl", "-sf", f"http://admin:{mdp}@127.0.0.1:5984/_up"]}[moteur]
+
+
+def variables(nom, moteurs, mdp):
+    db, v = nom_base(nom), {}
+    sql = next((m for m in moteurs if m in SQL), None)
+    if sql:
+        port, user = MOTEURS[sql][1], "app" if sql == "postgres" else "root"
+        schema = "postgresql" if sql == "postgres" else "mysql"
+        v.update(DATABASE_URL=f"{schema}://{user}:{mdp}@{sql}:{port}/{db}", DB_HOST=sql, DB_PORT=str(port), DB_NAME=db,
+                 DB_DATABASE=db, DB_USER=user, DB_USERNAME=user, DB_PASSWORD=mdp, DB_PASS=mdp)
+        if sql == "postgres":
+            v.update(PGHOST=sql, PGPORT=str(port), PGUSER=user, PGPASSWORD=mdp, PGDATABASE=db)
+        else:
+            v.update(MYSQL_HOST=sql, MYSQL_PORT=str(port), MYSQL_USER=user, MYSQL_PASSWORD=mdp, MYSQL_DATABASE=db)
+    if "mongodb" in moteurs:
+        url = f"mongodb://root:{mdp}@mongodb:27017/{db}?authSource=admin"
+        v.update(MONGODB_URI=url, MONGODB_URL=url, MONGO_URL=url)
+        v.setdefault("DATABASE_URL", url)
+    if "redis" in moteurs:
+        v.update(REDIS_URL=f"redis://:{mdp}@redis:6379/0", REDIS_HOST="redis", REDIS_PORT="6379", REDIS_PASSWORD=mdp)
+    if "couchdb" in moteurs:
+        v.update(COUCHDB_URL=f"http://admin:{mdp}@couchdb:5984", COUCHDB_USER="admin", COUCHDB_PASSWORD=mdp)
+    return v
+
+
+def demarrer(conteneur, moteur, reseau, mdp, db, volume=None, etiquettes=()):
+    image, _, uid, donnees, tmpfs = MOTEURS[moteur]
+    args = ["run", "-d", "--name", conteneur, "--network", reseau, "--network-alias", moteur, "--user", f"{uid}:{uid}",
+            "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
             "--memory", "512m", "--cpus", "1", "--pids-limit", "256"]
     if volume:
-        args += ["--restart", "unless-stopped", "-v", f"{volume}:{CHEMINS[type_]}"]
+        args += ["--restart", "unless-stopped", "-v", f"{volume}:{donnees}"]
     else:  # essai : données en mémoire
-        args += ["--tmpfs", f"{CHEMINS[type_]}:rw,size=512m,uid={UID},gid={UID}"]
-    for t in TMPFS[type_]:
-        args += ["--tmpfs", f"{t}:rw,size=64m,uid={UID},gid={UID}"]
-    for cle, valeur in env.items():
+        args += ["--tmpfs", f"{donnees}:rw,size=512m,uid={uid},gid={uid}"]
+    for t in tmpfs:
+        args += ["--tmpfs", f"{t}:rw,size=64m,uid={uid},gid={uid}"]
+    for cle, valeur in environnement(moteur, mdp, db).items():
         args += ["-e", f"{cle}={valeur}"]
     for e in etiquettes:
         args += ["--label", e]
-    r = docker(*args, IMAGES[type_])
+    r = docker(*args, image, *commande(moteur, mdp))
     if r.returncode:
-        raise RuntimeError(f"serveur {type_} impossible à démarrer : {r.stderr.strip()[-300:]}")
+        raise RuntimeError(f"serveur {moteur} impossible à démarrer : {r.stderr.strip()[-300:]}")
 
 
-def attendre(conteneur, type_, mots, secondes=120):
-    # Par TCP : le serveur provisoire de la première initialisation n'écoute que sur sa socket.
-    test = {"mariadb": ["-e", f"MYSQL_PWD={mots['root']}", conteneur, "mariadb", "-h", "127.0.0.1", "-uroot", "-e", "SELECT 1"],
-            "postgres": [conteneur, "pg_isready", "-h", "127.0.0.1", "-U", "app", "-d", "app"]}[type_]
+def attendre(conteneur, moteur, mdp, secondes=180):
     fin = time.time() + secondes
     while time.time() < fin:
-        if docker("exec", *test).returncode == 0:
+        if docker("exec", *test_pret(moteur, conteneur, mdp)).returncode == 0:
+            if moteur == "couchdb":  # bases système d'un nœud seul, sinon CouchDB 3 les réclame sans cesse
+                for b in ("_users", "_replicator"):
+                    docker("exec", conteneur, "curl", "-s", "-X", "PUT", f"http://admin:{mdp}@127.0.0.1:5984/{b}")
             return
         time.sleep(2)
-    raise RuntimeError(f"le serveur {type_} ne répond pas après {secondes} s : {docker('logs', '--tail', '5', conteneur).stderr.strip()[-300:]}")
+    journal = docker("logs", "--tail", "5", conteneur)
+    raise RuntimeError(f"le serveur {moteur} ne répond pas après {secondes} s : {(journal.stdout + journal.stderr).strip()[-300:]}")
 
 
-def mots_de_passe(nom):
+def mot_de_passe(nom):
     chemin = f"{SECRETS}/{nom}.base"
     if not os.path.exists(chemin):
         with open(chemin, "x", opener=lambda p, f: os.open(p, f, 0o600)) as f:
-            json.dump({"app": aleas.token_hex(24), "root": aleas.token_hex(24)}, f)
-    return json.load(open(chemin))
+            json.dump({"root": aleas.token_hex(24)}, f)
+    return json.load(open(chemin))["root"]
 
 
-def lancer(nom, type_):
-    mots, conteneur = mots_de_passe(nom), f"base-{nom}"
-    volume = f"{DONNEES}/{nom}/base/{type_}"
-    os.makedirs(volume, exist_ok=True)
-    os.chown(volume, UID, UID)
-    os.chmod(volume, 0o700)
-    empreinte = IMAGES[type_]
-    actuel = docker("inspect", "-f", '{{index .Config.Labels "deployer.empreinte"}}|{{.State.Running}}', conteneur).stdout.strip()
-    if actuel != f"{empreinte}|true":
-        docker("rm", "-f", conteneur)
-        demarrer(conteneur, type_, f"app-{nom}", mots, volume, [f"deployer.base={nom}", f"deployer.empreinte={empreinte}"])
-    attendre(conteneur, type_, mots)
-    return variables(type_, mots["app"])
+def lancer(nom, bases):
+    moteurs = [b for b in bases if b in MOTEURS]
+    for c in docker("ps", "-a", "--filter", f"label=deployer.base={nom}", "--format", '{{.Names}}|{{.Label "deployer.moteur"}}').stdout.split():
+        conteneur, moteur = c.split("|")
+        if moteur not in moteurs:  # moteur retiré de deploy.json : serveur arrêté, données gardées
+            docker("rm", "-f", conteneur)
+    if not moteurs:
+        return {}
+    mdp = mot_de_passe(nom)
+    for moteur in moteurs:
+        image, _, uid, _, _ = MOTEURS[moteur]
+        volume, conteneur = f"{DONNEES}/{nom}/base/{moteur}", f"base-{nom}-{moteur}"
+        os.makedirs(volume, exist_ok=True)
+        os.chown(volume, uid, uid)
+        os.chmod(volume, 0o700)
+        actuel = docker("inspect", "-f", '{{index .Config.Labels "deployer.empreinte"}}|{{.State.Running}}', conteneur).stdout.strip()
+        if actuel != f"{image}|true":
+            docker("rm", "-f", conteneur)
+            demarrer(conteneur, moteur, f"app-{nom}", mdp, nom_base(nom), volume,
+                     [f"deployer.base={nom}", f"deployer.moteur={moteur}", f"deployer.empreinte={image}"])
+        attendre(conteneur, moteur, mdp)
+    return variables(nom, moteurs, mdp)
 
 
-def fiche(nom):
-    return json.load(open(f"{RACINE}/catalogue/{nom}.json"))
+def bases_de(fiche):
+    b = fiche.get("base")
+    return [b] if isinstance(b, str) else list(b or [])
 
 
 def noter(nom, etat):
@@ -101,16 +161,19 @@ def noter(nom, etat):
     os.replace(f"{IMPORTS}/{nom}.tmp", f"{IMPORTS}/{nom}.json")
 
 
-def ouvrir(fichier):  # .gz décompressé au fil de la lecture
+def compresse(fichier):
     with open(fichier, "rb") as f:
-        gz = f.read(2) == b"\x1f\x8b"
-    return gzip.open(fichier, "rb") if gz else open(fichier, "rb")
+        return f.read(2) == b"\x1f\x8b"
 
 
-def executer(commande, flux, filtre=None):
-    """Envoie le flux à la commande ligne par ligne ; erreur avec la fin de sa sortie si elle échoue."""
+def ouvrir(fichier):  # .gz décompressé au fil de la lecture
+    return gzip.open(fichier, "rb") if compresse(fichier) else open(fichier, "rb")
+
+
+def executer(commande_, flux, filtre=None):
+    """Envoie le flux à la commande ; en cas d'échec, ses lignes d'erreur."""
     with tempfile.TemporaryFile() as sortie:
-        p = subprocess.Popen(commande, stdin=subprocess.PIPE, stdout=sortie, stderr=sortie)
+        p = subprocess.Popen(commande_, stdin=subprocess.PIPE, stdout=sortie, stderr=sortie)
         try:
             for ligne in flux:
                 ligne = filtre(ligne) if filtre else ligne
@@ -122,42 +185,132 @@ def executer(commande, flux, filtre=None):
         p.wait()
         sortie.seek(0)
         texte = sortie.read().decode("utf-8", "replace").strip()
-    if p.returncode:  # les lignes « ERROR … » de mariadb/psql d'abord, sans leurs cadres de tirets
-        erreurs = [l for l in texte.splitlines() if re.match(r"(ERROR|ERREUR|pg_restore: error)", l)]
+    if p.returncode:  # les lignes « ERROR … » d'abord, sans les cadres de tirets de mariadb
+        erreurs = [l for l in texte.splitlines() if re.match(r"(ERROR|ERREUR|pg_restore: error|Failed|error)", l, re.I)]
         raise RuntimeError(" ".join(erreurs[-3:])[-500:] or texte[-500:] or f"code {p.returncode}")
     return texte
 
 
-def filtre_mariadb(ligne):
-    # Dump MySQL 8 ou d'une autre base : les tables vont dans la base de l'app, collations MySQL 8 ramenées
-    # à une collation que MariaDB connaît.
-    if re.match(rb"\s*(CREATE DATABASE|USE\s)", ligne, re.I):
-        return None
-    return re.sub(rb"utf8mb4_0900_\w+", b"utf8mb4_unicode_ci", ligne)
+SYSTEME = (b"mysql", b"sys", b"performance_schema", b"information_schema")
+USE = re.compile(rb"USE `?([^`;]+)`?;")
+BASE_SQL = re.compile(rb"(?:/\*!\d+ )?(?:CREATE|DROP) DATABASE .*?`([^`]+)`")  # mysqldump : /*!40000 DROP DATABASE …*/
 
 
-def importer(nom, fichier, nom_fichier):
-    etat = {"fichier": nom_fichier, "taille": os.path.getsize(fichier), "debut": time.time(), "etat": "en-cours"}
+def filtre_mysql(fichier, moteur):
+    """Export MySQL/MariaDB : bases système sautées (sinon root changerait de mot de passe), une base seule
+    ramenée dans celle de l'app, DEFINER retirés (son utilisateur n'existe pas ici), collations MySQL 8 pour MariaDB."""
+    with ouvrir(fichier) as flux:
+        noms = {m.group(1) for ligne in flux if (m := USE.match(ligne))} - set(SYSTEME)
+    courante = None
+
+    def filtre(ligne):
+        nonlocal courante
+        if m := USE.match(ligne):
+            courante = m.group(1)
+            garder = len(noms) > 1 and courante not in SYSTEME
+        elif m := BASE_SQL.match(ligne):  # CREATE/DROP DATABASE, avant le USE de leur base
+            garder = len(noms) > 1 and m.group(1) not in SYSTEME
+        else:
+            garder = courante not in SYSTEME
+        if not garder:
+            return None
+        if ligne.startswith(b"INSERT"):  # données : intactes
+            return ligne
+        ligne = re.sub(rb"DEFINER=`[^`]*`@`[^`]*`", b"", ligne)
+        return re.sub(rb"utf8mb4_0900_\w+", b"utf8mb4_unicode_ci", ligne) if moteur == "mariadb" else ligne
+    return filtre
+
+
+DROITS_PG = re.compile(rb"(ALTER .* OWNER TO |ALTER DEFAULT PRIVILEGES |GRANT |REVOKE |CREATE ROLE |ALTER ROLE |SET SESSION AUTHORIZATION )")
+
+
+def filtre_postgres():
+    """Export SQL de pg_dump : propriétaires, rôles et droits de l'ancien serveur retirés (inconnus ici, comme
+    pg_restore --no-owner --no-privileges) ; les données des blocs COPY passent telles quelles."""
+    copie = False
+
+    def filtre(ligne):
+        nonlocal copie
+        if copie:
+            copie = ligne.rstrip(b"\r\n") != b"\\."
+            return ligne
+        copie = ligne.startswith(b"COPY ") and ligne.rstrip().endswith(b"FROM stdin;")
+        return None if DROITS_PG.match(ligne) else ligne
+    return filtre
+
+
+def importer(nom, moteur, fichier, nom_fichier):
+    etat = {"fichier": nom_fichier, "moteur": moteur, "taille": os.path.getsize(fichier), "debut": time.time(), "etat": "en-cours"}
     noter(nom, etat)
-    app = f"app-{nom}"
-    arretee = docker("stop", "-t", "20", app).returncode == 0  # pas d'écriture pendant l'import
+    app, db = f"app-{nom}", nom_base(nom)
+    arretee = docker("stop", "-t", "15", app).returncode == 0  # pas d'écriture pendant l'import
     try:
-        type_ = fiche(nom).get("base") or ""
-        if type_ == "mariadb":
-            mots = mots_de_passe(nom)
-            etat["message"] = executer(["docker", "exec", "-i", "-e", f"MYSQL_PWD={mots['root']}", f"base-{nom}", "mariadb",
-                                        "-uroot", "--default-character-set=utf8mb4", "app"], ouvrir(fichier), filtre_mariadb)
-        elif type_ == "postgres":
+        if moteur not in bases_de(json.load(open(f"{RACINE}/catalogue/{nom}.json"))):
+            raise RuntimeError(f"cette app ne déclare pas de base {moteur}")
+        conteneur = f"base-{nom}-{moteur}"
+        mdp = mot_de_passe(nom) if moteur in MOTEURS else ""
+        if moteur in ("mariadb", "mysql"):  # une base (avec USE ou non) va dans celle de l'app ; plusieurs gardent leur nom
+            etat["message"] = executer(["docker", "exec", "-i", "-e", f"MYSQL_PWD={mdp}", conteneur, moteur, "-uroot",
+                                        "--default-character-set=utf8mb4", db], ouvrir(fichier), filtre_mysql(fichier, moteur))
+        elif moteur == "postgres":
             with ouvrir(fichier) as flux:
-                entete = flux.peek(5)[:5] if hasattr(flux, "peek") else b""
-            if entete == b"PGDMP":  # format personnalisé de pg_dump
-                commande = ["pg_restore", "--clean", "--if-exists", "--no-owner", "--no-privileges", "-U", "app", "-d", "app"]
-            else:
-                commande = ["psql", "-v", "ON_ERROR_STOP=1", "-q", "-U", "app", "-d", "app"]
-            etat["message"] = executer(["docker", "exec", "-i", f"base-{nom}", *commande], ouvrir(fichier))
-        elif type_.startswith("sqlite:"):
+                personnalise = flux.read(5) == b"PGDMP"  # format de pg_dump -Fc
+            commande_ = (["pg_restore", "--clean", "--if-exists", "--no-owner", "--no-privileges", "-U", "app", "-d", db] if personnalise
+                         else ["psql", "-v", "ON_ERROR_STOP=1", "-q", "-U", "app", "-d", db])
+            etat["message"] = executer(["docker", "exec", "-i", conteneur, *commande_], ouvrir(fichier), None if personnalise else filtre_postgres())
+        elif moteur == "mongodb":  # archive de mongodump (--archive, --gzip ou non), ramenée dans la base de l'app
+            with open(fichier, "rb") as flux:
+                etat["message"] = executer(["docker", "exec", "-i", conteneur, "mongorestore", "--archive", "--drop", "-u", "root",
+                                            "-p", mdp, "--authenticationDatabase", "admin", "--nsExclude", "admin.*",
+                                            "--nsExclude", "config.*", "--nsExclude", "local.*", "--nsFrom", "$db$.$coll$",
+                                            "--nsTo", f"{db}.$coll$", *(["--gzip"] if compresse(fichier) else [])], flux)
+        elif moteur == "redis":  # dump.rdb : remplace les données, serveur arrêté
+            volume, uid = f"{DONNEES}/{nom}/base/redis", MOTEURS["redis"][2]
+            with ouvrir(fichier) as flux:
+                if flux.read(5) != b"REDIS":
+                    raise RuntimeError("ce n'est pas un fichier .rdb de Redis")
+                docker("stop", "-t", "15", conteneur)
+                with open(f"{volume}/dump.rdb.tmp", "wb") as sortie:
+                    sortie.write(b"REDIS")
+                    shutil.copyfileobj(flux, sortie)
+            os.chown(f"{volume}/dump.rdb.tmp", uid, uid)
+            os.replace(f"{volume}/dump.rdb.tmp", f"{volume}/dump.rdb")
+            if os.path.isdir(f"{volume}/appendonlydir"):  # l'ancien journal, gardé à part
+                shutil.rmtree(f"{volume}/appendonlydir.avant-import", ignore_errors=True)
+                os.replace(f"{volume}/appendonlydir", f"{volume}/appendonlydir.avant-import")
+            # Journal activé, Redis ignorerait dump.rdb : chargé d'abord sans journal, puis « config set appendonly
+            # yes » écrit le journal depuis la mémoire (passage documenté de RDB à AOF).
+            temporaire, limite = f"{conteneur}-import", time.time() + 900
+
+            def attendre_redis(*attendu, commande_=("ping",)):
+                while not all(a in docker("exec", temporaire, "redis-cli", *commande_).stdout for a in attendu):
+                    if time.time() > limite or docker("inspect", "-f", "{{.State.Running}}", temporaire).stdout.strip() != "true":
+                        raise RuntimeError(f"Redis ne lit pas ce fichier : {docker('logs', '--tail', '3', temporaire).stdout.strip()[-300:]}")
+                    time.sleep(1)
+
+            docker("rm", "-f", temporaire)
+            r = docker("run", "-d", "--name", temporaire, "--network", "none", "--user", f"{uid}:{uid}", "-v", f"{volume}:/data",
+                       MOTEURS["redis"][0], "redis-server", "--dir", "/data", "--appendonly", "no")
+            try:
+                if r.returncode:
+                    raise RuntimeError(f"Redis ne démarre pas : {r.stderr.strip()[-300:]}")
+                attendre_redis("PONG")  # LOADING tant qu'il lit le fichier
+                docker("exec", temporaire, "redis-cli", "config", "set", "appendonly", "yes")
+                attendre_redis("aof_enabled:1", "aof_rewrite_in_progress:0", "aof_rewrite_scheduled:0", "aof_last_bgrewrite_status:ok",
+                               commande_=("info", "persistence"))
+                cles = docker("exec", temporaire, "redis-cli", "dbsize").stdout.strip()
+                docker("exec", temporaire, "redis-cli", "shutdown")
+            finally:
+                docker("rm", "-f", temporaire)
+            if docker("start", conteneur).returncode:
+                raise RuntimeError("Redis ne redémarre pas avec ce fichier")
+            attendre(conteneur, "redis", mdp, 900)
+            etat["message"] = f"dump.rdb chargé : {cles} clés dans la base 0" if cles.isdigit() else "dump.rdb chargé"
+        elif moteur == "couchdb":
+            raise RuntimeError("pas de chargement de fichier pour CouchDB : répliquer depuis l'ancienne base (_replicate)")
+        elif moteur.startswith("sqlite:"):
             donnees = os.path.realpath(f"{DONNEES}/{nom}/data")
-            cible = os.path.realpath(os.path.join(donnees, type_[len("sqlite:"):]))
+            cible = os.path.realpath(os.path.join(donnees, moteur[len("sqlite:"):]))
             if not cible.startswith(donnees + os.sep):
                 raise RuntimeError("chemin de base hors des données de l'app")
             st = os.stat(donnees)
@@ -179,7 +332,7 @@ def importer(nom, fichier, nom_fichier):
             os.replace(tmp.name, cible)
             etat["message"] = f"{os.path.basename(cible)} remplacé (l'ancien est gardé en {os.path.basename(cible)}.avant-import)"
         else:
-            raise RuntimeError("cette app ne déclare pas de base (champ « base » de deploy.json)")
+            raise RuntimeError(f"moteur inconnu : {moteur}")
         etat["etat"] = "reussi"
     except (OSError, RuntimeError, ValueError, KeyError, EOFError) as e:
         etat.update(etat="echec", message=str(e)[-500:])
@@ -192,25 +345,27 @@ def importer(nom, fichier, nom_fichier):
             os.remove(fichier)
         except OSError:
             pass
-    print(f"{nom} : import de {nom_fichier} {'réussi' if etat['etat'] == 'reussi' else 'en échec : ' + etat['message']}", flush=True)
+    print(f"{nom} : import de {nom_fichier} ({moteur}) {'réussi' if etat['etat'] == 'reussi' else 'en échec : ' + etat['message']}", flush=True)
 
 
 if __name__ == "__main__":
     action, *args = sys.argv[1:] or [""]
     try:
-        if action == "lancer" and len(args) == 2 and args[1] in IMAGES:
-            sortie = lancer(*args)
-        elif action == "essai" and len(args) == 3 and args[1] in IMAGES:
-            conteneur, type_, reseau = args
-            mots = {"app": aleas.token_hex(12), "root": aleas.token_hex(12)}
-            demarrer(conteneur, type_, reseau, mots)
-            attendre(conteneur, type_, mots, 180)
-            sortie = variables(type_, mots["app"])
-        elif action == "importer" and len(args) == 3:
+        if action == "lancer" and args and all(BASE.fullmatch(b) for b in args[1:]):
+            sortie = lancer(args[0], args[1:])
+        elif action == "essai" and len(args) >= 3 and all(BASE.fullmatch(b) for b in args[2:]):
+            prefixe, reseau, bases = args[0], args[1], args[2:]
+            moteurs, mdp = [b for b in bases if b in MOTEURS], aleas.token_hex(12)
+            for moteur in moteurs:
+                demarrer(f"{prefixe}-{moteur}", moteur, reseau, mdp, "verification")
+            for moteur in moteurs:
+                attendre(f"{prefixe}-{moteur}", moteur, mdp)
+            sortie = variables("verification", moteurs, mdp)
+        elif action == "importer" and len(args) == 4:
             importer(*args)
             sys.exit(0)
         else:
-            sys.exit("usage : base.py lancer <nom> <mariadb|postgres> | essai <conteneur> <type> <réseau> | importer <nom> <fichier> <nom>")
+            sys.exit("usage : base.py lancer <nom> [<base>…] | essai <préfixe> <réseau> <base>… | importer <nom> <moteur> <fichier> <nom>")
     except RuntimeError as e:
         sys.exit(str(e))
     for cle, valeur in sortie.items():

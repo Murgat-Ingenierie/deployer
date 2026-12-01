@@ -70,17 +70,19 @@ connexion Keycloak dans le navigateur.
 - `.env.example` : une ligne `NOM=` par variable, sans valeur, avec un commentaire au-dessus.
 - `.gitignore` : au moins `.env`, `node_modules/`, `__pycache__/`, les bases et fichiers de
   données locaux.
-- Base de données : MariaDB (MySQL) et PostgreSQL sont fournis par la plateforme, n'en installe
-  pas dans l'app. Elle s'y connecte avec `DATABASE_URL` (ou `DB_HOST`, `DB_PORT`, `DB_NAME`,
-  `DB_USER`, `DB_PASSWORD`) et crée ses tables si elles manquent : la base est vide au premier
-  lancement. SQLite : un fichier dans `/data`. Les données existantes (export .sql ou .sql.gz,
-  .dump de pg_dump, fichier .sqlite) ne vont jamais dans le dépôt : un administrateur les charge
-  depuis le tableau de bord, page de l'app, bouton « Charger une base » (1000 Mo au plus).
+- Base de données : la plateforme fait tourner les serveurs (MariaDB, MySQL, PostgreSQL,
+  MongoDB, Redis, CouchDB) à côté de l'app ; n'en installe jamais dans l'app ni dans un script de
+  démarrage. L'app s'y connecte avec les variables usuelles qu'elle reçoit (`DATABASE_URL`,
+  `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `MONGODB_URI`, `REDIS_URL`,
+  `COUCHDB_URL`…) et crée ses tables si elles manquent : la base est vide au premier lancement.
+  SQLite : un fichier dans `/data`. Au déploiement, la plateforme repère la base que l'app utilise
+  et s'occupe du reste. Les données existantes (export .sql ou .sql.gz, .dump de pg_dump, archive
+  de mongodump, dump.rdb, fichier .sqlite) ne vont jamais dans le dépôt : un administrateur les
+  charge depuis le tableau de bord, page de l'app, bouton « Charger une base » (1000 Mo au plus).
 - Pas de `Dockerfile` ni de `deploy.json` : la plateforme les écrit au déploiement. Exceptions :
-  si l'app a une base, ou réellement besoin de plus de 512 Mo de mémoire, crée `deploy.json` avec
-  seulement ces champs, par exemple `{"base": "mariadb", "memoire": 1024}` (`base` : `mariadb`,
-  `postgres` ou `sqlite:<fichier dans /data>` ; `memoire` en Mo, 2048 au plus) ; la plateforme
-  le complète. Le serveur n'a que 4 Go pour toutes les apps : n'augmente la mémoire que si besoin.
+  si l'app a réellement besoin de plus de 512 Mo de mémoire, crée `deploy.json` avec seulement
+  ce champ, par exemple `{"memoire": 1024}` (en Mo, 2048 au plus) ; la plateforme le complète.
+  Le serveur n'a que 4 Go pour toutes les apps : n'augmente la mémoire que si besoin.
 - **Jamais de secret sur GitHub** : ni le fichier `.env`, ni une vraie valeur de clé dans un
   fichier ou un message de commit. Vérifie la liste des fichiers avant chaque envoi. Le
   déploiement est bloqué si un secret est trouvé dans le code, et il faut alors le changer chez

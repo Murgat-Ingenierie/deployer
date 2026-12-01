@@ -54,8 +54,13 @@ for chemin in glob.glob(f"{DEMANDES}/*.json"):
                     or not os.path.isfile(f"{DEMANDES}/{fichier}"):
                 raise ValueError("fichier à importer introuvable")
             nom_fichier = re.sub(r"[^A-Za-z0-9._ -]", "_", str(demande.get("nom_fichier") or fichier))[:120]
+            base = json.load(open(fiche)).get("base")
+            moteur = demande.get("moteur")
+            if moteur not in ([base] if isinstance(base, str) else base or []):
+                os.remove(f"{DEMANDES}/{fichier}")
+                raise ValueError("cette app ne déclare pas cette base")
             r = subprocess.run(["systemd-run", f"--unit=deployer-import-{nom}", "--collect", "--quiet",
-                                "/usr/bin/python3", "-I", f"{RACINE}/plateforme/base.py", "importer", nom,
+                                "/usr/bin/python3", "-I", f"{RACINE}/plateforme/base.py", "importer", nom, moteur,
                                 f"{DEMANDES}/{fichier}", nom_fichier], capture_output=True, text=True, timeout=30)
             if r.returncode:
                 os.remove(f"{DEMANDES}/{fichier}")

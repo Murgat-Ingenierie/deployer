@@ -180,13 +180,15 @@ for chemin in sorted(glob.glob(os.path.join(RACINE, "catalogue", "*.json"))):
         app["sante"] = app["etat"]
     if fiche.get("donnees") and os.path.isdir(f"/srv/apps/{nom}/data"):
         app["taille_donnees"] = taille(f"/srv/apps/{nom}/data")
-    base = fiche.get("base") or ""
-    if base in ("mariadb", "postgres"):  # serveur à part (base.py)
-        app["base_etat"] = docker("inspect", "-f", "{{.State.Status}}", f"base-{nom}").strip() or "absente"
-        if os.path.isdir(f"/srv/apps/{nom}/base/{base}"):
-            app["base_taille"] = taille(f"/srv/apps/{nom}/base/{base}")
-    elif base.startswith("sqlite:") and os.path.isfile(f"/srv/apps/{nom}/data/{base[7:]}"):
-        app["base_taille"] = os.path.getsize(f"/srv/apps/{nom}/data/{base[7:]}")
+    base = fiche.get("base")
+    app["bases"] = []  # serveurs à part (base.py) ou fichier SQLite dans les données
+    for moteur in [base] if isinstance(base, str) else base or []:
+        if moteur.startswith("sqlite:"):
+            chemin = f"/srv/apps/{nom}/data/{moteur[7:]}"
+            app["bases"].append({"moteur": moteur, "taille": os.path.getsize(chemin) if os.path.isfile(chemin) else 0})
+        else:
+            app["bases"].append({"moteur": moteur, "etat": docker("inspect", "-f", "{{.State.Status}}", f"base-{nom}-{moteur}").strip() or "absente",
+                                 "taille": taille(f"/srv/apps/{nom}/base/{moteur}") if os.path.isdir(f"/srv/apps/{nom}/base/{moteur}") else 0})
     try:
         app["import"] = json.load(open(f"/var/lib/deployer/etat/imports/{nom}.json"))
     except (OSError, ValueError):

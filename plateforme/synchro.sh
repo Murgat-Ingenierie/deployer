@@ -145,7 +145,7 @@ construire() { # $1 nom, $2 dépôt GitHub, $3 commit, $4 image à produire
 }
 
 publier() { # $1 fiche du catalogue
-  local vars nom image voie donnees memoire base depot commit actif sortie ligne envbase=() id utilisateur uid empreinte secrets args
+  local vars nom image voie donnees memoire bases depot commit actif sortie ligne envbase=() id utilisateur uid empreinte secrets args
   vars=$(python3 -I - "$1" "$FORCAGES" 2>&1 <<'PY'
 import datetime, json, os, re, shlex, subprocess, sys, time
 fiche, forcages = sys.argv[1], sys.argv[2]
@@ -184,8 +184,9 @@ memoire = f.get("memoire", 512)
 if not isinstance(memoire, int) or isinstance(memoire, bool) or not 128 <= memoire <= 2048:
     refus("memoire invalide (Mo, de 128 à 2048)")
 base = f.get("base")
-if base is not None and (not isinstance(base, str) or not re.fullmatch(r"mariadb|postgres|sqlite:(?!.*\.\.)[A-Za-z0-9._/-]{1,100}", base)):
-    refus("base invalide (mariadb, postgres ou sqlite:<chemin>)")
+bases = [base] if isinstance(base, str) else base if isinstance(base, list) else [] if base is None else None
+if bases is None or not all(isinstance(x, str) and re.fullmatch(r"mariadb|mysql|postgres|mongodb|redis|couchdb|sqlite:(?!.*\.\.)[A-Za-z0-9._/-]{1,100}", x) for x in bases):
+    refus("base invalide (moteurs : mariadb, mysql, postgres, mongodb, redis, couchdb, sqlite:<chemin>)")
 try:
     revue = datetime.date.fromisoformat(f.get("revue_avant", ""))
 except ValueError:
@@ -207,7 +208,7 @@ try:
         actif = voulu
 except (OSError, ValueError, KeyError, AttributeError, TypeError):
     pass
-print(f"nom={nom} voie={voie} donnees={'1' if f['donnees'] else ''} memoire={memoire} base={shlex.quote(base or '')} image={shlex.quote(image)} depot={shlex.quote(depot)} commit={commit}"
+print(f"nom={nom} voie={voie} donnees={'1' if f['donnees'] else ''} memoire={memoire} bases={shlex.quote(' '.join(bases))} image={shlex.quote(image)} depot={shlex.quote(depot)} commit={commit}"
       f" actif={'1' if actif else ''}")
 PY
   ) || { journal "refusée : $vars"; return 1; }
@@ -242,13 +243,11 @@ PY
   empreinte=$({ echo "$id"; cat "$1"; [ -f "$secrets" ] && sha256sum "$secrets"; } | sha256sum | cut -c1-16)
   docker network inspect "app-$nom" >/dev/null 2>&1 || docker network create "app-$nom" >/dev/null
   docker network connect "app-$nom" traefik 2>/dev/null || true
-  # Serveur de base de l'app (plateforme/base.py) : démarré au besoin, variables de connexion pour l'app.
-  case "$base" in
-    mariadb | postgres)
-      sortie=$(python3 -I "$RACINE/plateforme/base.py" lancer "$nom" "$base" 2>&1) || { journal "$nom : base $base : $sortie"; return 1; }
-      while IFS= read -r ligne; do envbase+=(-e "$ligne"); done <<<"$sortie" ;;
-    *) docker rm -f "base-$nom" >/dev/null 2>&1 || true ;; # plus de serveur déclaré (données gardées)
-  esac
+  # Serveurs de base de l'app (plateforme/base.py) : démarrés au besoin, ceux qu'elle ne déclare plus
+  # arrêtés (données gardées) ; variables de connexion pour l'app.
+  # shellcheck disable=SC2086 # une base par mot
+  sortie=$(python3 -I "$RACINE/plateforme/base.py" lancer "$nom" $bases 2>&1) || { journal "$nom : base : $sortie"; return 1; }
+  while IFS= read -r ligne; do [ -n "$ligne" ] && envbase+=(-e "$ligne"); done <<<"$sortie"
 
   if [ "$(docker inspect -f '{{index .Config.Labels "deployer.empreinte"}}' "app-$nom" 2>/dev/null)" != "$empreinte" ]; then
     args=(--name "app-$nom" --network "app-$nom" --restart unless-stopped
@@ -371,9 +370,9 @@ for fiche in "$RACINE"/catalogue/*.json; do
 done
 
 # 4. Retrait des apps sorties du catalogue, refusées ou périmées (données gardées), serveurs de base d'abord.
-for nom in $(docker ps -a --filter label=deployer.base --format '{{.Label "deployer.base"}}'); do
-  case "$voulues" in *" $nom "*) continue ;; esac
-  docker rm -f "base-$nom" >/dev/null && journal "$nom : serveur de base arrêté (données gardées dans $DONNEES/$nom/base)"
+for serveur in $(docker ps -a --filter label=deployer.base --format '{{.Names}}|{{.Label "deployer.base"}}'); do
+  case "$voulues" in *" ${serveur#*|} "*) continue ;; esac
+  docker rm -f "${serveur%|*}" >/dev/null && journal "${serveur#*|} : serveur de base ${serveur%|*} arrêté (données gardées dans $DONNEES/${serveur#*|}/base)"
 done
 for nom in $(docker ps -a --filter label=deployer.app --format '{{.Label "deployer.app"}}'); do
   case "$voulues" in *" $nom "*) continue ;; esac

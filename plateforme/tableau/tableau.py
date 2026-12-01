@@ -131,10 +131,10 @@ class Tableau(SimpleHTTPRequestHandler):
         # Base à charger : le fichier arrive tel quel dans le corps de la requête, écrit au fil de l'eau
         # dans /demandes ; demandes.py (root) le fait importer par base.py.
         q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
-        nom, nom_fichier = q.get("nom", [""])[0], q.get("fichier", [""])[0]
+        nom, moteur, nom_fichier = q.get("nom", [""])[0], q.get("moteur", [""])[0], q.get("fichier", [""])[0]
         app = next((a for a in lire_etat()["apps"] if a["nom"] == nom), None)
-        if not app or not app.get("base"):
-            return self.json(400, {"erreur": "cette app ne déclare pas de base de données (champ « base » de deploy.json)"})
+        if not app or moteur not in [b.get("moteur") for b in app.get("bases") or []]:
+            return self.json(400, {"erreur": "cette app ne déclare pas cette base de données (champ « base » de deploy.json)"})
         try:
             taille = int(self.headers.get("Content-Length") or 0)
         except ValueError:
@@ -155,7 +155,7 @@ class Tableau(SimpleHTTPRequestHandler):
                     f.write(bloc)
                     recu += len(bloc)
             os.replace(f"{chemin}.tmp", chemin)
-            self.deposer({"nom": nom, "action": "importer", "fichier": f"{ident}.donnees", "nom_fichier": nom_fichier})
+            self.deposer({"nom": nom, "action": "importer", "moteur": moteur, "fichier": f"{ident}.donnees", "nom_fichier": nom_fichier})
         except OSError as e:
             for p in (f"{chemin}.tmp", chemin):
                 try:
@@ -163,7 +163,7 @@ class Tableau(SimpleHTTPRequestHandler):
                 except OSError:
                     pass
             return self.json(400, {"erreur": f"fichier non reçu ({e})"})
-        print(f"{self.email()} charge {nom_fichier} ({taille} octets) dans la base de {nom}", flush=True)
+        print(f"{self.email()} charge {nom_fichier} ({taille} octets) dans la base {moteur} de {nom}", flush=True)
         return self.json(202, {"ok": True})
 
     def suivi(self):  # déploiement lancé depuis la page, suivi en direct

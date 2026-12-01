@@ -37,20 +37,29 @@ plafond de dépense) et `APPS_TOKEN` (jeton du compte qui héberge les apps, con
 
 ## Bases de données
 
-Une app déclare sa base dans `deploy.json` (`plateforme/base.py`) :
-- `"base": "mariadb"` (MySQL, MariaDB 11.8) ou `"base": "postgres"` (PostgreSQL 17) : un serveur à
-  elle, conteneur `base-<nom>` sur le réseau de l'app (hôte `base`), données dans
-  `/srv/apps/<nom>/base`, mots de passe tirés une fois (`/etc/deployer/secrets/<nom>.base`) ; l'app
-  reçoit `DATABASE_URL`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` et `DB_PASSWORD`. Le vérificateur
-  lance le même serveur, vide ;
-- `"base": "sqlite:<chemin dans /data>"` : un fichier dans les données de l'app.
+Une app déclare ses bases dans `deploy.json` (`"base"` : un moteur ou une liste) et la plateforme les
+fait tourner (`plateforme/base.py`) :
+- `mariadb` (11.8), `mysql` (8.4), `postgres` (17), `mongodb` (8.0), `redis` (8.10), `couchdb` (3.5) :
+  un serveur par moteur, conteneur `base-<nom>-<moteur>` sur le réseau de l'app (nom d'hôte : le
+  moteur), non root, sans capacité, 512 Mo ; données dans `/srv/apps/<nom>/base/<moteur>` ; mot de
+  passe tiré une fois (`/etc/deployer/secrets/<nom>.base`). L'app reçoit les variables usuelles
+  (`DATABASE_URL`, `DB_*` dont `DB_PASS`, `MYSQL_*` ou `PG*`, `MONGODB_URI`, `REDIS_URL`,
+  `COUCHDB_URL`) ; la base porte le nom de l'app ;
+- `sqlite:<chemin dans /data>` : un fichier dans les données de l'app.
 
-Pour y mettre des données existantes : tableau de bord, page de l'app, **Charger une base** (export
-`.sql` ou `.sql.gz`, `.dump` de pg_dump, fichier SQLite ; 1000 Mo au plus, limite du relais). Le
-fichier est envoyé avec sa progression, l'app est arrêtée pendant l'import, puis le résultat
-s'affiche (erreur exacte en cas d'échec). MariaDB : les lignes `CREATE DATABASE`/`USE` sont ignorées
-(tout va dans la base de l'app) et les collations MySQL 8 (`utf8mb4_0900_*`) ramenées à
-`utf8mb4_unicode_ci`. SQLite : l'ancienne base est gardée en `.avant-import`.
+Personne n'a à le demander : au déploiement, Claude repère la base utilisée par le code et la
+déclare ; une app qui lançait son propre serveur (comme nemo) est passée sur celui de la plateforme,
+et le vérificateur refuse toute image qui embarque encore `mysqld`, `mariadbd`, `postgres`, `mongod`,
+`redis-server` ou `couchdb`. Une app branchée sur une base existante ailleurs garde son réglage.
+
+Pour y mettre des données existantes : tableau de bord, page de l'app, **Charger une base** (1000 Mo
+au plus, limite du relais) : `.sql`/`.sql.gz` pour MariaDB et MySQL (un export d'une seule base va
+dans celle de l'app, un export de plusieurs garde leurs noms ; bases système sautées, `DEFINER`
+retirés ; MariaDB : collations `utf8mb4_0900_*` de MySQL 8 ramenées à `utf8mb4_unicode_ci`),
+`.sql`/`.dump` pour PostgreSQL (propriétaires, rôles et droits de l'ancien serveur retirés), archive
+de `mongodump` pour MongoDB (ramenée dans la base de l'app), `dump.rdb` pour Redis, fichier pour
+SQLite (l'ancien est gardé). Envoi avec sa progression, app arrêtée pendant l'import, puis résultat ou erreur exacte.
+CouchDB : pas de fichier, répliquer depuis l'ancienne base.
 
 ## Mettre à jour une app
 
@@ -130,7 +139,8 @@ Actions en écriture).
 - `verifier.sh <dossier>` : construit l'app et la lance avec les contraintes du serveur.
 - `catalogue/<app>.json` : une fiche par app publiée.
 - `plateforme/` : ce qui tourne sur la VM (Traefik, oauth2-proxy, script de publication, pare-feu).
-- `essais/` : apps d'essai et script de test de la consigne.
+- `essais/` : apps d'essai, script de test de la consigne (`lancer.sh`) et contrôle des filtres
+  d'import des bases (`filtres_import.py`).
 
 Sur la VM (172.16.1.213), `/srv/deployer` est un clone de ce dépôt : `plateforme/synchro.sh`
 fait `git pull` toutes les 5 minutes et applique le catalogue. Après une modification de

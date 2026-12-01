@@ -35,11 +35,13 @@ memoire = d.get("memoire", 512)
 if not isinstance(memoire, int) or isinstance(memoire, bool) or not 128 <= memoire <= 2048:
     sys.exit("ECHEC : 'memoire' doit être un nombre de Mo entre 128 et 2048 (512 si absent)")
 base = d.get("base")
-if base is not None and (not isinstance(base, str) or not re.fullmatch(r"mariadb|postgres|sqlite:(?!.*\.\.)[A-Za-z0-9._/-]{1,100}", base)):
-    sys.exit("ECHEC : 'base' doit valoir mariadb, postgres ou sqlite:<chemin dans /data> (ou être absent)")
-if base and base.startswith("sqlite:") and not d["donnees"]:
+bases = [base] if isinstance(base, str) else base if isinstance(base, list) else [] if base is None else None
+if bases is None or not all(isinstance(x, str) and re.fullmatch(r"mariadb|mysql|postgres|mongodb|redis|couchdb|sqlite:(?!.*\.\.)[A-Za-z0-9._/-]{1,100}", x) for x in bases) \
+        or len(set(bases)) != len(bases):
+    sys.exit("ECHEC : 'base' : un moteur ou une liste parmi mariadb, mysql, postgres, mongodb, redis, couchdb, sqlite:<chemin dans /data>")
+if any(x.startswith("sqlite:") for x in bases) and not d["donnees"]:
     sys.exit("ECHEC : une base SQLite vit dans /data : 'donnees' doit valoir true")
-print(f"nom={shlex.quote(nom)}; donnees={'1' if d['donnees'] else ''}; memoire={memoire}; base={shlex.quote(base or '')}; "
+print(f"nom={shlex.quote(nom)}; donnees={'1' if d['donnees'] else ''}; memoire={memoire}; moteurs={shlex.quote(' '.join(x for x in bases if not x.startswith('sqlite:')))}; "
       f"envs=({' '.join(map(shlex.quote, envs))})")
 PY
 ) || exit 1
@@ -56,9 +58,10 @@ conteneur="verif-$nom-$$"
 journal=$(mktemp)
 data=$(mktemp -d)
 chmod 777 "$data" # test seulement : sur le serveur, /data appartient à l'UID de l'image
-serveur="" reseau=""
+serveurs="verif-base-$nom-$$" reseau=""
 nettoyer() {
-  docker rm -f "$conteneur" ${serveur:+"$serveur"} >/dev/null 2>&1 || true
+  docker ps -aq --filter "name=^$serveurs-" | xargs -r docker rm -f >/dev/null 2>&1 || true
+  docker rm -f "$conteneur" >/dev/null 2>&1 || true
   [ -z "$reseau" ] || docker network rm "$reseau" >/dev/null 2>&1 || true
   rm -rf "$data" "$journal" 2>/dev/null || true
 }
@@ -88,11 +91,16 @@ attendre_sante() {
   return 1
 }
 
-# Base déclarée : le même serveur que sur la plateforme, jetable, sur un réseau à part.
-if [ "$base" = mariadb ] || [ "$base" = postgres ]; then
-  reseau="verif-$nom-$$" serveur="verif-base-$nom-$$"
+# La plateforme fournit les serveurs de base : l'image n'en embarque pas (sinon données hors de portée).
+embarque=$(docker run --rm --network none --entrypoint "" "$image" sh -c \
+  'for b in mysqld mariadbd mongod redis-server couchdb; do command -v "$b"; done; ls -d /usr/lib/postgresql/*/bin/postgres 2>/dev/null' 2>/dev/null || true)
+[ -z "$embarque" ] || echec "l'image embarque un serveur de base (${embarque//$'\n'/ }) : la plateforme le fournit. Déclare-le dans « base » de deploy.json, retire-le de l'image et du démarrage, et fais lire à l'app les variables de connexion fournies (DATABASE_URL, DB_HOST…)"
+# Bases déclarées : les mêmes serveurs que sur la plateforme, jetables, sur un réseau à part.
+if [ -n "$moteurs" ]; then
+  reseau="verif-$nom-$$"
   docker network create "$reseau" >/dev/null
-  vars_base=$(python3 -I "$racine/plateforme/base.py" essai "$serveur" "$base" "$reseau" 2>&1) || echec "le serveur $base ne démarre pas : $vars_base"
+  # shellcheck disable=SC2086 # un moteur par mot
+  vars_base=$(python3 -I "$racine/plateforme/base.py" essai "$serveurs" "$reseau" $moteurs 2>&1) || echec "serveur de base impossible à démarrer : $vars_base"
   while IFS= read -r ligne; do args+=(-e "$ligne"); done <<<"$vars_base"
   args+=(--network "$reseau")
 fi
