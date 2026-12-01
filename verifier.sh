@@ -41,6 +41,8 @@ if bases is None or not all(isinstance(x, str) and re.fullmatch(r"mariadb|mysql|
     sys.exit("ECHEC : 'base' : un moteur ou une liste parmi mariadb, mysql, postgres, mongodb, redis, couchdb, sqlite:<chemin dans /data>")
 if any(x.startswith("sqlite:") for x in bases) and not d["donnees"]:
     sys.exit("ECHEC : une base SQLite vit dans /data : 'donnees' doit valoir true")
+if not isinstance(d.get("recharger_base", ""), (str, int)) or len(str(d.get("recharger_base", ""))) > 100:
+    sys.exit("ECHEC : 'recharger_base' : une valeur courte (une date, un numéro)")
 if d.get("base_initiale") and not bases:
     sys.exit("ECHEC : 'base_initiale' sans 'base' : déclare la base qui reçoit ces fichiers")
 print(f"nom={shlex.quote(nom)}; donnees={'1' if d['donnees'] else ''}; memoire={memoire}; avec_base={'1' if bases else ''}; "

@@ -8,14 +8,15 @@
 #   REDIS_URL, COUCHDB_URL… La base porte le nom de l'app (tirets changés en _).
 # - sqlite:<chemin dans /data> : un fichier dans les données de l'app.
 # La base fournie par le projet ("base_initiale" : schéma, données de départ, export, fichier SQLite du
-# dépôt) est chargée une fois, à la création de la base ; ensuite, un fichier envoyé depuis le tableau
+# dépôt, éventuellement coupé en morceaux .00, .01…) est chargée à la création de la base, puis de
+# nouveau chaque fois que "recharger_base" change de valeur ; un fichier envoyé depuis le tableau
 # (« Charger une base ») est importé dans le moteur choisi.
 #
 #   base.py lancer <nom> [<base>…]                serveurs prêts, les autres retirés ; variables sur la sortie (root, synchro.sh)
 #   base.py garder <nom> <dossier du dépôt>       garde les fichiers de "base_initiale" (root, synchro.sh, à la construction)
 #   base.py essai <préfixe> <réseau> <dossier de l'app> <dossier de données>   serveurs jetables pour verifier.sh
 #   base.py importer <nom> <moteur> <fichier> <nom d'origine>   (root, lancé par demandes.py)
-import gzip, json, os, re, secrets as aleas, shutil, subprocess, sys, tempfile, time
+import contextlib, glob, gzip, json, os, re, secrets as aleas, shutil, subprocess, sys, tempfile, time
 
 MOTEURS = {  # image, port, utilisateur de l'image, données, dossiers inscriptibles (tmpfs)
     "mariadb": ("mariadb:11.8.10", 3306, 999, "/var/lib/mysql", ["/run/mysqld", "/tmp"]),
@@ -141,35 +142,50 @@ def lancer(nom, bases):
         if moteur not in moteurs:  # moteur retiré de deploy.json : serveur arrêté, données gardées
             docker("rm", "-f", conteneur)
     departs, donnees = fichiers_de_depart(nom), f"{DONNEES}/{nom}/data"
-    for chemin, fichier, base in departs:  # SQLite : le fichier du projet, si la base n'existe pas encore
-        if base in bases and base.startswith("sqlite:") and os.path.isdir(donnees) and not os.path.exists(f"{donnees}/{base[7:]}"):
-            initialiser(nom, base, [(chemin, fichier)], lambda f: poser_sqlite(donnees, base[7:], f))
-    if not moteurs:
-        return {}
-    mdp = mot_de_passe(nom)
-    for moteur in moteurs:
-        image, _, uid, _, _ = MOTEURS[moteur]
-        volume, conteneur = f"{DONNEES}/{nom}/base/{moteur}", f"base-{nom}-{moteur}"
-        os.makedirs(volume, exist_ok=True)
-        os.chown(volume, uid, uid)
-        os.chmod(volume, 0o700)
-        neuve = not os.listdir(volume)
-        try:
-            actuel = docker("inspect", "-f", '{{index .Config.Labels "deployer.empreinte"}}|{{.State.Running}}', conteneur).stdout.strip()
-            if actuel != f"{image}|true":
-                docker("rm", "-f", conteneur)
-                demarrer(conteneur, moteur, f"app-{nom}", mdp, nom_base(nom), volume,
-                         [f"deployer.base={nom}", f"deployer.moteur={moteur}", f"deployer.empreinte={image}"])
-            attendre(conteneur, moteur, mdp)
-            if neuve:  # base créée à l'instant : celle fournie par le projet, une seule fois
-                initialiser(nom, moteur, [(c, f) for c, f, m in departs if m == moteur],
-                            lambda f: charger(moteur, conteneur, mdp, nom_base(nom), f))
-        except RuntimeError:
-            if neuve:  # rien d'utile dedans : la prochaine tentative repart d'une base vide
-                docker("rm", "-f", conteneur)
-                shutil.rmtree(volume, ignore_errors=True)
-            raise
-    return variables(nom, moteurs, mdp)
+    # « recharger_base » changé dans deploy.json : la base fournie par le projet remplace les données en
+    # service, une fois par valeur (en échec aussi : changer la valeur pour réessayer).
+    demande = str(json.load(open(f"{RACINE}/catalogue/{nom}.json")).get("recharger_base") or "")
+    marque = f"{DEPARTS}/{nom}.recharge"
+    recharger = bool(demande) and demande != (open(marque).read() if os.path.exists(marque) else "")
+    arretee = recharger and bool(departs) and docker("stop", "-t", "15", f"app-{nom}").returncode == 0  # relancée ensuite
+    try:
+        for chemin, fichier, base in departs:  # SQLite : le fichier du projet, si la base n'existe pas encore
+            if base in bases and base.startswith("sqlite:") and os.path.isdir(donnees) \
+                    and (recharger or not os.path.exists(f"{donnees}/{base[7:]}")):
+                initialiser(nom, base, [(chemin, fichier)], lambda f: poser_sqlite(donnees, base[7:], f))
+        if not moteurs:
+            return {}
+        mdp = mot_de_passe(nom)
+        for moteur in moteurs:
+            image, _, uid, _, _ = MOTEURS[moteur]
+            volume, conteneur = f"{DONNEES}/{nom}/base/{moteur}", f"base-{nom}-{moteur}"
+            os.makedirs(volume, exist_ok=True)
+            os.chown(volume, uid, uid)
+            os.chmod(volume, 0o700)
+            neuve = not os.listdir(volume)
+            try:
+                actuel = docker("inspect", "-f", '{{index .Config.Labels "deployer.empreinte"}}|{{.State.Running}}', conteneur).stdout.strip()
+                if actuel != f"{image}|true":
+                    docker("rm", "-f", conteneur)
+                    demarrer(conteneur, moteur, f"app-{nom}", mdp, nom_base(nom), volume,
+                             [f"deployer.base={nom}", f"deployer.moteur={moteur}", f"deployer.empreinte={image}"])
+                attendre(conteneur, moteur, mdp)
+                if neuve or recharger:  # base créée à l'instant, ou rechargement demandé
+                    initialiser(nom, moteur, [(c, f) for c, f, m in departs if m == moteur],
+                                lambda f: charger(moteur, conteneur, mdp, nom_base(nom), f))
+            except RuntimeError:
+                if neuve:  # rien d'utile dedans : la prochaine tentative repart d'une base vide
+                    docker("rm", "-f", conteneur)
+                    shutil.rmtree(volume, ignore_errors=True)
+                raise
+        return variables(nom, moteurs, mdp)
+    finally:
+        if arretee:  # publier la recrée ensuite si la fiche a changé
+            docker("start", f"app-{nom}")
+        if recharger:
+            os.makedirs(DEPARTS, exist_ok=True)
+            with open(marque, "w") as f:
+                f.write(demande)
 
 
 def moteur_du_fichier(chemin, bases):
@@ -187,14 +203,18 @@ def moteur_du_fichier(chemin, bases):
 
 
 def initiales(dossier, bases, chemins):
-    """Fichiers de "base_initiale", vérifiés : [(chemin dans le dépôt, fichier, base qui le reçoit)]."""
+    """Fichiers de "base_initiale", vérifiés : [(chemin dans le dépôt, [fichier ou ses morceaux], base qui le reçoit)].
+    Un fichier trop gros pour GitHub (100 Mo) se coupe avec split -d (x.sql.gz.00, .01…) : la liste garde x.sql.gz."""
     if not isinstance(chemins, list) or not all(isinstance(c, str) for c in chemins):
         raise RuntimeError("'base_initiale' doit être une liste de chemins de fichiers du dépôt")
     racine, liste = os.path.realpath(dossier), []
     for chemin in chemins:
-        fichier = os.path.realpath(os.path.join(racine, chemin))
-        if not INITIALE.fullmatch(chemin) or not fichier.startswith(racine + os.sep) or not os.path.isfile(fichier):
-            raise RuntimeError(f"base_initiale : « {chemin} » n'est pas un fichier du dépôt")
+        brut = os.path.join(racine, chemin)
+        morceaux = [brut] if os.path.lexists(brut) else sorted(
+            m for m in glob.glob(glob.escape(brut) + ".*") if re.fullmatch(r"\.\d{2,4}", m[len(brut):]))
+        fichier = [os.path.realpath(m) for m in morceaux]
+        if not INITIALE.fullmatch(chemin) or not fichier or not all(f.startswith(racine + os.sep) and os.path.isfile(f) for f in fichier):
+            raise RuntimeError(f"base_initiale : « {chemin} » n'est pas un fichier du dépôt (ni ses morceaux {chemin}.00, .01…)")
         if not (base := moteur_du_fichier(chemin, bases)):
             raise RuntimeError(f"base_initiale : « {chemin} » ne va dans aucune base déclarée (.sql ou .sql.gz : MariaDB, MySQL "
                                "ou PostgreSQL ; .dump : PostgreSQL ; .archive : MongoDB ; .db, .sqlite, .sqlite3 : SQLite)")
@@ -210,12 +230,27 @@ def garder(nom, src):
     tmp, cible = f"{DEPARTS}/{nom}.tmp", f"{DEPARTS}/{nom}"
     shutil.rmtree(tmp, ignore_errors=True)
     os.makedirs(tmp, mode=0o700)
-    for i, (_, fichier, _) in enumerate(departs):
-        shutil.copyfile(fichier, f"{tmp}/{i}")
+    for i, (_, morceaux, _) in enumerate(departs):
+        with bout_a_bout(morceaux) as fichier:
+            shutil.copyfile(fichier, f"{tmp}/{i}")
     with open(f"{tmp}/liste.json", "w") as f:
         json.dump([{"chemin": c, "fichier": str(i), "base": b} for i, (c, _, b) in enumerate(departs)], f, ensure_ascii=False)
     shutil.rmtree(cible, ignore_errors=True)
     os.replace(tmp, cible)
+
+
+@contextlib.contextmanager
+def bout_a_bout(morceaux):
+    """Un fichier, ou ses morceaux remis bout à bout dans un fichier temporaire."""
+    if len(morceaux) == 1:
+        yield morceaux[0]
+        return
+    with tempfile.NamedTemporaryFile() as tmp:
+        for m in morceaux:
+            with open(m, "rb") as f:
+                shutil.copyfileobj(f, tmp)
+        tmp.flush()
+        yield tmp.name
 
 
 def fichiers_de_depart(nom):
@@ -226,7 +261,7 @@ def fichiers_de_depart(nom):
 
 
 def initialiser(nom, base, fichiers, charge):
-    """Charge les fichiers de départ d'une base qui vient d'être créée ; l'état s'affiche dans le tableau."""
+    """Charge la base fournie par le projet (création ou rechargement) ; l'état s'affiche dans le tableau."""
     if not fichiers:
         return
     etat = {"fichier": ", ".join(c for c, _ in fichiers) + " (fournis par le projet)", "moteur": base, "debut": time.time(),
@@ -480,12 +515,13 @@ if __name__ == "__main__":
                 demarrer(f"{prefixe}-{moteur}", moteur, reseau, mdp, "verification")
             for moteur in moteurs:
                 attendre(f"{prefixe}-{moteur}", moteur, mdp)
-            for chemin, fichier, base in departs:  # la base fournie par le projet, comme à la création sur le serveur
+            for chemin, morceaux, base in departs:  # la base fournie par le projet, comme à la création sur le serveur
                 try:
-                    if base.startswith("sqlite:"):
-                        poser_sqlite(donnees, base[7:], fichier, essai=True)
-                    else:
-                        charger(base, f"{prefixe}-{base}", mdp, "verification", fichier)
+                    with bout_a_bout(morceaux) as fichier:
+                        if base.startswith("sqlite:"):
+                            poser_sqlite(donnees, base[7:], fichier, essai=True)
+                        else:
+                            charger(base, f"{prefixe}-{base}", mdp, "verification", fichier)
                 except (OSError, EOFError, RuntimeError) as e:
                     raise RuntimeError(f"base fournie par le projet, {chemin} : {e}") from e
             sortie = variables("verification", moteurs, mdp)

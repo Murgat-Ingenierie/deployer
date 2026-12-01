@@ -67,9 +67,13 @@ Claude y reprend ce que le projet chargeait lui-même (dossier monté dans
 `/docker-entrypoint-initdb.d`, script qui envoie un `.sql`…). `verifier.sh` les charge dans ses
 serveurs jetables (erreur exacte avant toute mise en ligne) ; sur la VM, `synchro.sh` les garde à
 la construction de l'image (`/var/lib/deployer/bases-initiales/<nom>`, `base.py garder`) et
-`base.py lancer` les charge une seule fois, quand la base est créée (volume vide) ; en cas
-d'échec, la base à peine créée est effacée et la raison part dans le chat. Le tableau affiche le
-chargement comme les autres.
+`base.py lancer` les charge quand la base est créée (volume vide) ; en cas d'échec, la base à
+peine créée est effacée et la raison part dans le chat. Un fichier trop gros pour GitHub se coupe
+(`split -d`, morceaux `.00`, `.01`…) et se déclare sous son nom entier. Quand `"recharger_base"`
+change de valeur, `base_initiale` est rechargée dans la base en service, app arrêtée pendant ce
+temps, une fois par valeur (dernière valeur dans `/var/lib/deployer/bases-initiales/<nom>.recharge`) :
+la personne met sa base en ligne et la remplace sans administrateur. Le tableau affiche ces
+chargements comme les autres.
 
 Pour y mettre des données réelles ou volumineuses : tableau de bord, page de l'app, **Charger une base** (1000 Mo
 au plus, limite du relais) : `.sql`/`.sql.gz` pour MariaDB et MySQL (un export d'une seule base va

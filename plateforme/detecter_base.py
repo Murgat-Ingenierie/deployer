@@ -18,7 +18,7 @@ MOTEURS = [  # moteur, ce qui le trahit dans le code, les dépendances ou la con
     ("couchdb", r"image:\s*[\"']?couchdb|[\"'](nano|pouchdb)[\"']\s*:|\bcouchdb\b"),
     ("sqlite", r"[\"'](sqlite3|better-sqlite3)[\"']\s*:|\bsqlite3\.connect|\bsqlite:///|[\"']sqlite:|provider\s*=\s*\"sqlite\"|^sqlite3\b"),
 ]
-FICHIER_BASE = re.compile(r"\.(sql|sql\.gz|dump|sqlite3?|db|rdb|archive)$", re.I)
+FICHIER_BASE = re.compile(r"\.(sql|sql\.gz|dump|sqlite3?|db|rdb|archive)(\.\d{2,4})?$", re.I)  # .00, .01… : morceaux (split -d)
 INITDB = re.compile(r"[\"']?([\w./-]+?)/?:/docker-entrypoint-initdb\.d")  # montage d'un docker-compose
 CHARGE = re.compile(r"\b(?:mysql|mariadb|psql|sqlite3|mongorestore)\b[^\n]*?(?:<|-f|--file[= ]|\.read\s)\s*[\"']?([\w./-]+\.(?:sql|sql\.gz|dump|archive))")
 

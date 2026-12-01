@@ -143,9 +143,9 @@ ou `psycopg.connect(os.environ["DATABASE_URL"])`.
 
 ### La base fournie par le projet
 
-Si le projet apporte sa base (schéma, listes de référence, données de départ, export de taille
-raisonnable, fichier SQLite), garde ces fichiers dans le dépôt et liste-les, dans l'ordre, dans
-`deploy.json` :
+C'est le chemin normal pour mettre la base en ligne, sans personne d'autre : si le projet apporte
+sa base (schéma, listes de référence, données de départ, export complet, fichier SQLite), garde
+ces fichiers dans le dépôt, liste-les dans l'ordre dans `deploy.json`, et pousse :
 
 ```json
 {"base": "mariadb", "base_initiale": ["base/schema.sql", "base/donnees.sql.gz"]}
@@ -159,10 +159,20 @@ déploiement reprend les fichiers que le projet chargeait lui-même (dossier mon
 - Extensions : `.sql` ou `.sql.gz` (MariaDB, MySQL, PostgreSQL ; les mêmes règles qu'au
   chargement par le tableau, ci-dessous), `.dump` (pg_dump -Fc), `.archive` (mongodump), `.db`,
   `.sqlite`, `.sqlite3` (posé à l'emplacement de la base SQLite).
-- GitHub refuse un fichier de plus de 100 Mo : compresse en `.gz`. Au-delà d'environ 50 Mo, ou
-  pour des données personnelles réelles, passe par le tableau (ci-dessous), pas par le dépôt.
-- Ces fichiers ne se rechargent plus ensuite : une nouvelle version du schéma passe par l'app
-  (ses migrations), des données à remplacer par le tableau.
+- Gros export : compresse-le en `.gz` ; si le fichier dépasse 50 Mo (GitHub refuse 100 Mo),
+  coupe-le : `split -d -b 45M registre.sql.gz registre.sql.gz.` donne `registre.sql.gz.00`,
+  `.01`… ; pousse les morceaux (sans le fichier entier) et laisse `base/registre.sql.gz` dans la
+  liste : la plateforme les remet bout à bout. Pas de Git LFS.
+- **Remplacer plus tard les données en service** par celles du dépôt : mets à jour les fichiers,
+  et change la valeur de `"recharger_base"` dans `deploy.json` (par exemple la date du jour,
+  `"recharger_base": "2026-12-01"`), puis pousse. Au redéploiement, l'app est arrêtée, les
+  fichiers sont rechargés (les tables qu'ils contiennent remplacent celles du même nom : ce que
+  l'app y avait écrit depuis est perdu), puis elle redémarre. Une fois par valeur, même en échec :
+  corrige et change de nouveau la valeur pour réessayer. Ne le change que si la personne le veut.
+- Sans changement de `recharger_base`, les fichiers ne sont chargés qu'à la création de la base :
+  une nouvelle version du schéma passe par l'app (ses migrations).
+- Données personnelles sensibles (RH, santé…) : pas sur GitHub ; un administrateur les charge par
+  le tableau (ci-dessous).
 
 ### Créer le reste au démarrage
 
@@ -176,12 +186,12 @@ du déploiement. Au démarrage, l'app crée ce qui manque, sans rien écraser :
 
 `/healthz` répond 200 dès que l'app est prête, même base vide.
 
-### Mettre des données réelles ou volumineuses
+### Par le tableau de bord (administrateurs)
 
-Celles qui ne vont pas dans le dépôt (plus de 50 Mo, données personnelles, ou à recharger sur une
-base déjà en service) passent par le tableau de bord, jamais par l'image. N'écris ni écran
-d'import, ni script de chargement, ni conversion de collations, et ne demande pas de volume : la
-plateforme s'en charge.
+Pour ce qui ne doit pas aller sur GitHub (données personnelles sensibles), ou un chargement
+ponctuel, un administrateur peut aussi passer par le tableau de bord. Dans tous les cas, n'écris
+ni écran d'import, ni script de chargement, ni conversion de collations, et ne demande pas de
+volume : la plateforme s'en charge.
 
 1. Faire un export avec l'outil habituel, compressé en `.gz` s'il est gros (1000 Mo au plus) :
    - MariaDB ou MySQL : `mysqldump --single-transaction --routines --triggers <base> | gzip > export.sql.gz`
@@ -238,9 +248,9 @@ reste celui qui tourne :
    script), l'app le fait au démarrage (voir « Créer le reste au démarrage ») ;
 4. déclare `base` (et `base_initiale`) dans `deploy.json`, pousse : la plateforme redéploie
    d'elle-même ;
-5. les données de l'ancien serveur ne suivent pas seules : exporte-les, puis mets l'export dans
-   `base_initiale` s'il est petit et sans données personnelles, sinon fais-le charger par le
-   tableau (voir « Mettre des données réelles ou volumineuses »).
+5. les données de l'ancien serveur ne suivent pas seules : exporte-les et mets l'export dans
+   `base_initiale` (coupé s'il le faut) ; si la base existe déjà sur la plateforme, change aussi
+   `recharger_base` (voir « La base fournie par le projet »).
 
 ### Limites
 
@@ -287,8 +297,10 @@ reste celui qui tourne :
 
 ## 6. Dire à la personne ce qui reste à faire
 
-1. **Déployer** : si tu as le droit de lancer le workflow du dépôt `Murgat-Ingenierie/deployer`,
-   fais-le toi-même :
+1. **Déployer** : une app déjà en ligne se redéploie à chaque push sur son dépôt, base comprise
+   (rien à lancer). Le premier déploiement d'une nouvelle app est lancé par un administrateur : le
+   compte `claude-murgat` n'a que la lecture sur `Murgat-Ingenierie/deployer` (l'écriture y
+   donnerait la main sur le serveur). Un compte administrateur peut le lancer ainsi :
    `gh workflow run deployer.yml -R Murgat-Ingenierie/deployer -f depot=claude-murgat/<nom> -f acces=keycloak`,
    puis suis-le (`gh run list -R Murgat-Ingenierie/deployer --workflow deployer.yml`,
    `gh run watch <id> -R Murgat-Ingenierie/deployer`) ; son résumé dit la base repérée, ce que
@@ -303,8 +315,8 @@ reste celui qui tourne :
    valeurs dans la page de l'app, section « Clés et réglages » :
    https://tableau.apps.charlesmurgat.com/#/apps/<nom>. Donne-lui la liste exacte (nom, à quoi ça
    sert, où l'obtenir). Les valeurs restent sur le serveur : elles ne vont jamais sur GitHub.
-3. **Charger les données réelles ou volumineuses**, s'il y en a (celles qui ne sont pas dans
-   `base_initiale`) : faire l'export (partie 3), puis un administrateur le charge depuis la page
-   de l'app, bouton « Charger une base ». Donne-lui la commande d'export exacte pour sa base.
+3. **Les données** : elles sont dans `base_initiale`, chargées au déploiement ; pour les
+   remplacer plus tard, change `recharger_base` et pousse (partie 3). Seules des données
+   personnelles sensibles passent par un administrateur et le tableau.
 4. **Mettre à jour** plus tard : pousser les changements sur le même dépôt, c'est tout. La
    plateforme repère le nouveau commit et redéploie l'app d'elle-même en 5 à 10 minutes.

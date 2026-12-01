@@ -199,6 +199,8 @@ if bases is None or not all(isinstance(x, str) and re.fullmatch(r"mariadb|mysql|
 initiales = f.get("base_initiale") or []
 if not isinstance(initiales, list) or not all(isinstance(x, str) and re.fullmatch(r"(?!/)(?!.*\.\.)[A-Za-z0-9._/-]{1,200}", x) for x in initiales):
     refus("base_initiale invalide (chemins de fichiers du dépôt)")
+if not isinstance(f.get("recharger_base") or "", (str, int)) or len(str(f.get("recharger_base") or "")) > 100:
+    refus("recharger_base invalide (une valeur courte)")
 try:
     revue = datetime.date.fromisoformat(f.get("revue_avant", ""))
 except ValueError:

@@ -141,6 +141,7 @@ jobs:
               "memoire": d.get("memoire", 512),  # Mo, vérifié par verifier.sh (128 à 2048)
               "base": d.get("base"),  # moteur, liste de moteurs, sqlite:<chemin> ou null, vérifié par verifier.sh
               "base_initiale": d.get("base_initiale") or [],  # fichiers du dépôt chargés à la création de la base, vérifiés aussi
+              "recharger_base": d.get("recharger_base"),  # nouvelle valeur : base_initiale remplace les données en service
               "revue_avant": (datetime.date.today() + datetime.timedelta(days=182)).isoformat(),
           }
           with open(chemin, "w") as f:
