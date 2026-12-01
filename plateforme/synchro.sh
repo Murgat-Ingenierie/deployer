@@ -70,14 +70,14 @@ route() { # $1 nom, $2 voie
   echo "  routers:"
   case "$2" in
     publique) routeur "app-$1" "$hote" "app-$1" "securite" ;; # même adresse, sans Keycloak
-    reseau) # bureau ou VPN, puis Keycloak : via le relais, l'adresse du bureau ; en direct, une adresse privée
-      routeur "app-$1" "$hote && ClientIP(\`$relais\`)" "app-$1" "securite, reseau, prive"
-      routeur "app-$1-direct" "$hote && !ClientIP(\`$relais\`)" "app-$1" "securite, reseau-direct, prive" ;;
+    reseau) # bureau ou VPN, sans Keycloak : via le relais, l'adresse du bureau ; en direct, une adresse privée
+      routeur "app-$1" "$hote && ClientIP(\`$relais\`)" "app-$1" "securite, reseau"
+      routeur "app-$1-direct" "$hote && !ClientIP(\`$relais\`)" "app-$1" "securite, reseau-direct" ;;
     *) routeur "app-$1" "$hote" "app-$1" "securite, prive" ;;
   esac
   # /oauth2/ sur l'adresse de l'app : /oauth2/userinfo, et /oauth2/sign_out qui ferme la session de
   # la plateforme et celle de Keycloak. Priorité haute : passe avant les règles de l'app.
-  [ "$2" != publique ] && [ "$mode_prive" = keycloak ] && routeur "app-$1-oauth2" "$hote && PathPrefix(\`/oauth2/\`)" oauth2-proxy securite 1000
+  [ "$2" != publique ] && [ "$2" != reseau ] && [ "$mode_prive" = keycloak ] && routeur "app-$1-oauth2" "$hote && PathPrefix(\`/oauth2/\`)" oauth2-proxy securite 1000
   cat <<EOF
   services:
     app-$1:

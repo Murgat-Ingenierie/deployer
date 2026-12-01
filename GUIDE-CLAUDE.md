@@ -35,7 +35,7 @@ régler (la plateforme la fournit). Si l'app en a déjà une, fais-lui accepter 
   `{"email": …, "groups": […]}`. Les rôles n'y servent qu'à l'affichage : ce qui doit rester
   réservé se vérifie côté serveur.
 - Déconnexion : un lien vers `/oauth2/sign_out` (ferme la session de la plateforme et de Keycloak).
-- En local et pour une app publique, rien de tout cela n'existe : la personne est traitée comme
+- En local, et pour une app publique ou réservée au bureau et au VPN, rien de tout cela n'existe : la personne est traitée comme
   non connectée. Pour essayer en local : `curl -H 'X-Auth-Request-Email: moi@exemple.fr' …`.
 - Le README de l'app le dit dans une section « Connexion », pour qu'une prochaine modification
   ne recode pas de connexion.
@@ -95,7 +95,7 @@ connexion Keycloak dans le navigateur.
    https://tableau.apps.charlesmurgat.com/#/deployer ; sinon, ouvrir
    https://github.com/Murgat-Ingenierie/deployer/actions/workflows/deployer.yml et cliquer
    « Run workflow ». Saisir `claude-murgat/<nom>`, choisir l'accès : `keycloak` (les salariés,
-   après connexion), `reseau` (les salariés au bureau ou sur le VPN, après connexion) ou `public`
+   après connexion), `reseau` (le bureau et le VPN, sans connexion) ou `public`
    (tout Internet, sans connexion). Valider. L'app est en ligne en
    5 à 10 minutes, sans rien d'autre à valider.
 2. **Renseigner les réglages**, s'il y en a (rien pour Keycloak : connexion, rôles et annuaire

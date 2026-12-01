@@ -337,8 +337,8 @@
     supprimer: { bouton: 'Supprimer', demande: 'Suppression demandée', titre: n => `Supprimer ${n} ?`,
                  texte: "L'app est retirée de la plateforme et son adresse ne répond plus. Ses données restent sur le serveur. Pour la retrouver, il faudra la redéployer avec « Déployer une app »." },
   };
-  const POUR = { auto: 'pour les salariés connectés', reseau: 'pour les salariés au bureau ou sur le VPN', publique: 'pour tout le monde, sans connexion' };
-  const QUI_PEUT = { auto: 'Les salariés, après connexion Keycloak', reseau: 'Les salariés au bureau ou sur le VPN, après connexion Keycloak', publique: 'Tout le monde, sans connexion' };
+  const POUR = { auto: 'pour les salariés connectés', reseau: 'pour le bureau et le VPN, sans connexion', publique: 'pour tout le monde, sans connexion' };
+  const QUI_PEUT = { auto: 'Les salariés, après connexion Keycloak', reseau: 'Le bureau et le VPN, sans connexion', publique: 'Tout le monde, sans connexion' };
   const SERVICES = { traefik: 'Aiguillage des adresses (Traefik)', 'oauth2-proxy': 'Connexion des salariés (oauth2-proxy)',
  'deployer-redis': 'Sessions de connexion (Redis)',
                      'deployer-tableau': 'Ce tableau de bord' };
@@ -682,7 +682,7 @@
       el('datalist', { id: 'depots' }, (etat.depots || []).map(d => el('option', { value: d }, deployes.has(d) ? 'déjà en ligne' : ''))),
       el('fieldset', {}, el('legend', {}, el('strong', {}, "Qui pourra l'ouvrir")),
         choix('keycloak', 'Les salariés', 'après connexion Keycloak, depuis Internet, sans VPN'),
-        choix('reseau', 'Les salariés au bureau ou sur le VPN', "après connexion Keycloak, seulement depuis le réseau de l'entreprise ou le VPN"),
+        choix('reseau', 'Le bureau et le VPN', "sans connexion, seulement depuis le réseau de l'entreprise ou le VPN"),
         choix('public', 'Tout le monde', 'sans connexion, depuis Internet')),
       el('div', { class: 'gerer' }, el('button', { type: 'submit', class: 'bouton bouton--plein', dataset: { cle: 'lancer' } }, 'Déployer')));
   }
@@ -795,7 +795,7 @@
     suiviEl.dataset.issue = issue;
     suiviEl.querySelector('.suivi__titre').textContent = { 'en-cours': `Déploiement de ${nom} en cours`, reussi: `${nom} est en ligne.`,
       echec: `Le déploiement de ${nom} a échoué.`, annule: `Le déploiement de ${nom} a été annulé.` }[issue];
-    suiviEl.querySelector('.suivi__sous-titre').textContent = `${suivi.depot}, ${{ public: 'ouverte à tout le monde', reseau: 'pour les salariés au bureau ou sur le VPN' }[suivi.acces] || 'pour les salariés connectés'}. Lancé à ${heure.format(new Date(suivi.debut))}.`;
+    suiviEl.querySelector('.suivi__sous-titre').textContent = `${suivi.depot}, ${{ public: 'ouverte à tout le monde', reseau: 'réservée au bureau et au VPN' }[suivi.acces] || 'pour les salariés connectés'}. Lancé à ${heure.format(new Date(suivi.debut))}.`;
     for (const li of suiviEl.querySelectorAll('.etape')) {
       const etatLi = etatEtape(li.dataset.nom, d), e = ((d && d.etapes) || []).find(x => x.nom === li.dataset.nom);
       li.dataset.etat = etatLi;

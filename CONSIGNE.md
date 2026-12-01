@@ -16,7 +16,7 @@ Chaque app est lancée exactement ainsi :
 
 HTTPS, nom de domaine, connexion des utilisateurs et routage sont gérés par la plateforme. N'ajoute ni certificat, ni écran de connexion, ni étiquette `traefik`.
 
-Sauf pour une app publique, la personne est déjà connectée par Keycloak quand elle atteint l'app. Chaque requête porte ces en-têtes, posés par la plateforme et impossibles à imiter (absents pour une app publique) :
+Sauf pour une app publique ou réservée au réseau de l'entreprise (sans connexion l'une et l'autre), la personne est déjà connectée par Keycloak quand elle atteint l'app. Chaque requête porte ces en-têtes, posés par la plateforme et impossibles à imiter (absents pour une app publique ou réservée au réseau) :
 
 - `X-Auth-Request-Email` : son e-mail ;
 - `X-Auth-Request-Groups` : ses rôles Keycloak, `role:<rôle>` pour un rôle du realm et `role:<client>:<rôle>` pour un rôle de client (ex. `role:compta`). L'en-tête peut être répété ou réunir plusieurs valeurs séparées par des virgules : lis toutes ses valeurs et découpe-les sur les virgules.

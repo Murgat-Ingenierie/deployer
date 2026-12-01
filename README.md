@@ -11,8 +11,8 @@ Stratégie : [document partagé](https://claude.ai/artifact/5SdrWhAVJyC9ZmNaBusm
    **Run workflow** : saisir le nom du dépôt, choisir l'accès, valider :
    - `keycloak` (par défaut) : `https://<nom du dépôt>.apps.charlesmurgat.com`, pour les salariés
      après connexion, depuis Internet sans VPN ;
-   - `reseau` : la même adresse, pour les salariés après connexion, mais seulement depuis le réseau de
-     l'entreprise ou le VPN (adresses publiques du bureau, `IP_ENTREPRISE` dans `plateforme/config.env`,
+   - `reseau` : la même adresse, sans connexion, mais seulement depuis le réseau de l'entreprise ou
+     le VPN (adresses publiques du bureau, `IP_ENTREPRISE` dans `plateforme/config.env`,
      ou adresse privée) ; ailleurs, la page répond « Forbidden ». Le VPN compte s'il sort par le bureau ;
    - `public` : la même adresse, ouverte à tout Internet sans connexion.
 3. Le code est d'abord passé à gitleaks (un secret écrit dans le code bloque le déploiement).
@@ -47,7 +47,7 @@ la nouvelle version est en ligne 5 à 10 minutes après l'envoi. Le bouton reste
 Une app n'a rien à configurer dans Keycloak : la plateforme connecte les salariés et transmet l'e-mail
 de la personne dans l'en-tête `X-Auth-Request-Email` et ses rôles dans `X-Auth-Request-Groups`
 (`role:<rôle>`, `role:<client>:<rôle>`), retirés des requêtes venues d'Internet et absents pour une
-app publique. Sur l'adresse de chaque app protégée, `/oauth2/userinfo` donne la même identité au
+app publique ou réservée au réseau. Sur l'adresse de chaque app protégée, `/oauth2/userinfo` donne la même identité au
 navigateur et `/oauth2/sign_out` déconnecte de toutes les apps (tableau compris) et de Keycloak. La session est revérifiée auprès de Keycloak dès qu'elle a plus de 10 secondes :
 rôles à jour, et une déconnexion faite ailleurs (console Keycloak, compte désactivé) coupe l'accès
 en quelques secondes ; le tableau (Réglages) montre les rôles reçus. La plateforme fournit

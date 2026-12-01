@@ -13,7 +13,7 @@ on:
         required: true
         type: string
       acces:
-        description: "Qui peut ouvrir l'app : keycloak = les salariés, après connexion ; reseau = les salariés au bureau ou sur le VPN, après connexion ; public = tout Internet, sans connexion"
+        description: "Qui peut ouvrir l'app : keycloak = les salariés, après connexion ; reseau = le bureau et le VPN, sans connexion ; public = tout Internet, sans connexion"
         type: choice
         options: [keycloak, reseau, public]
         default: keycloak
