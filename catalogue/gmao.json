@@ -1,7 +1,7 @@
 {
   "nom": "gmao",
   "depot": "claude-murgat/gmao",
-  "commit": "1a78605a48a772d43c4b0167504586e98d1e165c",
+  "commit": "213d8eb1cf6596ecbbf31d4b8e04b231936bcff9",
   "voie": "auto",
   "donnees": true,
   "proprietaire": "MurgatAdmin",
@@ -73,5 +73,6 @@
       "description": "dossier des données ; inutile, /data est fixé par l'image"
     }
   ],
-  "revue_avant": "2027-05-31"
+  "memoire": 512,
+  "revue_avant": "2027-06-01"
 }
