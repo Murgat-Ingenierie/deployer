@@ -1,0 +1,10 @@
+{
+  "nom": "essai-base",
+  "image": "local/essai-base:1",
+  "voie": "auto",
+  "donnees": false,
+  "memoire": 512,
+  "base": "mariadb",
+  "variables": [],
+  "revue_avant": "2027-05-30"
+}
