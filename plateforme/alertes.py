@@ -87,7 +87,7 @@ lignes = subprocess.run(commande, capture_output=True, text=True, timeout=30).st
 if lignes and lignes[-1].startswith("-- cursor: "):
     etat["curseur"] = lignes.pop()[len("-- cursor: "):]
 RAISONS = [(r"construction de l'image impossible|image introuvable|l'image doit déclarer|étiquette traefik", "construction"),
-           (r"récupération de .* impossible", "depot"), (r"le conteneur ne démarre pas", "demarrage")]
+           (r"récupération de .* impossible", "depot"), (r"le conteneur ne démarre pas|^\S+ : base : ", "demarrage")]
 for ligne in lignes:
     texte = ligne[20:] if re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ", ligne) else ""
     if m := re.fullmatch(rf"({NOM}) : publiée \(voie \w+\)", texte):

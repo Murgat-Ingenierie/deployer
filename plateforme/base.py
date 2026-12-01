@@ -86,6 +86,9 @@ def variables(nom, moteurs, mdp):
 
 def demarrer(conteneur, moteur, reseau, mdp, db, volume=None, etiquettes=()):
     image, _, uid, donnees, tmpfs = MOTEURS[moteur]
+    if moteur == "mongodb" and "avx" not in open("/proc/cpuinfo").read().split():
+        raise RuntimeError("MongoDB demande un processeur avec AVX, que ce serveur n'expose pas : dans l'hyperviseur, "
+                           "régler le type de processeur de la VM sur « host », puis la redémarrer")
     args = ["run", "-d", "--name", conteneur, "--network", reseau, "--network-alias", moteur, "--user", f"{uid}:{uid}",
             "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
             "--memory", "512m", "--cpus", "1", "--pids-limit", "256"]
@@ -105,8 +108,8 @@ def demarrer(conteneur, moteur, reseau, mdp, db, volume=None, etiquettes=()):
 
 
 def attendre(conteneur, moteur, mdp, secondes=180):
-    fin = time.time() + secondes
-    while time.time() < fin:
+    fin, arret = time.time() + secondes, ("exited", "restarting", "dead")
+    while time.time() < fin and (etat := docker("inspect", "-f", "{{.State.Status}}", conteneur).stdout.strip()) not in arret:
         if docker("exec", *test_pret(moteur, conteneur, mdp)).returncode == 0:
             if moteur == "couchdb":  # bases système d'un nœud seul, sinon CouchDB 3 les réclame sans cesse
                 for b in ("_users", "_replicator"):
@@ -114,7 +117,8 @@ def attendre(conteneur, moteur, mdp, secondes=180):
             return
         time.sleep(2)
     journal = docker("logs", "--tail", "5", conteneur)
-    raise RuntimeError(f"le serveur {moteur} ne répond pas après {secondes} s : {(journal.stdout + journal.stderr).strip()[-300:]}")
+    cause = "s'est arrêté" if etat in arret else f"ne répond pas après {secondes} s"
+    raise RuntimeError(f"le serveur {moteur} {cause} : {(journal.stdout + journal.stderr).strip()[-300:]}")
 
 
 def mot_de_passe(nom):

@@ -4,7 +4,7 @@
   "voie": "auto",
   "donnees": false,
   "memoire": 256,
-  "base": ["mysql", "mongodb", "redis", "couchdb"],
+  "base": ["mysql", "redis", "couchdb"],
   "variables": [],
   "revue_avant": "2027-05-30"
 }
