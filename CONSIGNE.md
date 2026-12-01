@@ -71,6 +71,16 @@ Une app qui lit les comptes Keycloak (API d'administration) utilise exactement l
      - Données existantes : un export (`mysqldump --single-transaction nemo | gzip > export.sql.gz`), chargé par un administrateur depuis https://tableau.apps.charlesmurgat.com/#/apps/nemo (bouton « Charger une base ») ; jamais dans le dépôt.
      - Détails : partie 3 de `GUIDE-CLAUDE.md`, dépôt `Murgat-Ingenierie/deployer`.
      ```
+   - `CLAUDE.md` (lu d'office par le Claude de la personne qui reprendra l'app) : crée-le s'il manque ; s'il existe, ajoute seulement cette section si elle n'y est pas, adaptée à l'app (la ligne sur la base seulement si elle en a une), et corrige ce qui la contredit (une base décrite comme lancée dans le conteneur, une connexion à coder…) :
+
+     ```markdown
+     ## Plateforme Charles Murgat
+
+     Cette app est mise en ligne par la plateforme du dépôt `Murgat-Ingenierie/deployer` : avant de toucher à la connexion, à la base de données ou au déploiement, lis son `GUIDE-CLAUDE.md` (ne modifie pas ce dépôt-là).
+     - Connexion : fournie par la plateforme (en-têtes `X-Auth-Request-Email` et `X-Auth-Request-Groups`) ; ne code aucune connexion.
+     - Base de données : MariaDB fournie par la plateforme (variables `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`) ; n'installe aucun serveur de base dans l'app. Les données existantes ne passent ni par le dépôt ni par une commande sur le serveur : un export est chargé depuis le tableau de bord (README, « Base de données »).
+     - Mise à jour : pousser sur ce dépôt suffit, la plateforme redéploie seule.
+     ```
    - `.env.example` : une ligne `NOM=` par variable de `variables`, sans valeur, précédée d'un commentaire qui reprend sa description ;
    - `.gitignore` : ajoute `.env` et les dépendances installées localement s'ils n'y sont pas.
    Ne recopie jamais une vraie valeur trouvée dans un fichier `.env` : seulement le nom de la variable.

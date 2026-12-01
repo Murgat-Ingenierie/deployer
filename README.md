@@ -125,8 +125,10 @@ Sa partie 3 explique la base de données à l'agent de la personne : déclaratio
 variables de connexion, schéma créé au démarrage, export puis « Charger une base », migration d'une
 app qui embarquait son serveur. Au déploiement, la plateforme complète de toute façon `README.md`
 et `.env.example` s'ils manquent, et écrit dans le README de chaque app qui a une base une section
-« Base de données » (serveur fourni, variables, chargement des données) : un agent qui reprend
-l'app plus tard la trouve dans le dépôt, même sans le guide.
+« Base de données » (serveur fourni, variables, chargement des données). Elle ajoute aussi au
+`CLAUDE.md` de l'app (lu d'office par Claude Code) une section « Plateforme Charles Murgat » qui
+renvoie à ce guide, et corrige ce qui la contredit : le Claude de la personne sait comment marche
+la plateforme dès sa session suivante, sans skill ni consigne, pourvu qu'il puisse lire ce dépôt.
 Les clés et mots de passe ne passent jamais par GitHub : un administrateur les colle dans le
 tableau de bord (page de l'app, « Clés et réglages ») et le serveur les garde.
 
