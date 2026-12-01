@@ -61,6 +61,10 @@ de `mongodump` pour MongoDB (ramenée dans la base de l'app), `dump.rdb` pour Re
 SQLite (l'ancien est gardé). Envoi avec sa progression, app arrêtée pendant l'import, puis résultat ou erreur exacte.
 CouchDB : pas de fichier, répliquer depuis l'ancienne base.
 
+MongoDB (5 et plus) exige l'instruction AVX : la VM actuelle (processeur « QEMU Virtual CPU » générique)
+ne l'expose pas, et la publication d'une app MongoDB échoue avec cette raison. Correctif : dans
+l'hyperviseur, type de processeur de la VM sur `host`, puis redémarrage de la VM.
+
 ## Mettre à jour une app
 
 Pousser les changements sur le dépôt de l'app (branche principale) suffit : toutes les 5 minutes,
