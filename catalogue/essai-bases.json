@@ -1,0 +1,10 @@
+{
+  "nom": "essai-bases",
+  "image": "local/essai-bases:1",
+  "voie": "auto",
+  "donnees": false,
+  "memoire": 256,
+  "base": ["mysql", "mongodb", "redis", "couchdb"],
+  "variables": [],
+  "revue_avant": "2027-05-30"
+}
