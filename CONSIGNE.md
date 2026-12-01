@@ -60,7 +60,16 @@ Une app qui lit les comptes Keycloak (API d'administration) utilise exactement l
    - `memoire` : la mémoire maximale de l'app, en Mo. 512 sauf besoin réel (Java, traitement d'images ou de gros fichiers, modèle chargé en mémoire…), 2048 au plus ; dis pourquoi dans `remarques`. Le serveur n'a que 4 Go pour toutes les apps.
 4. **Les modifications minimales du code** : écouter sur `PORT` (8080 par défaut), ajouter `/healthz`, écrire les données dans `DATA_DIR` (défaut `/data`), lire les secrets dans des variables d'environnement, désactiver tout mode debug. Une clé ou un mot de passe écrit en dur dans le code passe dans une variable d'environnement, déclarée dans `variables`. Si l'app a sa propre connexion (OIDC, Keycloak, page de login…), garde-la mais fais-lui accepter l'en-tête : quand `X-Auth-Request-Email` est présent, la personne est connectée avec cet e-mail et les rôles de `X-Auth-Request-Groups` (une vérification de rôle porte sur eux), sans redirection ni appel à Keycloak, et son bouton de déconnexion mène à `/oauth2/sign_out` ; sans l'en-tête, rien ne change. Une connexion faite dans le navigateur (keycloak-js, oidc-client…) se retire : l'identité vient de `/oauth2/userinfo`. Les variables propres à cette connexion (client OIDC, adresse de redirection…) deviennent facultatives, avec la description « inutile derrière la plateforme ».
 5. **La documentation du dépôt**, en français et courte, sans rien inventer :
-   - `README.md` : s'il manque ou ne dit pas à quoi sert l'app, écris-le (à quoi elle sert, pour qui, comment s'en servir, réglages à renseigner) ; s'il existe, ajoute seulement ce qui manque. Si l'app se sert de l'identité de la personne, une section « Connexion » dit que la plateforme s'en charge (en-têtes `X-Auth-Request-Email` et `X-Auth-Request-Groups`, `/oauth2/userinfo`, déconnexion par `/oauth2/sign_out`) et qu'il ne faut pas ajouter de connexion Keycloak dans l'app ;
+   - `README.md` : s'il manque ou ne dit pas à quoi sert l'app, écris-le (à quoi elle sert, pour qui, comment s'en servir, réglages à renseigner) ; s'il existe, ajoute seulement ce qui manque. Si l'app se sert de l'identité de la personne, une section « Connexion » dit que la plateforme s'en charge (en-têtes `X-Auth-Request-Email` et `X-Auth-Request-Groups`, `/oauth2/userinfo`, déconnexion par `/oauth2/sign_out`) et qu'il ne faut pas ajouter de connexion Keycloak dans l'app. Si l'app a une base (`base`), une section « Base de données » le dit pour son moteur, en quelques lignes, par exemple :
+
+     ```markdown
+     ## Base de données
+
+     Le serveur MariaDB est fourni par la plateforme : ne l'installe pas dans l'app (ni dans le Dockerfile, ni au démarrage, ni dans un docker-compose).
+     - L'app s'y connecte avec `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` et `DB_PASSWORD`, fournies par la plateforme (base `nemo`).
+     - La base est vide au premier lancement : l'app crée ses tables au démarrage.
+     - Données existantes : un export (`mysqldump --single-transaction nemo | gzip > export.sql.gz`), chargé par un administrateur depuis https://tableau.apps.charlesmurgat.com/#/apps/nemo (bouton « Charger une base ») ; jamais dans le dépôt.
+     ```
    - `.env.example` : une ligne `NOM=` par variable de `variables`, sans valeur, précédée d'un commentaire qui reprend sa description ;
    - `.gitignore` : ajoute `.env` et les dépendances installées localement s'ils n'y sont pas.
    Ne recopie jamais une vraie valeur trouvée dans un fichier `.env` : seulement le nom de la variable.

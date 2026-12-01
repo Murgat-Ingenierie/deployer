@@ -63,12 +63,12 @@ def test_pret(moteur, conteneur, mdp):
 
 def variables(nom, moteurs, mdp):
     db, v = nom_base(nom), {}
-    sql = next((m for m in moteurs if m in SQL), None)
-    if sql:
+    for sql in (m for m in moteurs if m in SQL):  # DB_* et DATABASE_URL : le premier moteur SQL de la liste
         port, user = MOTEURS[sql][1], "app" if sql == "postgres" else "root"
         schema = "postgresql" if sql == "postgres" else "mysql"
-        v.update(DATABASE_URL=f"{schema}://{user}:{mdp}@{sql}:{port}/{db}", DB_HOST=sql, DB_PORT=str(port), DB_NAME=db,
-                 DB_DATABASE=db, DB_USER=user, DB_USERNAME=user, DB_PASSWORD=mdp, DB_PASS=mdp)
+        if "DB_HOST" not in v:
+            v.update(DATABASE_URL=f"{schema}://{user}:{mdp}@{sql}:{port}/{db}", DB_HOST=sql, DB_PORT=str(port), DB_NAME=db,
+                     DB_DATABASE=db, DB_USER=user, DB_USERNAME=user, DB_PASSWORD=mdp, DB_PASS=mdp)
         if sql == "postgres":
             v.update(PGHOST=sql, PGPORT=str(port), PGUSER=user, PGPASSWORD=mdp, PGDATABASE=db)
         else:

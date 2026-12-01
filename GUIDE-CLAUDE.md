@@ -1,6 +1,6 @@
 ---
 name: publier-app
-description: Faire et mettre en ligne une app web pour l'équipe Charles Murgat — connexion Keycloak fournie par la plateforme (n'en coder aucune), dépôt GitHub privé dans claude-murgat, documenté, sans aucun secret, puis bouton « Déployer ». À utiliser dès que la personne crée, modifie, publie, met en ligne ou partage une app pour l'équipe.
+description: Faire et mettre en ligne une app web pour l'équipe Charles Murgat — connexion Keycloak et serveur de base de données fournis par la plateforme (n'en coder ni n'en installer aucun), dépôt GitHub privé dans claude-murgat, documenté, sans aucun secret, puis bouton « Déployer » ; données existantes chargées par le tableau de bord. À utiliser dès que la personne crée, modifie, publie, met en ligne ou partage une app pour l'équipe, ou veut y brancher, migrer ou charger une base de données.
 ---
 
 # Publier une app sur la plateforme Charles Murgat
@@ -15,9 +15,10 @@ Elle n'est peut-être pas développeuse : fais le maximum toi-même, explique si
   bureau ne peut pas être publiée ici : dis-le.
 - Toute clé d'API, tout mot de passe ou jeton passe par une variable d'environnement
   (`process.env.NOM`, `os.environ["NOM"]`), jamais en dur dans le code. Corrige le code si besoin.
-- Si l'app garde des données (fichiers, base SQLite…), elle les écrit dans un dossier donné par
+- Si l'app garde des fichiers (ou une base SQLite), elle les écrit dans un dossier donné par
   la variable `DATA_DIR`.
-- Connexion des utilisateurs : voir la partie suivante, elle est fournie par la plateforme.
+- Connexion des utilisateurs et base de données : voir les parties 2 et 3, la plateforme les
+  fournit.
 
 ## 2. Connexion, rôles et déconnexion : fournis par la plateforme
 
@@ -62,33 +63,177 @@ Liste des comptes Keycloak (annuaire), pour une app qui en a besoin : variables 
 Le déploiement refuse une app qui renvoie encore vers sa propre connexion, ou qui embarque une
 connexion Keycloak dans le navigateur.
 
-## 3. Préparer le dépôt
+## 3. Base de données : le serveur est fourni par la plateforme
+
+La plateforme fait tourner le serveur de base de l'app à côté d'elle et garde ses données sur le
+serveur. **N'installe aucun serveur de base dans l'app** : ni dans un `Dockerfile`, ni dans un
+script de démarrage, ni comme service d'un `docker-compose.yml`. Le déploiement refuse une image
+qui contient `mysqld`, `mariadbd`, `postgres`, `mongod`, `redis-server` ou `couchdb`. Un client
+(`mysql`, `psql`…) reste permis.
+
+### Déclarer la base
+
+Dans `deploy.json`, à la racine du dépôt, avec seulement ce champ (la plateforme complète le
+reste) : `{"base": "mariadb"}`. Un moteur, ou une liste comme `{"base": ["postgres", "redis"]}` :
+
+| `base` | Serveur fourni | Nom d'hôte |
+|---|---|---|
+| `mariadb` | MariaDB 11.8, compatible MySQL | `mariadb` |
+| `mysql` | MySQL 8.4 | `mysql` |
+| `postgres` | PostgreSQL 17 | `postgres` |
+| `mongodb` | MongoDB 8.0 (pas encore disponible, voir « Limites ») | `mongodb` |
+| `redis` | Redis 8, données gardées | `redis` |
+| `couchdb` | CouchDB 3.5 | `couchdb` |
+| `sqlite:<fichier>` | fichier SQLite dans `DATA_DIR` (`/data`), pas de serveur | — |
+
+Sans `deploy.json`, la plateforme déduit la base du code au déploiement ; la déclarer évite toute
+erreur (MariaDB ou MySQL, par exemple). Une base qui existe déjà ailleurs (serveur de
+l'entreprise que l'app atteint par un réglage) ne se déclare pas : l'app garde son réglage.
+
+### Se connecter
+
+L'app lit les variables que la plateforme lui donne. Ce ne sont pas des réglages : ne les déclare
+pas dans `.env.example` comme valeurs à fournir, et n'écris jamais de mot de passe de base dans
+le code.
+
+- MariaDB ou MySQL : `DB_HOST` (`mariadb` ou `mysql`), `DB_PORT` (3306), `DB_NAME`, `DB_USER`
+  (`root`), `DB_PASSWORD` ; aussi `DATABASE_URL` (`mysql://root:…@mariadb:3306/<base>`),
+  `DB_PASS`, `DB_USERNAME`, `DB_DATABASE`, et `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`,
+  `MYSQL_PASSWORD`, `MYSQL_DATABASE`.
+- PostgreSQL : les mêmes `DB_*` et `DATABASE_URL` (`postgresql://app:…@postgres:5432/<base>`,
+  utilisateur `app`), et `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`.
+- MongoDB : `MONGODB_URI` (aussi `MONGODB_URL`, `MONGO_URL`),
+  `mongodb://root:…@mongodb:27017/<base>?authSource=admin`.
+- Redis : `REDIS_URL` (`redis://:…@redis:6379/0`), `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`.
+- CouchDB : `COUCHDB_URL` (`http://admin:…@couchdb:5984`), `COUCHDB_USER`, `COUCHDB_PASSWORD`.
+
+`<base>` est le nom de l'app, tirets changés en `_` (`suivi-conges` donne `suivi_conges`). Avec
+plusieurs moteurs SQL, `DB_*` et `DATABASE_URL` désignent le premier de la liste. L'utilisateur
+a tous les droits sur son serveur : l'app peut créer d'autres bases, mais ne crée ni utilisateur
+ni mot de passe. La base n'est joignable que par l'app, ni depuis Internet ni depuis un poste.
+
+PHP (PDO) :
+
+```php
+$pdo = new PDO(
+    sprintf('mysql:host=%s;port=%s;dbname=%s;charset=utf8mb4', getenv('DB_HOST'), getenv('DB_PORT'), getenv('DB_NAME')),
+    getenv('DB_USER'), getenv('DB_PASSWORD'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
+);
+```
+
+Node : `mysql.createPool({ uri: process.env.DATABASE_URL })` (mysql2) ou
+`new pg.Pool({ connectionString: process.env.DATABASE_URL })`. Python :
+`pymysql.connect(host=os.environ["DB_HOST"], port=int(os.environ["DB_PORT"]), user=os.environ["DB_USER"], password=os.environ["DB_PASSWORD"], database=os.environ["DB_NAME"])`
+ou `psycopg.connect(os.environ["DATABASE_URL"])`.
+
+### Créer le schéma au démarrage
+
+La base est **vide** au premier lancement, et pendant la vérification du déploiement. Au
+démarrage, l'app crée ce qui manque, sans rien écraser :
+- ses tables : `CREATE TABLE IF NOT EXISTS …`, ou son outil de migration (`prisma migrate
+  deploy`, Alembic, Doctrine, Knex…) ;
+- ses autres bases, par exemple une seconde base nommée par un réglage :
+  `CREATE DATABASE IF NOT EXISTS …` ;
+- ses données de départ (listes de référence), seulement si la table est vide.
+
+`/healthz` répond 200 dès que l'app est prête, même base vide.
+
+### Mettre des données existantes
+
+Les données ne passent **jamais** par le dépôt ni par l'image. N'écris ni écran d'import, ni
+script de chargement, ni conversion de collations, et ne demande pas de volume : la plateforme
+s'en charge.
+
+1. Faire un export avec l'outil habituel, compressé en `.gz` s'il est gros (1000 Mo au plus) :
+   - MariaDB ou MySQL : `mysqldump --single-transaction --routines --triggers <base> | gzip > export.sql.gz`
+     (`mariadb-dump` pour MariaDB ; plusieurs bases : `--databases base1 base2`). Un export
+     phpMyAdmin convient aussi.
+   - PostgreSQL : `pg_dump -Fc <base> > export.dump`, ou `pg_dump <base> | gzip > export.sql.gz`.
+   - MongoDB : `mongodump --db <base> --archive=export.archive --gzip`.
+   - Redis : le fichier `dump.rdb` (après `redis-cli save`).
+   - SQLite : le fichier de la base, app arrêtée.
+2. Un administrateur du tableau de bord (la personne elle-même si elle l'est) ouvre
+   https://tableau.apps.charlesmurgat.com/#/apps/<nom>, section « Base de données », clique
+   « Charger une base » (« Charger dans <moteur> » si l'app en a plusieurs), choisit le fichier
+   et confirme. L'envoi montre sa progression, l'app est arrêtée pendant le chargement puis
+   redémarre, et le résultat s'affiche, avec l'erreur exacte en cas d'échec.
+
+Ce que la plateforme fait du fichier :
+- MariaDB ou MySQL : l'export d'une seule base va dans celle de l'app, quel que soit son nom
+  d'origine ; l'export de plusieurs bases (`--databases`, `--all-databases`) les recrée sous leur
+  nom ; les bases système (`mysql`, `sys`…) sont ignorées ; les `DEFINER` sont retirés ; les
+  collations MySQL 8 (`utf8mb4_0900_*`) deviennent `utf8mb4_unicode_ci` pour MariaDB ; les tables
+  de l'export remplacent celles du même nom.
+- PostgreSQL : dans la base de l'app, sans les propriétaires, rôles et droits de l'ancien serveur.
+- MongoDB : les collections de l'archive vont dans la base de l'app.
+- Redis : le fichier remplace toutes les données.
+- SQLite : le fichier remplace la base ; l'ancienne est gardée à côté (`.avant-import`).
+
+Une reprise qui demande un script (ancien logiciel, base de transit à transformer…) se fait en
+local, sur le même moteur ; on charge ensuite l'export du résultat. Rien ne s'exécute à la main
+sur le serveur.
+
+### Essayer en local
+
+Le même serveur, avec Docker, puis l'app lancée avec les mêmes variables :
+
+```sh
+docker run -d --name base-locale -p 127.0.0.1:3306:3306 -e MARIADB_ROOT_PASSWORD=local -e MARIADB_DATABASE=<base> mariadb:11.8
+DB_HOST=127.0.0.1 DB_PORT=3306 DB_NAME=<base> DB_USER=root DB_PASSWORD=local <commande qui lance l'app>
+```
+
+PostgreSQL : image `postgres:17`, avec `POSTGRES_USER=app`, `POSTGRES_PASSWORD=local` et
+`POSTGRES_DB=<base>`, port 5432.
+
+### Si l'app lance déjà son propre serveur
+
+La plateforme le remplace aussi au déploiement, mais fais-le dans le dépôt, pour que le code
+reste celui qui tourne :
+1. retire le serveur : paquets du `Dockerfile` (`mariadb-server`, `mysql-server`, `postgresql`…),
+   lignes du script de démarrage (`mariadb-install-db`, `mysqld` ou `mariadbd &`, `pg_ctl`,
+   création d'utilisateurs, fichier de mot de passe), service du `docker-compose.yml` ;
+2. fais lire à l'app les variables ci-dessus ; si elle lit déjà des noms de la liste (`DB_HOST`,
+   `DB_PASS`…), ne change rien ;
+3. fais faire à l'app, au démarrage, ce que le script faisait dans la base : tables, autres
+   bases, données de départ (voir « Créer le schéma au démarrage ») ;
+4. déclare `base` dans `deploy.json`, pousse : la plateforme redéploie d'elle-même ;
+5. les données de l'ancien serveur ne suivent pas seules : exporte-les et fais-les charger (voir
+   « Mettre des données existantes »).
+
+### Limites
+
+- Chaque serveur de base a 512 Mo de mémoire, en plus de celle de l'app.
+- MongoDB n'est pas encore disponible : le processeur du serveur actuel ne le permet pas. À ce
+  jour, prends PostgreSQL ou parles-en à un administrateur.
+- CouchDB : pas de chargement de fichier ; la reprise se fait par réplication, avec un
+  administrateur.
+- Aucun accès direct à la base (client SQL, phpMyAdmin) : on consulte et corrige les données par
+  l'app.
+
+## 4. Préparer le dépôt
 
 - `README.md`, en français : à quoi sert l'app, pour qui, comment s'en servir, et la liste de ses
   réglages (nom de la variable, à quoi elle sert, où obtenir la valeur, par exemple « compte
   gratuit sur openweathermap.org »).
 - `.env.example` : une ligne `NOM=` par variable, sans valeur, avec un commentaire au-dessus.
 - `.gitignore` : au moins `.env`, `node_modules/`, `__pycache__/`, les bases et fichiers de
-  données locaux.
-- Base de données : la plateforme fait tourner les serveurs (MariaDB, MySQL, PostgreSQL,
-  MongoDB, Redis, CouchDB) à côté de l'app ; n'en installe jamais dans l'app ni dans un script de
-  démarrage. L'app s'y connecte avec les variables usuelles qu'elle reçoit (`DATABASE_URL`,
-  `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `MONGODB_URI`, `REDIS_URL`,
-  `COUCHDB_URL`…) et crée ses tables si elles manquent : la base est vide au premier lancement.
-  SQLite : un fichier dans `/data`. Au déploiement, la plateforme repère la base que l'app utilise
-  et s'occupe du reste. Les données existantes (export .sql ou .sql.gz, .dump de pg_dump, archive
-  de mongodump, dump.rdb, fichier .sqlite) ne vont jamais dans le dépôt : un administrateur les
-  charge depuis le tableau de bord, page de l'app, bouton « Charger une base » (1000 Mo au plus).
-- Pas de `Dockerfile` ni de `deploy.json` : la plateforme les écrit au déploiement. Exceptions :
-  si l'app a réellement besoin de plus de 512 Mo de mémoire, crée `deploy.json` avec seulement
-  ce champ, par exemple `{"memoire": 1024}` (en Mo, 2048 au plus) ; la plateforme le complète.
-  Le serveur n'a que 4 Go pour toutes les apps : n'augmente la mémoire que si besoin.
+  données locaux, et les exports de base (`*.sql.gz`, `*.dump`, `*.rdb`… ; pas `*.sql` si le dépôt
+  garde un schéma ou des migrations en `.sql`).
+- Base de données : voir la partie 3, et une section « Base de données » dans le README (moteur,
+  variables lues, chargement des données existantes par le tableau de bord), pour qu'une
+  prochaine modification ne réinstalle pas de serveur dans l'app.
+- N'écris pas de `Dockerfile` : la plateforme l'écrit au déploiement (s'il y en a déjà un, garde-le
+  et ne retire que ce que ce guide interdit). `deploy.json` seulement pour ce que la plateforme ne
+  peut pas deviner, elle le complète : `base` (partie 3) et `memoire`,
+  si l'app a réellement besoin de plus de 512 Mo, par exemple `{"base": "mariadb", "memoire": 1024}`
+  (en Mo, 2048 au plus). Le serveur n'a que 4 Go pour toutes les apps : n'augmente la mémoire
+  que si besoin.
 - **Jamais de secret sur GitHub** : ni le fichier `.env`, ni une vraie valeur de clé dans un
   fichier ou un message de commit. Vérifie la liste des fichiers avant chaque envoi. Le
   déploiement est bloqué si un secret est trouvé dans le code, et il faut alors le changer chez
   son fournisseur, car il a fuité.
 
-## 4. Créer le dépôt sur GitHub
+## 5. Créer le dépôt sur GitHub
 
 - Compte `claude-murgat`, dépôt **privé**.
 - Nom court, en minuscules et tirets : il devient l'adresse de l'app,
@@ -98,7 +243,7 @@ connexion Keycloak dans le navigateur.
 - Messages de commit courts et clairs, en français.
 - Pour une mise à jour : pousser sur le même dépôt ; la plateforme redéploie d'elle-même.
 
-## 5. Dire à la personne ce qui reste à faire
+## 6. Dire à la personne ce qui reste à faire
 
 1. **Déployer** : un administrateur du tableau de bord passe par
    https://tableau.apps.charlesmurgat.com/#/deployer ; sinon, ouvrir
@@ -112,5 +257,8 @@ connexion Keycloak dans le navigateur.
    valeurs dans la page de l'app, section « Clés et réglages » :
    https://tableau.apps.charlesmurgat.com/#/apps/<nom>. Donne-lui la liste exacte (nom, à quoi ça
    sert, où l'obtenir). Les valeurs restent sur le serveur : elles ne vont jamais sur GitHub.
-3. **Mettre à jour** plus tard : pousser les changements sur le même dépôt, c'est tout. La
+3. **Charger les données existantes**, s'il y en a : faire l'export (partie 3), puis un
+   administrateur le charge depuis la page de l'app, bouton « Charger une base ». Donne-lui la
+   commande d'export exacte pour sa base.
+4. **Mettre à jour** plus tard : pousser les changements sur le même dépôt, c'est tout. La
    plateforme repère le nouveau commit et redéploie l'app d'elle-même en 5 à 10 minutes.

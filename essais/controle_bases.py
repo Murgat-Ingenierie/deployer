@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# Contrôle des filtres d'import de plateforme/base.py sur des lignes d'export typiques (mysqldump
-# --all-databases, pg_dump) : python3 -I essais/filtres_import.py
+# Contrôle de plateforme/base.py sans serveur : variables données aux apps, et filtres d'import sur des
+# lignes d'export typiques (mysqldump --all-databases, pg_dump) : python3 -I essais/controle_bases.py
 import gzip, importlib.util, os, tempfile
 spec = importlib.util.spec_from_file_location("base", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "plateforme", "base.py"))
 b = importlib.util.module_from_spec(spec); spec.loader.exec_module(b)
@@ -37,4 +37,9 @@ pg = [b"CREATE ROLE vieux;\n", b"ALTER ROLE app WITH SUPERUSER PASSWORD 'x';\n",
       b"ALTER DEFAULT PRIVILEGES FOR ROLE vieux GRANT ALL ON TABLES TO vieux;\n", b"SELECT 1;\n"]
 assert passer(b.filtre_postgres(), pg) == [b"CREATE TABLE public.lot (id integer, note text);\n", b"COPY public.lot (id, note) FROM stdin;\n",
                                            b"1\tGRANT ALL ON lot TO tous\n", b"2\tALTER TABLE x OWNER TO y\n", b"\\.\n", b"SELECT 1;\n"]
-print("filtres : auto-contrôle OK")
+v = b.variables("suivi-conges", ["mariadb", "postgres", "redis"], "M")
+assert v["DB_HOST"] == "mariadb" and v["DATABASE_URL"] == "mysql://root:M@mariadb:3306/suivi_conges", v
+assert v["PGHOST"] == "postgres" and v["PGUSER"] == "app" and v["MYSQL_HOST"] == "mariadb" and v["REDIS_URL"] == "redis://:M@redis:6379/0"
+v = b.variables("nemo", ["mongodb"], "M")
+assert v["DATABASE_URL"] == v["MONGODB_URI"] == "mongodb://root:M@mongodb:27017/nemo?authSource=admin" and "DB_HOST" not in v
+print("bases : auto-contrôle OK")

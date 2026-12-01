@@ -112,7 +112,12 @@ explique le bouton « Déployer » et les réglages à renseigner.
 - claude.ai : coller son contenu dans les instructions d'un projet « Publier une app » ; Claude y
   prépare les fichiers, mais il faut un connecteur GitHub qui écrit pour qu'il crée le dépôt.
 
-Au déploiement, la plateforme complète de toute façon `README.md` et `.env.example` s'ils manquent.
+Sa partie 3 explique la base de données à l'agent de la personne : déclaration dans `deploy.json`,
+variables de connexion, schéma créé au démarrage, export puis « Charger une base », migration d'une
+app qui embarquait son serveur. Au déploiement, la plateforme complète de toute façon `README.md`
+et `.env.example` s'ils manquent, et écrit dans le README de chaque app qui a une base une section
+« Base de données » (serveur fourni, variables, chargement des données) : un agent qui reprend
+l'app plus tard la trouve dans le dépôt, même sans le guide.
 Les clés et mots de passe ne passent jamais par GitHub : un administrateur les colle dans le
 tableau de bord (page de l'app, « Clés et réglages ») et le serveur les garde.
 
@@ -143,8 +148,8 @@ Actions en écriture).
 - `verifier.sh <dossier>` : construit l'app et la lance avec les contraintes du serveur.
 - `catalogue/<app>.json` : une fiche par app publiée.
 - `plateforme/` : ce qui tourne sur la VM (Traefik, oauth2-proxy, script de publication, pare-feu).
-- `essais/` : apps d'essai, script de test de la consigne (`lancer.sh`) et contrôle des filtres
-  d'import des bases (`filtres_import.py`).
+- `essais/` : apps d'essai, script de test de la consigne (`lancer.sh`) et contrôle des bases
+  (variables, filtres d'import : `python3 -I essais/controle_bases.py`).
 
 Sur la VM (172.16.1.213), `/srv/deployer` est un clone de ce dépôt : `plateforme/synchro.sh`
 fait `git pull` toutes les 5 minutes et applique le catalogue. Après une modification de
