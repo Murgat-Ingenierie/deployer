@@ -122,8 +122,9 @@ def executer(commande, flux, filtre=None):
         p.wait()
         sortie.seek(0)
         texte = sortie.read().decode("utf-8", "replace").strip()
-    if p.returncode:
-        raise RuntimeError(texte[-500:] or f"code {p.returncode}")
+    if p.returncode:  # les lignes « ERROR … » de mariadb/psql d'abord, sans leurs cadres de tirets
+        erreurs = [l for l in texte.splitlines() if re.match(r"(ERROR|ERREUR|pg_restore: error)", l)]
+        raise RuntimeError(" ".join(erreurs[-3:])[-500:] or texte[-500:] or f"code {p.returncode}")
     return texte
 
 
