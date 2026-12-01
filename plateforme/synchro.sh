@@ -99,13 +99,17 @@ EOF
     return
   fi
   # Chaque requête est vérifiée par oauth2-proxy ; auth.<zone> reçoit le retour de Keycloak.
+  # trustForwardHeader à false : oauth2-proxy calcule l'adresse de retour après connexion depuis
+  # l'hôte vu par Traefik. Le relais (deux Apache) envoie « X-Forwarded-Host: x, x », que Traefik
+  # garde (forwardedHeaders.trustedIPs) : oauth2-proxy rejetait cette adresse et la personne
+  # finissait sur auth.<zone> au lieu de l'app.
   cat <<EOF
 http:
   middlewares:
     $1:
       forwardAuth:
         address: "http://$2:4180/"
-        trustForwardHeader: true
+        trustForwardHeader: false
         authResponseHeaders: ["X-Auth-Request-User", "X-Auth-Request-Email", "X-Auth-Request-Groups"]
   routers:
     auth-$1:
