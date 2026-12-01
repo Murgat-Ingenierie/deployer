@@ -69,6 +69,7 @@ Une app qui lit les comptes Keycloak (API d'administration) utilise exactement l
      - L'app s'y connecte avec `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` et `DB_PASSWORD`, fournies par la plateforme (base `nemo`).
      - La base est vide au premier lancement : l'app crée ses tables au démarrage.
      - Données existantes : un export (`mysqldump --single-transaction nemo | gzip > export.sql.gz`), chargé par un administrateur depuis https://tableau.apps.charlesmurgat.com/#/apps/nemo (bouton « Charger une base ») ; jamais dans le dépôt.
+     - Détails : partie 3 de `GUIDE-CLAUDE.md`, dépôt `Murgat-Ingenierie/deployer`.
      ```
    - `.env.example` : une ligne `NOM=` par variable de `variables`, sans valeur, précédée d'un commentaire qui reprend sa description ;
    - `.gitignore` : ajoute `.env` et les dépendances installées localement s'ils n'y sont pas.

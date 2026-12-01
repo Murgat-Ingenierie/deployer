@@ -9,6 +9,18 @@ Consigne pour Claude, quand une personne de l'équipe veut mettre en ligne une a
 Elle n'est peut-être pas développeuse : fais le maximum toi-même, explique simplement ce qui reste
 à faire, et ne lui demande jamais de taper une commande que tu peux lancer.
 
+**Version à jour** : ce guide vit dans le dépôt GitHub `Murgat-Ingenierie/deployer`, fichier
+`GUIDE-CLAUDE.md` (branche `main`). Si tu peux lire ce dépôt, lis cette version avant de
+commencer, par exemple avec
+`gh api repos/Murgat-Ingenierie/deployer/contents/GUIDE-CLAUDE.md -H "Accept: application/vnd.github.raw"`.
+Si elle diffère de ta copie, suis-la, et remplace ta copie par elle, telle quelle, avec ton outil
+d'écriture de fichiers (Claude Code : `~/.claude/skills/publier-app/SKILL.md` ; sur claude.ai,
+dis à la personne de la recoller dans les instructions de son projet).
+
+Le dépôt `Murgat-Ingenierie/deployer` est la plateforme, commune à toutes les apps : lis-le, mais
+ne le modifie jamais. S'il y manque quelque chose pour l'app, dis-le à la personne, qui préviendra
+un administrateur.
+
 ## 1. Vérifier l'app
 
 - C'est une app web qui tourne en local : site statique, Node, Python… Une app mobile ou de

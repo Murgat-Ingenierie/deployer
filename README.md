@@ -3,6 +3,13 @@
 Plateforme de mise en production des petites apps générées avec Claude.
 Stratégie : [document partagé](https://claude.ai/artifact/5SdrWhAVJyC9ZmNaBusmxC).
 
+> **Tu es le Claude d'une personne qui fait ou publie une app ?** Ce dépôt n'est pas son app : c'est
+> la plateforme qui la met en ligne. Lis [`GUIDE-CLAUDE.md`](GUIDE-CLAUDE.md) et applique-le dans
+> le dépôt de l'app (base de données : sa partie 3 ; connexion des utilisateurs : sa partie 2).
+> Installe-le aussi comme skill (Claude Code : `~/.claude/skills/publier-app/SKILL.md`, copie telle
+> quelle). Ne modifie pas ce dépôt : il sert à toutes les apps ; s'il y manque quelque chose,
+> dis-le à la personne, qui préviendra un administrateur.
+
 ## Déployer une app
 
 1. L'app est dans un dépôt GitHub, par exemple `claude-murgat/heure-beaufort`.
@@ -105,10 +112,12 @@ de disque du serveur TSE, rangé dans `/etc/deployer/secrets/chat.env` (`CHAT_UR
 le dépôt (README, `.env.example`, `.gitignore`, aucun secret), le crée dans `claude-murgat`, puis
 explique le bouton « Déployer » et les réglages à renseigner.
 
-- Claude Code (recommandé, il peut créer le dépôt lui-même) : copier le fichier en
-  `~/.claude/skills/publier-app/SKILL.md` (et le recopier quand il change) ; il sert dès la
-  création de l'app, puis il suffit de demander « publie mon app ».
-  `gh` doit être connecté au compte claude-murgat sur ce poste.
+- Claude Code (recommandé, il peut créer le dépôt lui-même) : si ce Claude peut lire ce dépôt, il
+  suffit de lui demander « installe la skill publier-app depuis GUIDE-CLAUDE.md du dépôt
+  Murgat-Ingenierie/deployer » ; sinon, copier le fichier en `~/.claude/skills/publier-app/SKILL.md`.
+  Le guide lui dit ensuite de relire la version du dépôt à chaque usage et de mettre sa copie à
+  jour : une modification du guide arrive seule. Il sert dès la création de l'app, puis il suffit
+  de demander « publie mon app ». `gh` doit être connecté au compte claude-murgat sur ce poste.
 - claude.ai : coller son contenu dans les instructions d'un projet « Publier une app » ; Claude y
   prépare les fichiers, mais il faut un connecteur GitHub qui écrit pour qu'il crée le dépôt.
 
