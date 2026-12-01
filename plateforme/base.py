@@ -7,10 +7,13 @@
 #   DATABASE_URL, DB_* (et DB_PASS, DB_USERNAME, DB_DATABASE), MYSQL_* ou PG*, MONGODB_URI,
 #   REDIS_URL, COUCHDB_URL… La base porte le nom de l'app (tirets changés en _).
 # - sqlite:<chemin dans /data> : un fichier dans les données de l'app.
-# Un fichier envoyé depuis le tableau (« Charger une base ») est importé dans le moteur choisi.
+# La base fournie par le projet ("base_initiale" : schéma, données de départ, export, fichier SQLite du
+# dépôt) est chargée une fois, à la création de la base ; ensuite, un fichier envoyé depuis le tableau
+# (« Charger une base ») est importé dans le moteur choisi.
 #
 #   base.py lancer <nom> [<base>…]                serveurs prêts, les autres retirés ; variables sur la sortie (root, synchro.sh)
-#   base.py essai <préfixe> <réseau> <base>…      serveurs jetables pour verifier.sh ; variables sur la sortie
+#   base.py garder <nom> <dossier du dépôt>       garde les fichiers de "base_initiale" (root, synchro.sh, à la construction)
+#   base.py essai <préfixe> <réseau> <dossier de l'app> <dossier de données>   serveurs jetables pour verifier.sh
 #   base.py importer <nom> <moteur> <fichier> <nom d'origine>   (root, lancé par demandes.py)
 import gzip, json, os, re, secrets as aleas, shutil, subprocess, sys, tempfile, time
 
@@ -24,7 +27,9 @@ MOTEURS = {  # image, port, utilisateur de l'image, données, dossiers inscripti
 }
 SQL = ("mariadb", "mysql", "postgres")
 BASE = re.compile(r"(mariadb|mysql|postgres|mongodb|redis|couchdb|sqlite:(?!.*\.\.)[A-Za-z0-9._/-]{1,100})")
+INITIALE = re.compile(r"(?!/)(?!.*\.\.)[A-Za-z0-9._/-]{1,200}")  # chemin d'un fichier de départ dans le dépôt
 DONNEES, SECRETS, IMPORTS = "/srv/apps", "/etc/deployer/secrets", "/var/lib/deployer/etat/imports"
+DEPARTS = "/var/lib/deployer/bases-initiales"
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -135,6 +140,10 @@ def lancer(nom, bases):
         conteneur, moteur = c.split("|")
         if moteur not in moteurs:  # moteur retiré de deploy.json : serveur arrêté, données gardées
             docker("rm", "-f", conteneur)
+    departs, donnees = fichiers_de_depart(nom), f"{DONNEES}/{nom}/data"
+    for chemin, fichier, base in departs:  # SQLite : le fichier du projet, si la base n'existe pas encore
+        if base in bases and base.startswith("sqlite:") and os.path.isdir(donnees) and not os.path.exists(f"{donnees}/{base[7:]}"):
+            initialiser(nom, base, [(chemin, fichier)], lambda f: poser_sqlite(donnees, base[7:], f))
     if not moteurs:
         return {}
     mdp = mot_de_passe(nom)
@@ -144,13 +153,98 @@ def lancer(nom, bases):
         os.makedirs(volume, exist_ok=True)
         os.chown(volume, uid, uid)
         os.chmod(volume, 0o700)
-        actuel = docker("inspect", "-f", '{{index .Config.Labels "deployer.empreinte"}}|{{.State.Running}}', conteneur).stdout.strip()
-        if actuel != f"{image}|true":
-            docker("rm", "-f", conteneur)
-            demarrer(conteneur, moteur, f"app-{nom}", mdp, nom_base(nom), volume,
-                     [f"deployer.base={nom}", f"deployer.moteur={moteur}", f"deployer.empreinte={image}"])
-        attendre(conteneur, moteur, mdp)
+        neuve = not os.listdir(volume)
+        try:
+            actuel = docker("inspect", "-f", '{{index .Config.Labels "deployer.empreinte"}}|{{.State.Running}}', conteneur).stdout.strip()
+            if actuel != f"{image}|true":
+                docker("rm", "-f", conteneur)
+                demarrer(conteneur, moteur, f"app-{nom}", mdp, nom_base(nom), volume,
+                         [f"deployer.base={nom}", f"deployer.moteur={moteur}", f"deployer.empreinte={image}"])
+            attendre(conteneur, moteur, mdp)
+            if neuve:  # base créée à l'instant : celle fournie par le projet, une seule fois
+                initialiser(nom, moteur, [(c, f) for c, f, m in departs if m == moteur],
+                            lambda f: charger(moteur, conteneur, mdp, nom_base(nom), f))
+        except RuntimeError:
+            if neuve:  # rien d'utile dedans : la prochaine tentative repart d'une base vide
+                docker("rm", "-f", conteneur)
+                shutil.rmtree(volume, ignore_errors=True)
+            raise
     return variables(nom, moteurs, mdp)
+
+
+def moteur_du_fichier(chemin, bases):
+    """Base qui reçoit un fichier de départ, d'après son extension (None : aucune)."""
+    nom = chemin.lower().removesuffix(".gz")
+    if nom.endswith(".sql"):
+        return next((b for b in bases if b in SQL), None)
+    if nom.endswith(".dump"):
+        return "postgres" if "postgres" in bases else None
+    if nom.endswith(".archive"):
+        return "mongodb" if "mongodb" in bases else None
+    if nom.endswith((".db", ".sqlite", ".sqlite3")):
+        return next((b for b in bases if b.startswith("sqlite:")), None)
+    return None
+
+
+def initiales(dossier, bases, chemins):
+    """Fichiers de "base_initiale", vérifiés : [(chemin dans le dépôt, fichier, base qui le reçoit)]."""
+    if not isinstance(chemins, list) or not all(isinstance(c, str) for c in chemins):
+        raise RuntimeError("'base_initiale' doit être une liste de chemins de fichiers du dépôt")
+    racine, liste = os.path.realpath(dossier), []
+    for chemin in chemins:
+        fichier = os.path.realpath(os.path.join(racine, chemin))
+        if not INITIALE.fullmatch(chemin) or not fichier.startswith(racine + os.sep) or not os.path.isfile(fichier):
+            raise RuntimeError(f"base_initiale : « {chemin} » n'est pas un fichier du dépôt")
+        if not (base := moteur_du_fichier(chemin, bases)):
+            raise RuntimeError(f"base_initiale : « {chemin} » ne va dans aucune base déclarée (.sql ou .sql.gz : MariaDB, MySQL "
+                               "ou PostgreSQL ; .dump : PostgreSQL ; .archive : MongoDB ; .db, .sqlite, .sqlite3 : SQLite)")
+        liste.append((chemin, fichier, base))
+    return liste
+
+
+def garder(nom, src):
+    """Copie, depuis le dépôt construit, les fichiers de départ de la fiche : base.py lancer les charge
+    quand la base est créée (le dépôt, lui, est effacé après la construction de l'image)."""
+    fiche = json.load(open(f"{RACINE}/catalogue/{nom}.json"))
+    departs = initiales(src, bases_de(fiche), fiche.get("base_initiale") or [])
+    tmp, cible = f"{DEPARTS}/{nom}.tmp", f"{DEPARTS}/{nom}"
+    shutil.rmtree(tmp, ignore_errors=True)
+    os.makedirs(tmp, mode=0o700)
+    for i, (_, fichier, _) in enumerate(departs):
+        shutil.copyfile(fichier, f"{tmp}/{i}")
+    with open(f"{tmp}/liste.json", "w") as f:
+        json.dump([{"chemin": c, "fichier": str(i), "base": b} for i, (c, _, b) in enumerate(departs)], f, ensure_ascii=False)
+    shutil.rmtree(cible, ignore_errors=True)
+    os.replace(tmp, cible)
+
+
+def fichiers_de_depart(nom):
+    try:
+        return [(e["chemin"], f"{DEPARTS}/{nom}/{e['fichier']}", e["base"]) for e in json.load(open(f"{DEPARTS}/{nom}/liste.json"))]
+    except FileNotFoundError:
+        return []
+
+
+def initialiser(nom, base, fichiers, charge):
+    """Charge les fichiers de départ d'une base qui vient d'être créée ; l'état s'affiche dans le tableau."""
+    if not fichiers:
+        return
+    etat = {"fichier": ", ".join(c for c, _ in fichiers) + " (fournis par le projet)", "moteur": base, "debut": time.time(),
+            "etat": "en-cours", "taille": sum(os.path.getsize(f) for _, f in fichiers)}
+    noter(nom, etat)
+    try:
+        for chemin, fichier in fichiers:
+            try:
+                charge(fichier)
+            except (OSError, RuntimeError, EOFError) as e:
+                raise RuntimeError(f"base fournie par le projet, {chemin} : {e}") from e
+        etat["etat"] = "reussi"
+    except RuntimeError as e:
+        etat.update(etat="echec", message=str(e)[-500:])
+        raise
+    finally:
+        etat["fin"] = time.time()
+        noter(nom, etat)
 
 
 def bases_de(fiche):
@@ -243,6 +337,56 @@ def filtre_postgres():
     return filtre
 
 
+def charger(moteur, conteneur, mdp, db, fichier):
+    """Charge un export dans le serveur d'un moteur SQL ou MongoDB ; renvoie la sortie de l'outil."""
+    if moteur in ("mariadb", "mysql"):  # une base (avec USE ou non) va dans celle de l'app ; plusieurs gardent leur nom
+        return executer(["docker", "exec", "-i", "-e", f"MYSQL_PWD={mdp}", conteneur, moteur, "-uroot",
+                         "--default-character-set=utf8mb4", db], ouvrir(fichier), filtre_mysql(fichier, moteur))
+    if moteur == "postgres":
+        with ouvrir(fichier) as flux:
+            personnalise = flux.read(5) == b"PGDMP"  # format de pg_dump -Fc
+        commande_ = (["pg_restore", "--clean", "--if-exists", "--no-owner", "--no-privileges", "-U", "app", "-d", db] if personnalise
+                     else ["psql", "-v", "ON_ERROR_STOP=1", "-q", "-U", "app", "-d", db])
+        return executer(["docker", "exec", "-i", conteneur, *commande_], ouvrir(fichier), None if personnalise else filtre_postgres())
+    if moteur == "mongodb":  # archive de mongodump (--archive, --gzip ou non), ramenée dans la base de l'app
+        with open(fichier, "rb") as flux:
+            return executer(["docker", "exec", "-i", conteneur, "mongorestore", "--archive", "--drop", "-u", "root",
+                             "-p", mdp, "--authenticationDatabase", "admin", "--nsExclude", "admin.*",
+                             "--nsExclude", "config.*", "--nsExclude", "local.*", "--nsFrom", "$db$.$coll$",
+                             "--nsTo", f"{db}.$coll$", *(["--gzip"] if compresse(fichier) else [])], flux)
+    raise RuntimeError(f"pas de chargement de fichier pour {moteur}")
+
+
+def poser_sqlite(donnees, relatif, fichier, essai=False):
+    """Pose un fichier SQLite dans les données de l'app ; l'ancien est gardé en .avant-import."""
+    donnees = os.path.realpath(donnees)
+    cible = os.path.realpath(os.path.join(donnees, relatif))
+    if not cible.startswith(donnees + os.sep):
+        raise RuntimeError("chemin de base hors des données de l'app")
+    st = os.stat(donnees)
+    dossier = os.path.dirname(cible)
+    if not os.path.isdir(dossier):
+        os.makedirs(dossier)
+        os.chown(dossier, st.st_uid, st.st_gid)
+        if essai:  # données de l'essai : l'app y écrit sous un autre UID
+            os.chmod(dossier, 0o777)
+    with ouvrir(fichier) as flux:
+        if flux.read(16) != b"SQLite format 3\x00":
+            raise RuntimeError("ce n'est pas une base SQLite (fichier .sqlite, .db ou .sqlite3 attendu)")
+        with tempfile.NamedTemporaryFile(dir=dossier, delete=False) as tmp:
+            tmp.write(b"SQLite format 3\x00")
+            shutil.copyfileobj(flux, tmp)
+    os.chown(tmp.name, st.st_uid, st.st_gid)
+    os.chmod(tmp.name, 0o666 if essai else 0o644)
+    ancienne = os.path.exists(cible)
+    for suffixe in ("", "-wal", "-shm"):  # l'ancienne base et son journal, gardés à part
+        if os.path.exists(cible + suffixe):
+            os.replace(cible + suffixe, f"{cible}.avant-import{suffixe}")
+    os.replace(tmp.name, cible)
+    nom = os.path.basename(cible)
+    return f"{nom} remplacé (l'ancien est gardé en {nom}.avant-import)" if ancienne else f"{nom} posé"
+
+
 def importer(nom, moteur, fichier, nom_fichier):
     etat = {"fichier": nom_fichier, "moteur": moteur, "taille": os.path.getsize(fichier), "debut": time.time(), "etat": "en-cours"}
     noter(nom, etat)
@@ -255,21 +399,8 @@ def importer(nom, moteur, fichier, nom_fichier):
         arretee = docker("stop", "-t", "15", app).returncode == 0  # pas d'écriture pendant l'import
         conteneur = f"base-{nom}-{moteur}"
         mdp = mot_de_passe(nom) if moteur in MOTEURS else ""
-        if moteur in ("mariadb", "mysql"):  # une base (avec USE ou non) va dans celle de l'app ; plusieurs gardent leur nom
-            etat["message"] = executer(["docker", "exec", "-i", "-e", f"MYSQL_PWD={mdp}", conteneur, moteur, "-uroot",
-                                        "--default-character-set=utf8mb4", db], ouvrir(fichier), filtre_mysql(fichier, moteur))
-        elif moteur == "postgres":
-            with ouvrir(fichier) as flux:
-                personnalise = flux.read(5) == b"PGDMP"  # format de pg_dump -Fc
-            commande_ = (["pg_restore", "--clean", "--if-exists", "--no-owner", "--no-privileges", "-U", "app", "-d", db] if personnalise
-                         else ["psql", "-v", "ON_ERROR_STOP=1", "-q", "-U", "app", "-d", db])
-            etat["message"] = executer(["docker", "exec", "-i", conteneur, *commande_], ouvrir(fichier), None if personnalise else filtre_postgres())
-        elif moteur == "mongodb":  # archive de mongodump (--archive, --gzip ou non), ramenée dans la base de l'app
-            with open(fichier, "rb") as flux:
-                etat["message"] = executer(["docker", "exec", "-i", conteneur, "mongorestore", "--archive", "--drop", "-u", "root",
-                                            "-p", mdp, "--authenticationDatabase", "admin", "--nsExclude", "admin.*",
-                                            "--nsExclude", "config.*", "--nsExclude", "local.*", "--nsFrom", "$db$.$coll$",
-                                            "--nsTo", f"{db}.$coll$", *(["--gzip"] if compresse(fichier) else [])], flux)
+        if moteur in ("mariadb", "mysql", "postgres", "mongodb"):
+            etat["message"] = charger(moteur, conteneur, mdp, db, fichier)
         elif moteur == "redis":  # dump.rdb : remplace les données, serveur arrêté
             volume, uid = f"{DONNEES}/{nom}/base/redis", MOTEURS["redis"][2]
             with ouvrir(fichier) as flux:
@@ -313,28 +444,7 @@ def importer(nom, moteur, fichier, nom_fichier):
             attendre(conteneur, "redis", mdp, 900)
             etat["message"] = f"dump.rdb chargé : {cles} clés dans la base 0" if cles.isdigit() else "dump.rdb chargé"
         elif moteur.startswith("sqlite:"):
-            donnees = os.path.realpath(f"{DONNEES}/{nom}/data")
-            cible = os.path.realpath(os.path.join(donnees, moteur[len("sqlite:"):]))
-            if not cible.startswith(donnees + os.sep):
-                raise RuntimeError("chemin de base hors des données de l'app")
-            st = os.stat(donnees)
-            dossier = os.path.dirname(cible)
-            if not os.path.isdir(dossier):
-                os.makedirs(dossier)
-                os.chown(dossier, st.st_uid, st.st_gid)
-            with ouvrir(fichier) as flux:
-                if flux.read(16) != b"SQLite format 3\x00":
-                    raise RuntimeError("ce n'est pas une base SQLite (fichier .sqlite, .db ou .sqlite3 attendu)")
-                with tempfile.NamedTemporaryFile(dir=dossier, delete=False) as tmp:
-                    tmp.write(b"SQLite format 3\x00")
-                    shutil.copyfileobj(flux, tmp)
-            os.chown(tmp.name, st.st_uid, st.st_gid)
-            os.chmod(tmp.name, 0o644)
-            for suffixe in ("", "-wal", "-shm"):  # l'ancienne base et son journal, gardés à part
-                if os.path.exists(cible + suffixe):
-                    os.replace(cible + suffixe, f"{cible}.avant-import{suffixe}")
-            os.replace(tmp.name, cible)
-            etat["message"] = f"{os.path.basename(cible)} remplacé (l'ancien est gardé en {os.path.basename(cible)}.avant-import)"
+            etat["message"] = poser_sqlite(f"{DONNEES}/{nom}/data", moteur[len("sqlite:"):], fichier)
         else:
             raise RuntimeError(f"moteur inconnu : {moteur}")
         etat["etat"] = "reussi"
@@ -357,20 +467,35 @@ if __name__ == "__main__":
     try:
         if action == "lancer" and args and all(BASE.fullmatch(b) for b in args[1:]):
             sortie = lancer(args[0], args[1:])
-        elif action == "essai" and len(args) >= 3 and all(BASE.fullmatch(b) for b in args[2:]):
-            prefixe, reseau, bases = args[0], args[1], args[2:]
+        elif action == "garder" and len(args) == 2:
+            garder(*args)
+            sys.exit(0)
+        elif action == "essai" and len(args) == 4:  # bases validées par verifier.sh
+            prefixe, reseau, dossier, donnees = args
+            fiche = json.load(open(f"{dossier}/deploy.json"))
+            bases = bases_de(fiche)
+            departs = initiales(dossier, bases, fiche.get("base_initiale") or [])
             moteurs, mdp = [b for b in bases if b in MOTEURS], aleas.token_hex(12)
             for moteur in moteurs:
                 demarrer(f"{prefixe}-{moteur}", moteur, reseau, mdp, "verification")
             for moteur in moteurs:
                 attendre(f"{prefixe}-{moteur}", moteur, mdp)
+            for chemin, fichier, base in departs:  # la base fournie par le projet, comme à la création sur le serveur
+                try:
+                    if base.startswith("sqlite:"):
+                        poser_sqlite(donnees, base[7:], fichier, essai=True)
+                    else:
+                        charger(base, f"{prefixe}-{base}", mdp, "verification", fichier)
+                except (OSError, EOFError, RuntimeError) as e:
+                    raise RuntimeError(f"base fournie par le projet, {chemin} : {e}") from e
             sortie = variables("verification", moteurs, mdp)
         elif action == "importer" and len(args) == 4:
             importer(*args)
             sys.exit(0)
         else:
-            sys.exit("usage : base.py lancer <nom> [<base>…] | essai <préfixe> <réseau> <base>… | importer <nom> <moteur> <fichier> <nom>")
-    except RuntimeError as e:
+            sys.exit("usage : base.py lancer <nom> [<base>…] | garder <nom> <dossier> | essai <préfixe> <réseau> <dossier> <données>"
+                     " | importer <nom> <moteur> <fichier> <nom>")
+    except (RuntimeError, OSError, ValueError) as e:
         sys.exit(str(e))
     for cle, valeur in sortie.items():
         print(f"{cle}={valeur}")

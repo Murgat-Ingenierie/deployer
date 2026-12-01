@@ -98,9 +98,12 @@ reste) : `{"base": "mariadb"}`. Un moteur, ou une liste comme `{"base": ["postgr
 | `couchdb` | CouchDB 3.5 | `couchdb` |
 | `sqlite:<fichier>` | fichier SQLite dans `DATA_DIR` (`/data`), pas de serveur | — |
 
-Sans `deploy.json`, la plateforme déduit la base du code au déploiement ; la déclarer évite toute
-erreur (MariaDB ou MySQL, par exemple). Une base qui existe déjà ailleurs (serveur de
-l'entreprise que l'app atteint par un réglage) ne se déclare pas : l'app garde son réglage.
+Sans `deploy.json`, le déploiement repère la base tout seul : un outil cherche les indices dans
+le projet (dépendances comme `pymysql` ou `pg`, `docker-compose.yml`, `Dockerfile`, scripts,
+adresses `mysql://`…) et le Claude du déploiement les confirme dans le code ; le résumé du
+déploiement sur GitHub affiche ce qui a été repéré. La déclarer évite toute erreur (MariaDB ou
+MySQL, par exemple). Une base qui existe déjà ailleurs (serveur de l'entreprise que l'app
+atteint par un réglage) ne se déclare pas : l'app garde son réglage.
 
 ### Se connecter
 
@@ -138,10 +141,33 @@ Node : `mysql.createPool({ uri: process.env.DATABASE_URL })` (mysql2) ou
 `pymysql.connect(host=os.environ["DB_HOST"], port=int(os.environ["DB_PORT"]), user=os.environ["DB_USER"], password=os.environ["DB_PASSWORD"], database=os.environ["DB_NAME"])`
 ou `psycopg.connect(os.environ["DATABASE_URL"])`.
 
-### Créer le schéma au démarrage
+### La base fournie par le projet
 
-La base est **vide** au premier lancement, et pendant la vérification du déploiement. Au
-démarrage, l'app crée ce qui manque, sans rien écraser :
+Si le projet apporte sa base (schéma, listes de référence, données de départ, export de taille
+raisonnable, fichier SQLite), garde ces fichiers dans le dépôt et liste-les, dans l'ordre, dans
+`deploy.json` :
+
+```json
+{"base": "mariadb", "base_initiale": ["base/schema.sql", "base/donnees.sql.gz"]}
+```
+
+La plateforme les charge **une seule fois, à la création de la base** (premier déploiement, ou
+ajout de la base). Le déploiement les essaie d'abord sur une base jetable : un fichier qui
+échoue l'arrête, avec l'erreur exacte, avant toute mise en ligne. Sans liste, le Claude du
+déploiement reprend les fichiers que le projet chargeait lui-même (dossier monté dans
+`/docker-entrypoint-initdb.d` d'un `docker-compose.yml`, script qui envoie un `.sql` à la base…).
+- Extensions : `.sql` ou `.sql.gz` (MariaDB, MySQL, PostgreSQL ; les mêmes règles qu'au
+  chargement par le tableau, ci-dessous), `.dump` (pg_dump -Fc), `.archive` (mongodump), `.db`,
+  `.sqlite`, `.sqlite3` (posé à l'emplacement de la base SQLite).
+- GitHub refuse un fichier de plus de 100 Mo : compresse en `.gz`. Au-delà d'environ 50 Mo, ou
+  pour des données personnelles réelles, passe par le tableau (ci-dessous), pas par le dépôt.
+- Ces fichiers ne se rechargent plus ensuite : une nouvelle version du schéma passe par l'app
+  (ses migrations), des données à remplacer par le tableau.
+
+### Créer le reste au démarrage
+
+Hors de `base_initiale`, la base est **vide** au premier lancement, et pendant la vérification
+du déploiement. Au démarrage, l'app crée ce qui manque, sans rien écraser :
 - ses tables : `CREATE TABLE IF NOT EXISTS …`, ou son outil de migration (`prisma migrate
   deploy`, Alembic, Doctrine, Knex…) ;
 - ses autres bases, par exemple une seconde base nommée par un réglage :
@@ -150,11 +176,12 @@ démarrage, l'app crée ce qui manque, sans rien écraser :
 
 `/healthz` répond 200 dès que l'app est prête, même base vide.
 
-### Mettre des données existantes
+### Mettre des données réelles ou volumineuses
 
-Les données ne passent **jamais** par le dépôt ni par l'image. N'écris ni écran d'import, ni
-script de chargement, ni conversion de collations, et ne demande pas de volume : la plateforme
-s'en charge.
+Celles qui ne vont pas dans le dépôt (plus de 50 Mo, données personnelles, ou à recharger sur une
+base déjà en service) passent par le tableau de bord, jamais par l'image. N'écris ni écran
+d'import, ni script de chargement, ni conversion de collations, et ne demande pas de volume : la
+plateforme s'en charge.
 
 1. Faire un export avec l'outil habituel, compressé en `.gz` s'il est gros (1000 Mo au plus) :
    - MariaDB ou MySQL : `mysqldump --single-transaction --routines --triggers <base> | gzip > export.sql.gz`
@@ -206,11 +233,14 @@ reste celui qui tourne :
    création d'utilisateurs, fichier de mot de passe), service du `docker-compose.yml` ;
 2. fais lire à l'app les variables ci-dessus ; si elle lit déjà des noms de la liste (`DB_HOST`,
    `DB_PASS`…), ne change rien ;
-3. fais faire à l'app, au démarrage, ce que le script faisait dans la base : tables, autres
-   bases, données de départ (voir « Créer le schéma au démarrage ») ;
-4. déclare `base` dans `deploy.json`, pousse : la plateforme redéploie d'elle-même ;
-5. les données de l'ancien serveur ne suivent pas seules : exporte-les et fais-les charger (voir
-   « Mettre des données existantes »).
+3. les fichiers que le script chargeait dans la base (schéma, données de départ) vont dans
+   `base_initiale` ; ce qu'il y faisait autrement (autres bases, requêtes écrites dans le
+   script), l'app le fait au démarrage (voir « Créer le reste au démarrage ») ;
+4. déclare `base` (et `base_initiale`) dans `deploy.json`, pousse : la plateforme redéploie
+   d'elle-même ;
+5. les données de l'ancien serveur ne suivent pas seules : exporte-les, puis mets l'export dans
+   `base_initiale` s'il est petit et sans données personnelles, sinon fais-le charger par le
+   tableau (voir « Mettre des données réelles ou volumineuses »).
 
 ### Limites
 
@@ -229,14 +259,14 @@ reste celui qui tourne :
   gratuit sur openweathermap.org »).
 - `.env.example` : une ligne `NOM=` par variable, sans valeur, avec un commentaire au-dessus.
 - `.gitignore` : au moins `.env`, `node_modules/`, `__pycache__/`, les bases et fichiers de
-  données locaux, et les exports de base (`*.sql.gz`, `*.dump`, `*.rdb`… ; pas `*.sql` si le dépôt
-  garde un schéma ou des migrations en `.sql`).
+  données locaux, et les exports de travail (`*.dump`, `*.rdb`, `export*.sql.gz`…), mais jamais
+  les fichiers listés dans `base_initiale` (ni `*.sql` si le dépôt garde un schéma en `.sql`).
 - Base de données : voir la partie 3, et une section « Base de données » dans le README (moteur,
   variables lues, chargement des données existantes par le tableau de bord), pour qu'une
   prochaine modification ne réinstalle pas de serveur dans l'app.
 - N'écris pas de `Dockerfile` : la plateforme l'écrit au déploiement (s'il y en a déjà un, garde-le
   et ne retire que ce que ce guide interdit). `deploy.json` seulement pour ce que la plateforme ne
-  peut pas deviner, elle le complète : `base` (partie 3) et `memoire`,
+  peut pas deviner, elle le complète : `base` et `base_initiale` (partie 3), et `memoire`,
   si l'app a réellement besoin de plus de 512 Mo, par exemple `{"base": "mariadb", "memoire": 1024}`
   (en Mo, 2048 au plus). Le serveur n'a que 4 Go pour toutes les apps : n'augmente la mémoire
   que si besoin.
@@ -257,20 +287,24 @@ reste celui qui tourne :
 
 ## 6. Dire à la personne ce qui reste à faire
 
-1. **Déployer** : un administrateur du tableau de bord passe par
-   https://tableau.apps.charlesmurgat.com/#/deployer ; sinon, ouvrir
-   https://github.com/Murgat-Ingenierie/deployer/actions/workflows/deployer.yml et cliquer
-   « Run workflow ». Saisir `claude-murgat/<nom>`, choisir l'accès : `keycloak` (les salariés,
-   après connexion), `reseau` (le bureau et le VPN, sans connexion) ou `public`
-   (tout Internet, sans connexion). Valider. L'app est en ligne en
-   5 à 10 minutes, sans rien d'autre à valider.
+1. **Déployer** : si tu as le droit de lancer le workflow du dépôt `Murgat-Ingenierie/deployer`,
+   fais-le toi-même :
+   `gh workflow run deployer.yml -R Murgat-Ingenierie/deployer -f depot=claude-murgat/<nom> -f acces=keycloak`,
+   puis suis-le (`gh run list -R Murgat-Ingenierie/deployer --workflow deployer.yml`,
+   `gh run watch <id> -R Murgat-Ingenierie/deployer`) ; son résumé dit la base repérée, ce que
+   Claude a fait, et l'erreur exacte en cas d'échec. Sinon, un administrateur du tableau de bord
+   passe par https://tableau.apps.charlesmurgat.com/#/deployer, ou ouvre
+   https://github.com/Murgat-Ingenierie/deployer/actions/workflows/deployer.yml et clique
+   « Run workflow ». Accès : `keycloak` (les salariés, après connexion), `reseau` (le bureau et
+   le VPN, sans connexion) ou `public` (tout Internet, sans connexion). L'app est en ligne en
+   5 à 10 minutes, avec sa base créée et remplie par `base_initiale`.
 2. **Renseigner les réglages**, s'il y en a (rien pour Keycloak : connexion, rôles et annuaire
    sont fournis) : un administrateur du tableau de bord colle les
    valeurs dans la page de l'app, section « Clés et réglages » :
    https://tableau.apps.charlesmurgat.com/#/apps/<nom>. Donne-lui la liste exacte (nom, à quoi ça
    sert, où l'obtenir). Les valeurs restent sur le serveur : elles ne vont jamais sur GitHub.
-3. **Charger les données existantes**, s'il y en a : faire l'export (partie 3), puis un
-   administrateur le charge depuis la page de l'app, bouton « Charger une base ». Donne-lui la
-   commande d'export exacte pour sa base.
+3. **Charger les données réelles ou volumineuses**, s'il y en a (celles qui ne sont pas dans
+   `base_initiale`) : faire l'export (partie 3), puis un administrateur le charge depuis la page
+   de l'app, bouton « Charger une base ». Donne-lui la commande d'export exacte pour sa base.
 4. **Mettre à jour** plus tard : pousser les changements sur le même dépôt, c'est tout. La
    plateforme repère le nouveau commit et redéploie l'app d'elle-même en 5 à 10 minutes.

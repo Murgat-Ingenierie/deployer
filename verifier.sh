@@ -41,7 +41,9 @@ if bases is None or not all(isinstance(x, str) and re.fullmatch(r"mariadb|mysql|
     sys.exit("ECHEC : 'base' : un moteur ou une liste parmi mariadb, mysql, postgres, mongodb, redis, couchdb, sqlite:<chemin dans /data>")
 if any(x.startswith("sqlite:") for x in bases) and not d["donnees"]:
     sys.exit("ECHEC : une base SQLite vit dans /data : 'donnees' doit valoir true")
-print(f"nom={shlex.quote(nom)}; donnees={'1' if d['donnees'] else ''}; memoire={memoire}; moteurs={shlex.quote(' '.join(x for x in bases if not x.startswith('sqlite:')))}; "
+if d.get("base_initiale") and not bases:
+    sys.exit("ECHEC : 'base_initiale' sans 'base' : déclare la base qui reçoit ces fichiers")
+print(f"nom={shlex.quote(nom)}; donnees={'1' if d['donnees'] else ''}; memoire={memoire}; avec_base={'1' if bases else ''}; "
       f"envs=({' '.join(map(shlex.quote, envs))})")
 PY
 ) || exit 1
@@ -95,13 +97,13 @@ attendre_sante() {
 embarque=$(docker run --rm --network none --entrypoint "" "$image" sh -c \
   'for b in mysqld mariadbd mongod redis-server couchdb; do command -v "$b"; done; ls -d /usr/lib/postgresql/*/bin/postgres 2>/dev/null' 2>/dev/null || true)
 [ -z "$embarque" ] || echec "l'image embarque un serveur de base (${embarque//$'\n'/ }) : la plateforme le fournit. Déclare-le dans « base » de deploy.json, retire-le de l'image et du démarrage, et fais lire à l'app les variables de connexion fournies (DATABASE_URL, DB_HOST…)"
-# Bases déclarées : les mêmes serveurs que sur la plateforme, jetables, sur un réseau à part.
-if [ -n "$moteurs" ]; then
+# Bases déclarées : les mêmes serveurs que sur la plateforme, jetables, sur un réseau à part, avec la
+# base fournie par le projet (« base_initiale ») chargée comme à leur création sur le serveur.
+if [ -n "$avec_base" ]; then
   reseau="verif-$nom-$$"
   docker network create "$reseau" >/dev/null
-  # shellcheck disable=SC2086 # un moteur par mot
-  vars_base=$(python3 -I "$racine/plateforme/base.py" essai "$serveurs" "$reseau" $moteurs 2>&1) || echec "serveur de base impossible à démarrer : $vars_base"
-  while IFS= read -r ligne; do args+=(-e "$ligne"); done <<<"$vars_base"
+  vars_base=$(python3 -I "$racine/plateforme/base.py" essai "$serveurs" "$reseau" "$dir" "$data" 2>&1) || echec "base : $vars_base"
+  while IFS= read -r ligne; do [ -z "$ligne" ] || args+=(-e "$ligne"); done <<<"$vars_base"
   args+=(--network "$reseau")
 fi
 docker run -d --name "$conteneur" "${args[@]}" "$image" >/dev/null || echec "le conteneur ne démarre pas"

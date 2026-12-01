@@ -54,12 +54,24 @@ fait tourner (`plateforme/base.py`) :
   `COUCHDB_URL`) ; la base porte le nom de l'app ;
 - `sqlite:<chemin dans /data>` : un fichier dans les données de l'app.
 
-Personne n'a à le demander : au déploiement, Claude repère la base utilisée par le code et la
-déclare ; une app qui lançait son propre serveur (comme nemo) est passée sur celui de la plateforme,
+Personne n'a à le demander : au déploiement, `plateforme/detecter_base.py` relève les indices du
+projet (dépendances, `docker-compose.yml`, `Dockerfile`, scripts, adresses de connexion, fichiers
+`.sql`/`.dump`/`.db` et montages `docker-entrypoint-initdb.d`), les donne au Claude qui prépare
+l'app et les affiche dans le résumé du workflow ; Claude confirme dans le code et déclare la base ; une app qui lançait son propre serveur (comme nemo) est passée sur celui de la plateforme,
 et le vérificateur refuse toute image qui embarque encore `mysqld`, `mariadbd`, `postgres`, `mongod`,
 `redis-server` ou `couchdb`. Une app branchée sur une base existante ailleurs garde son réglage.
 
-Pour y mettre des données existantes : tableau de bord, page de l'app, **Charger une base** (1000 Mo
+**Base fournie par le projet** : `"base_initiale"` (deploy.json) liste, dans l'ordre, les fichiers
+du dépôt qui créent ou remplissent la base (schéma, données de départ, export, fichier SQLite) ;
+Claude y reprend ce que le projet chargeait lui-même (dossier monté dans
+`/docker-entrypoint-initdb.d`, script qui envoie un `.sql`…). `verifier.sh` les charge dans ses
+serveurs jetables (erreur exacte avant toute mise en ligne) ; sur la VM, `synchro.sh` les garde à
+la construction de l'image (`/var/lib/deployer/bases-initiales/<nom>`, `base.py garder`) et
+`base.py lancer` les charge une seule fois, quand la base est créée (volume vide) ; en cas
+d'échec, la base à peine créée est effacée et la raison part dans le chat. Le tableau affiche le
+chargement comme les autres.
+
+Pour y mettre des données réelles ou volumineuses : tableau de bord, page de l'app, **Charger une base** (1000 Mo
 au plus, limite du relais) : `.sql`/`.sql.gz` pour MariaDB et MySQL (un export d'une seule base va
 dans celle de l'app, un export de plusieurs garde leurs noms ; bases système sautées, `DEFINER`
 retirés ; MariaDB : collations `utf8mb4_0900_*` de MySQL 8 ramenées à `utf8mb4_unicode_ci`),

@@ -70,6 +70,7 @@ jobs:
           DISABLE_AUTOUPDATER: 1
         run: |
           npm install -g --silent @anthropic-ai/claude-code@2.1.327
+          { echo "## Base de données repérée dans le projet"; echo; python3 -I plateforme/detecter_base.py "$APP"; echo; } >>"$GITHUB_STEP_SUMMARY"
           # Ce que Claude affirme n'engage rien : verifier.sh tranche à l'étape suivante.
           ./preparer.sh "$APP" >"$RUNNER_TEMP/claude.json" || true
           python3 - "$RUNNER_TEMP/claude.json" >>"$GITHUB_STEP_SUMMARY" <<'PY'
@@ -139,6 +140,7 @@ jobs:
                             for v in d["variables"] if re.fullmatch(r"[A-Z_][A-Z0-9_]{0,63}", str(v.get("nom")))],
               "memoire": d.get("memoire", 512),  # Mo, vérifié par verifier.sh (128 à 2048)
               "base": d.get("base"),  # moteur, liste de moteurs, sqlite:<chemin> ou null, vérifié par verifier.sh
+              "base_initiale": d.get("base_initiale") or [],  # fichiers du dépôt chargés à la création de la base, vérifiés aussi
               "revue_avant": (datetime.date.today() + datetime.timedelta(days=182)).isoformat(),
           }
           with open(chemin, "w") as f:

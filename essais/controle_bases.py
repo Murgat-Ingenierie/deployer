@@ -42,4 +42,18 @@ assert v["DB_HOST"] == "mariadb" and v["DATABASE_URL"] == "mysql://root:M@mariad
 assert v["PGHOST"] == "postgres" and v["PGUSER"] == "app" and v["MYSQL_HOST"] == "mariadb" and v["REDIS_URL"] == "redis://:M@redis:6379/0"
 v = b.variables("nemo", ["mongodb"], "M")
 assert v["DATABASE_URL"] == v["MONGODB_URI"] == "mongodb://root:M@mongodb:27017/nemo?authSource=admin" and "DB_HOST" not in v
+# Détection du SGBD et des fichiers de base fournis par un projet.
+spec = importlib.util.spec_from_file_location("detecter_base", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "plateforme", "detecter_base.py"))
+d = importlib.util.module_from_spec(spec); spec.loader.exec_module(d)
+projet = tempfile.mkdtemp()
+for chemin, texte in {"docker-compose.yml": "services:\n  db:\n    image: postgres:16\n    volumes:\n      - ./db/init:/docker-entrypoint-initdb.d:ro\n",
+                      "package.json": '{"dependencies": {"pg": "^8.11.0"}}', "db/init/01-schema.sql": "CREATE TABLE a (id int);",
+                      "migrations/001.sql": "--", "start.sh": "psql -f /app/sql/ref.sql\n", "sql/ref.sql": "--",
+                      "node_modules/mysql2/index.js": "require('mysql2')"}.items():
+    os.makedirs(os.path.dirname(os.path.join(projet, chemin)), exist_ok=True)
+    open(os.path.join(projet, chemin), "w").write(texte)
+texte = d.detecter(projet)
+assert "- postgres : " in texte and "mysql" not in texte, texte  # node_modules ignoré
+assert "db/init/01-schema.sql (1 Ko) : monté dans docker-entrypoint-initdb.d" in texte, texte
+assert "migrations/001.sql (1 Ko) : migration" in texte and "sql/ref.sql (1 Ko) : chargé par start.sh" in texte, texte
 print("bases : auto-contrôle OK")

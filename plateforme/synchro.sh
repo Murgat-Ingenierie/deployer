@@ -140,6 +140,11 @@ construire() { # $1 nom, $2 dépôt GitHub, $3 commit, $4 image à produire
     return 1
   fi
   git -C "$src" checkout -q FETCH_HEAD
+  # Base fournie par le projet (« base_initiale ») : gardée pour la création de la base, le dépôt est effacé ensuite.
+  if ! sortie=$(python3 -I "$RACINE/plateforme/base.py" garder "$1" "$src" 2>&1); then
+    journal "$1 : base : $sortie"
+    return 1
+  fi
   if ! sortie=$(docker build -q -t "$4" "$src" 2>&1); then
     journal "$1 : construction de l'image impossible : $(tail -n 5 <<<"$sortie" | tr '\n' ' ')"
     return 1
@@ -191,6 +196,9 @@ base = f.get("base")
 bases = [base] if isinstance(base, str) else base if isinstance(base, list) else [] if base is None else None
 if bases is None or not all(isinstance(x, str) and re.fullmatch(r"mariadb|mysql|postgres|mongodb|redis|couchdb|sqlite:(?!.*\.\.)[A-Za-z0-9._/-]{1,100}", x) for x in bases):
     refus("base invalide (moteurs : mariadb, mysql, postgres, mongodb, redis, couchdb, sqlite:<chemin>)")
+initiales = f.get("base_initiale") or []
+if not isinstance(initiales, list) or not all(isinstance(x, str) and re.fullmatch(r"(?!/)(?!.*\.\.)[A-Za-z0-9._/-]{1,200}", x) for x in initiales):
+    refus("base_initiale invalide (chemins de fichiers du dépôt)")
 try:
     revue = datetime.date.fromisoformat(f.get("revue_avant", ""))
 except ValueError:
@@ -247,8 +255,10 @@ PY
   empreinte=$({ echo "$id"; cat "$1"; [ -f "$secrets" ] && sha256sum "$secrets"; } | sha256sum | cut -c1-16)
   docker network inspect "app-$nom" >/dev/null 2>&1 || docker network create "app-$nom" >/dev/null
   docker network connect "app-$nom" traefik 2>/dev/null || true
+  # Dossier de données d'abord : une base SQLite fournie par le projet y est posée.
+  [ -z "$donnees" ] || { mkdir -p "$DONNEES/$nom/data" && chown "$utilisateur" "$DONNEES/$nom/data"; }
   # Serveurs de base de l'app (plateforme/base.py) : démarrés au besoin, ceux qu'elle ne déclare plus
-  # arrêtés (données gardées) ; variables de connexion pour l'app.
+  # arrêtés (données gardées), base fournie par le projet chargée à leur création ; variables pour l'app.
   # shellcheck disable=SC2086 # une base par mot
   sortie=$(python3 -I "$RACINE/plateforme/base.py" lancer "$nom" $bases 2>&1) || { journal "$nom : base : $sortie"; return 1; }
   while IFS= read -r ligne; do [ -n "$ligne" ] && envbase+=(-e "$ligne"); done <<<"$sortie"
@@ -262,7 +272,6 @@ PY
     # Adresse publique de l'app ; -e l'emporte sur une valeur posée dans le tableau.
     args+=(-e "APP_URL=https://$nom.$DOMAINE_INTERNE" "${envbase[@]}")
     if [ -n "$donnees" ]; then
-      mkdir -p "$DONNEES/$nom/data" && chown "$utilisateur" "$DONNEES/$nom/data"
       args+=(-v "$DONNEES/$nom/data:/data")
     fi
     docker rm -f "app-$nom" >/dev/null 2>&1

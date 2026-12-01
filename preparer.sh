@@ -10,6 +10,9 @@ set -euo pipefail
 racine=$(cd "$(dirname "$0")" && pwd)
 cd "${1:?usage : preparer.sh <dossier-de-l-app>}"
 consigne=$(sed "s#{{VERIFIER}}#$racine/verifier.sh#g" "$racine/CONSIGNE.md")
+# Base de données repérée dans le projet (moteurs, fichiers de base fournis) : Claude la confirme.
+indices=$(python3 -I "$racine/plateforme/detecter_base.py" . 2>&1 || true)
+consigne=${consigne//"{{INDICES}}"/"$indices"}
 sorties=$(mktemp -d)
 trap 'rm -rf "$sorties"' EXIT
 essais=()
