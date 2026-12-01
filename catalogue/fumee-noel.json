@@ -1,7 +1,7 @@
 {
   "nom": "fumee-noel",
   "depot": "claude-murgat/fumee-noel",
-  "commit": "9e56924220f14fb14585255f8e0aec47de523e22",
+  "commit": "23ac998c38170255047dd7600b1b2708014b5cf1",
   "voie": "auto",
   "donnees": true,
   "proprietaire": "MurgatAdmin",
@@ -44,5 +44,6 @@
     }
   ],
   "memoire": 512,
+  "base": "sqlite:fumee-noel.db",
   "revue_avant": "2027-06-01"
 }
