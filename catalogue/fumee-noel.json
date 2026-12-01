@@ -1,7 +1,7 @@
 {
   "nom": "fumee-noel",
   "depot": "claude-murgat/fumee-noel",
-  "commit": "0884ca1d1da0fad4f54d6f329d96fea749f2e1e7",
+  "commit": "4e84b76e4b27021425ef97d8312f70a6b374099a",
   "voie": "auto",
   "donnees": true,
   "proprietaire": "MurgatAdmin",
@@ -25,5 +25,6 @@
       "description": "true pour forcer le cookie de session en Secure (défaut : automatique selon X-Forwarded-Proto) ; inutile derrière la plateforme"
     }
   ],
-  "revue_avant": "2027-05-31"
+  "memoire": 512,
+  "revue_avant": "2027-06-01"
 }
