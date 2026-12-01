@@ -246,11 +246,13 @@ def filtre_postgres():
 def importer(nom, moteur, fichier, nom_fichier):
     etat = {"fichier": nom_fichier, "moteur": moteur, "taille": os.path.getsize(fichier), "debut": time.time(), "etat": "en-cours"}
     noter(nom, etat)
-    app, db = f"app-{nom}", nom_base(nom)
-    arretee = docker("stop", "-t", "15", app).returncode == 0  # pas d'écriture pendant l'import
+    app, db, arretee = f"app-{nom}", nom_base(nom), False
     try:
         if moteur not in bases_de(json.load(open(f"{RACINE}/catalogue/{nom}.json"))):
             raise RuntimeError(f"cette app ne déclare pas de base {moteur}")
+        if moteur == "couchdb":
+            raise RuntimeError("pas de chargement de fichier pour CouchDB : répliquer depuis l'ancienne base (_replicate)")
+        arretee = docker("stop", "-t", "15", app).returncode == 0  # pas d'écriture pendant l'import
         conteneur = f"base-{nom}-{moteur}"
         mdp = mot_de_passe(nom) if moteur in MOTEURS else ""
         if moteur in ("mariadb", "mysql"):  # une base (avec USE ou non) va dans celle de l'app ; plusieurs gardent leur nom
@@ -310,8 +312,6 @@ def importer(nom, moteur, fichier, nom_fichier):
                 raise RuntimeError("Redis ne redémarre pas avec ce fichier")
             attendre(conteneur, "redis", mdp, 900)
             etat["message"] = f"dump.rdb chargé : {cles} clés dans la base 0" if cles.isdigit() else "dump.rdb chargé"
-        elif moteur == "couchdb":
-            raise RuntimeError("pas de chargement de fichier pour CouchDB : répliquer depuis l'ancienne base (_replicate)")
         elif moteur.startswith("sqlite:"):
             donnees = os.path.realpath(f"{DONNEES}/{nom}/data")
             cible = os.path.realpath(os.path.join(donnees, moteur[len("sqlite:"):]))
