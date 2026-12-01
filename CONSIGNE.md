@@ -12,7 +12,8 @@ Chaque app est lancée exactement ainsi :
 - aucune capacité Linux, 1 CPU, et 512 Mo de mémoire sauf si `deploy.json` en demande plus (`memoire`) ;
 - l'app écoute en HTTP sur le port 8080, et la variable `PORT` vaut 8080 ; les WebSockets passent par ce même port ;
 - la variable `APP_URL` vaut l'adresse publique de l'app (https) ; comme `PORT`, la plateforme la fournit : ne la déclare pas ;
-- `GET /healthz` répond 200 quand l'app est prête.
+- `GET /healthz` répond 200 quand l'app est prête ;
+- aucun serveur de base de données dans l'image : MariaDB (MySQL) et PostgreSQL sont fournis par la plateforme (champ `base`).
 
 HTTPS, nom de domaine, connexion des utilisateurs et routage sont gérés par la plateforme. N'ajoute ni certificat, ni écran de connexion, ni étiquette `traefik`.
 
@@ -36,6 +37,7 @@ Une app qui lit les comptes Keycloak (API d'administration) utilise exactement l
      "nom": "suivi-conges",
      "donnees": true,
      "memoire": 512,
+     "base": "sqlite:conges.db",
      "variables": [
        {"nom": "SMTP_PASSWORD", "secret": true, "obligatoire": true, "description": "envoi des e-mails de confirmation"}
      ],
@@ -51,6 +53,7 @@ Une app qui lit les comptes Keycloak (API d'administration) utilise exactement l
    - `variables` : toutes les variables d'environnement que l'app lit, `[]` s'il n'y en a pas. La `description` dit à quoi sert la valeur et où l'obtenir (« clé de l'API OpenWeatherMap, compte gratuit sur openweathermap.org ») : un administrateur la colle ensuite dans le tableau de bord.
    - `donnees_personnelles` : `true` si l'app stocke ou affiche des informations sur des personnes (noms, e-mails, RH, clients…). Dans le doute, `true`.
    - `sorties_reseau` : les services externes que l'app appelle, `[]` sinon.
+   - `base` : la base de données de l'app, ou `null`. `"mariadb"` (pour MySQL ou MariaDB) ou `"postgres"` : la plateforme fournit le serveur, et l'app s'y connecte avec `DATABASE_URL` ou `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` (jamais déclarées dans `variables`). `"sqlite:<chemin dans /data>"` pour un fichier SQLite (`donnees` à `true`). Au premier lancement la base est vide : l'app crée ses tables si elles manquent. Les données existantes ne vont jamais dans le dépôt : un administrateur les charge depuis le tableau (bouton « Charger une base »). Une app qui embarque déjà son propre serveur de base : ne la réécris pas, signale-le dans ta réponse finale.
    - `memoire` : la mémoire maximale de l'app, en Mo. 512 sauf besoin réel (Java, traitement d'images ou de gros fichiers, modèle chargé en mémoire…), 2048 au plus ; dis pourquoi dans `remarques`. Le serveur n'a que 4 Go pour toutes les apps.
 4. **Les modifications minimales du code** : écouter sur `PORT` (8080 par défaut), ajouter `/healthz`, écrire les données dans `DATA_DIR` (défaut `/data`), lire les secrets dans des variables d'environnement, désactiver tout mode debug. Une clé ou un mot de passe écrit en dur dans le code passe dans une variable d'environnement, déclarée dans `variables`. Si l'app a sa propre connexion (OIDC, Keycloak, page de login…), garde-la mais fais-lui accepter l'en-tête : quand `X-Auth-Request-Email` est présent, la personne est connectée avec cet e-mail et les rôles de `X-Auth-Request-Groups` (une vérification de rôle porte sur eux), sans redirection ni appel à Keycloak, et son bouton de déconnexion mène à `/oauth2/sign_out` ; sans l'en-tête, rien ne change. Une connexion faite dans le navigateur (keycloak-js, oidc-client…) se retire : l'identité vient de `/oauth2/userinfo`. Les variables propres à cette connexion (client OIDC, adresse de redirection…) deviennent facultatives, avec la description « inutile derrière la plateforme ».
 5. **La documentation du dépôt**, en français et courte, sans rien inventer :
@@ -65,7 +68,7 @@ Tu lis et modifies les fichiers avec les outils de fichiers. Dans le shell, seul
 
 ## Comment tu vérifies
 
-Lance `{{VERIFIER}} .` depuis le dossier de l'app. Il construit l'image, la lance avec les contraintes ci-dessus, puis vérifie `/healthz`, `/` (aussi avec les en-têtes d'identité de la plateforme : aucun renvoi vers une connexion), l'absence de connexion Keycloak dans le navigateur et un redémarrage. Il affiche `OK`, ou `ECHEC : raison` suivi des journaux du conteneur. Corrige et relance jusqu'à `OK`, en 5 tentatives au plus.
+Lance `{{VERIFIER}} .` depuis le dossier de l'app. Il construit l'image, la lance avec les contraintes ci-dessus (et le serveur de base déclaré, vide), puis vérifie `/healthz`, `/` (aussi avec les en-têtes d'identité de la plateforme : aucun renvoi vers une connexion), l'absence de connexion Keycloak dans le navigateur et un redémarrage. Il affiche `OK`, ou `ECHEC : raison` suivi des journaux du conteneur. Corrige et relance jusqu'à `OK`, en 5 tentatives au plus.
 
 ## Interdits
 

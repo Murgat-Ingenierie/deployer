@@ -9,6 +9,10 @@ entryPoints:
           scheme: https
   websecure:
     address: ":8443"
+    # Une base chargée depuis le tableau (jusqu'à 1 Go) peut mettre plus d'une minute à arriver.
+    transport:
+      respondingTimeouts:
+        readTimeout: 1h
     # X-Forwarded-For n'est cru que venant du relais (machine « app » du bureau, 172.16.1.186 ; voir
     # RELAIS dans config.env) : la voie « reseau » lit l'adresse réelle du visiteur.
     forwardedHeaders:

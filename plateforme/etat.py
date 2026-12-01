@@ -151,7 +151,7 @@ for chemin in sorted(glob.glob(os.path.join(RACINE, "catalogue", "*.json"))):
         pass
     app = {"nom": nom, "url": f"https://{hote}", "voie": voie, "active": actif, "forcage": forcage,
            "proprietaire": fiche.get("proprietaire"), "depot": fiche.get("depot"), "commit": fiche.get("commit"),
-           "revue_avant": fiche.get("revue_avant"), "donnees": fiche.get("donnees")}
+           "revue_avant": fiche.get("revue_avant"), "donnees": fiche.get("donnees"), "base": fiche.get("base")}
     # Réglages attendus (fiche) et ceux déjà posés sur le serveur : les noms seulement, jamais les valeurs.
     app["variables"] = [{"nom": v["nom"], "secret": bool(v.get("secret")), "obligatoire": bool(v.get("obligatoire")),
                          "description": str(v.get("description") or "")[:200]}
@@ -180,6 +180,17 @@ for chemin in sorted(glob.glob(os.path.join(RACINE, "catalogue", "*.json"))):
         app["sante"] = app["etat"]
     if fiche.get("donnees") and os.path.isdir(f"/srv/apps/{nom}/data"):
         app["taille_donnees"] = taille(f"/srv/apps/{nom}/data")
+    base = fiche.get("base") or ""
+    if base in ("mariadb", "postgres"):  # serveur à part (base.py)
+        app["base_etat"] = docker("inspect", "-f", "{{.State.Status}}", f"base-{nom}").strip() or "absente"
+        if os.path.isdir(f"/srv/apps/{nom}/base/{base}"):
+            app["base_taille"] = taille(f"/srv/apps/{nom}/base/{base}")
+    elif base.startswith("sqlite:") and os.path.isfile(f"/srv/apps/{nom}/data/{base[7:]}"):
+        app["base_taille"] = os.path.getsize(f"/srv/apps/{nom}/data/{base[7:]}")
+    try:
+        app["import"] = json.load(open(f"/var/lib/deployer/etat/imports/{nom}.json"))
+    except (OSError, ValueError):
+        pass
     app.pop("ip", None)
     apps.append(app)
 

@@ -35,6 +35,23 @@ plafond de dépense) et `APPS_TOKEN` (jeton du compte qui héberge les apps, con
 écriture). Pour les dépôts privés, la VM lit le code avec `/etc/deployer/secrets/github-lecture.token`
 (jeton en lecture seule).
 
+## Bases de données
+
+Une app déclare sa base dans `deploy.json` (`plateforme/base.py`) :
+- `"base": "mariadb"` (MySQL, MariaDB 11.8) ou `"base": "postgres"` (PostgreSQL 17) : un serveur à
+  elle, conteneur `base-<nom>` sur le réseau de l'app (hôte `base`), données dans
+  `/srv/apps/<nom>/base`, mots de passe tirés une fois (`/etc/deployer/secrets/<nom>.base`) ; l'app
+  reçoit `DATABASE_URL`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` et `DB_PASSWORD`. Le vérificateur
+  lance le même serveur, vide ;
+- `"base": "sqlite:<chemin dans /data>"` : un fichier dans les données de l'app.
+
+Pour y mettre des données existantes : tableau de bord, page de l'app, **Charger une base** (export
+`.sql` ou `.sql.gz`, `.dump` de pg_dump, fichier SQLite ; 1000 Mo au plus, limite du relais). Le
+fichier est envoyé avec sa progression, l'app est arrêtée pendant l'import, puis le résultat
+s'affiche (erreur exacte en cas d'échec). MariaDB : les lignes `CREATE DATABASE`/`USE` sont ignorées
+(tout va dans la base de l'app) et les collations MySQL 8 (`utf8mb4_0900_*`) ramenées à
+`utf8mb4_unicode_ci`. SQLite : l'ancienne base est gardée en `.avant-import`.
+
 ## Mettre à jour une app
 
 Pousser les changements sur le dépôt de l'app (branche principale) suffit : toutes les 5 minutes,

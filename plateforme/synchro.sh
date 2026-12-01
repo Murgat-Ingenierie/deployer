@@ -145,7 +145,7 @@ construire() { # $1 nom, $2 dépôt GitHub, $3 commit, $4 image à produire
 }
 
 publier() { # $1 fiche du catalogue
-  local vars nom image voie donnees memoire depot commit actif id utilisateur uid empreinte secrets args
+  local vars nom image voie donnees memoire base depot commit actif sortie ligne envbase=() id utilisateur uid empreinte secrets args
   vars=$(python3 -I - "$1" "$FORCAGES" 2>&1 <<'PY'
 import datetime, json, os, re, shlex, subprocess, sys, time
 fiche, forcages = sys.argv[1], sys.argv[2]
@@ -183,6 +183,9 @@ if not isinstance(f.get("donnees"), bool):
 memoire = f.get("memoire", 512)
 if not isinstance(memoire, int) or isinstance(memoire, bool) or not 128 <= memoire <= 2048:
     refus("memoire invalide (Mo, de 128 à 2048)")
+base = f.get("base")
+if base is not None and (not isinstance(base, str) or not re.fullmatch(r"mariadb|postgres|sqlite:(?!.*\.\.)[A-Za-z0-9._/-]{1,100}", base)):
+    refus("base invalide (mariadb, postgres ou sqlite:<chemin>)")
 try:
     revue = datetime.date.fromisoformat(f.get("revue_avant", ""))
 except ValueError:
@@ -204,7 +207,7 @@ try:
         actif = voulu
 except (OSError, ValueError, KeyError, AttributeError, TypeError):
     pass
-print(f"nom={nom} voie={voie} donnees={'1' if f['donnees'] else ''} memoire={memoire} image={shlex.quote(image)} depot={shlex.quote(depot)} commit={commit}"
+print(f"nom={nom} voie={voie} donnees={'1' if f['donnees'] else ''} memoire={memoire} base={shlex.quote(base or '')} image={shlex.quote(image)} depot={shlex.quote(depot)} commit={commit}"
       f" actif={'1' if actif else ''}")
 PY
   ) || { journal "refusée : $vars"; return 1; }
@@ -239,6 +242,13 @@ PY
   empreinte=$({ echo "$id"; cat "$1"; [ -f "$secrets" ] && sha256sum "$secrets"; } | sha256sum | cut -c1-16)
   docker network inspect "app-$nom" >/dev/null 2>&1 || docker network create "app-$nom" >/dev/null
   docker network connect "app-$nom" traefik 2>/dev/null || true
+  # Serveur de base de l'app (plateforme/base.py) : démarré au besoin, variables de connexion pour l'app.
+  case "$base" in
+    mariadb | postgres)
+      sortie=$(python3 -I "$RACINE/plateforme/base.py" lancer "$nom" "$base" 2>&1) || { journal "$nom : base $base : $sortie"; return 1; }
+      while IFS= read -r ligne; do envbase+=(-e "$ligne"); done <<<"$sortie" ;;
+    *) docker rm -f "base-$nom" >/dev/null 2>&1 || true ;; # plus de serveur déclaré (données gardées)
+  esac
 
   if [ "$(docker inspect -f '{{index .Config.Labels "deployer.empreinte"}}' "app-$nom" 2>/dev/null)" != "$empreinte" ]; then
     args=(--name "app-$nom" --network "app-$nom" --restart unless-stopped
@@ -247,7 +257,7 @@ PY
       --label "deployer.app=$nom" --label "deployer.empreinte=$empreinte")
     [ -f "$secrets" ] && args+=(--env-file "$secrets")
     # Adresse publique de l'app ; -e l'emporte sur une valeur posée dans le tableau.
-    args+=(-e "APP_URL=https://$nom.$DOMAINE_INTERNE")
+    args+=(-e "APP_URL=https://$nom.$DOMAINE_INTERNE" "${envbase[@]}")
     if [ -n "$donnees" ]; then
       mkdir -p "$DONNEES/$nom/data" && chown "$utilisateur" "$DONNEES/$nom/data"
       args+=(-v "$DONNEES/$nom/data:/data")
@@ -360,7 +370,11 @@ for fiche in "$RACINE"/catalogue/*.json; do
   publier "$fiche" || erreurs=1
 done
 
-# 4. Retrait des apps sorties du catalogue, refusées ou périmées (données gardées).
+# 4. Retrait des apps sorties du catalogue, refusées ou périmées (données gardées), serveurs de base d'abord.
+for nom in $(docker ps -a --filter label=deployer.base --format '{{.Label "deployer.base"}}'); do
+  case "$voulues" in *" $nom "*) continue ;; esac
+  docker rm -f "base-$nom" >/dev/null && journal "$nom : serveur de base arrêté (données gardées dans $DONNEES/$nom/base)"
+done
 for nom in $(docker ps -a --filter label=deployer.app --format '{{.Label "deployer.app"}}'); do
   case "$voulues" in *" $nom "*) continue ;; esac
   docker rm -f "app-$nom" >/dev/null

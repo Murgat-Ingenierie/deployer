@@ -206,6 +206,9 @@
     .deploiements { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
     .deploiements li { display: flex; gap: 6px 12px; align-items: baseline; flex-wrap: wrap; }
     .cache { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .chargement-import { margin: 14px 0 0; }
+    .chargement-import .statut { animation: pouls-texte 1.6s ease-in-out infinite; }
+    @keyframes pouls-texte { 50% { opacity: .55; } }
 
     /* Suivi d'un déploiement lancé d'ici : les étapes du workflow, en direct. La vague de la page
        coule tant qu'il tourne. */
@@ -597,8 +600,118 @@
     return [retour, tete, ...bandeaux(), vague(),
       el('h2', {}, 'Gérer cette app'), gerer,
       el('h2', {}, 'Clés et réglages'), reglagesApp(app),
+      el('h2', {}, 'Base de données'), baseApp(app),
       el('h2', {}, 'Consommation'), conso,
       el('h2', {}, 'Fiche'), fiche];
+  }
+
+  // Base de données de l'app (serveur MariaDB ou PostgreSQL à elle, ou fichier SQLite) et chargement d'un
+  // fichier : envoi avec sa progression, puis import par le serveur (l'app est arrêtée pendant ce temps).
+  const MAX_IMPORT = 1000 * 1024 * 1024;
+  let chargement = null; // { nom, fichier, etape: choisi | envoi | import | fini, envoye, debut, resultat, xhr }
+  const FORMATS = { mariadb: ['.sql,.gz', 'un export .sql (mysqldump, phpMyAdmin…), compressé en .gz ou non'],
+    postgres: ['.sql,.gz,.dump', 'un export .sql (pg_dump) ou .dump (pg_dump -Fc), compressé en .gz ou non'],
+    sqlite: ['.sqlite,.sqlite3,.db,.gz', 'le fichier de la base SQLite (.sqlite, .db), compressé en .gz ou non'] };
+  const typeBase = app => (app.base || '').startsWith('sqlite:') ? 'sqlite' : app.base;
+  function baseApp(app) {
+    const moi = etat.moi || {};
+    if (!app.base) return panneau(el('p', { class: 'note' }, "Cette app n'a pas de base de données déclarée. Pour lui en donner une, son deploy.json doit dire "
+      + '"base": "mariadb" (ou "postgres", ou "sqlite:<fichier dans /data>") : la plateforme fournit le serveur et le bouton pour y charger des données.'));
+    const type = typeBase(app);
+    const nomType = { mariadb: 'MariaDB (compatible MySQL)', postgres: 'PostgreSQL', sqlite: `Fichier SQLite ${app.base.slice(7)}, dans les données de l'app` }[type];
+    const blocs = [el('p', {}, el('strong', {}, nomType), app.base_taille ? `, ${taille(app.base_taille)}` : '',
+      app.base_etat && app.base_etat !== 'running' ? `. Serveur : ${app.base_etat}.` : '.')];
+    const i = app.import;
+    if (i && i.etat && !(chargement && chargement.nom === app.nom)) blocs.push(el('p', { class: 'note' },
+      `Dernier chargement : ${i.fichier}, ${{ reussi: 'réussi', echec: 'en échec', 'en-cours': 'en cours' }[i.etat] || i.etat} le ${dateHeure.format(new Date(i.debut * 1000))}.`,
+      i.etat === 'echec' && i.message ? ` ${i.message}` : ''));
+    if (!moi.admin) return panneau(...blocs);
+    const c = chargement && chargement.nom === app.nom ? chargement : null;
+    const choisir = el('input', { type: 'file', class: 'cache', accept: FORMATS[type][0], onchange: e => {
+      const f = e.target.files[0];
+      e.target.blur();
+      if (!f) return;
+      chargement = f.size > MAX_IMPORT
+        ? { nom: app.nom, etape: 'fini', resultat: { etat: 'echec', message: `${f.name} fait ${taille(f.size)} : 1000 Mo au plus. Compressé en .gz, il passera sans doute.` } }
+        : { nom: app.nom, fichier: f, etape: 'choisi' };
+      rendre();
+    } });
+    const boutonChoisir = texte => el('button', { type: 'button', class: 'bouton', onclick: () => choisir.click() }, texte);
+    if (!c) {
+      blocs.push(el('p', { class: 'note' }, `Format : ${FORMATS[type][1]} ; 1000 Mo au plus. L'app est arrêtée pendant le chargement.`),
+        el('div', { class: 'gerer' }, boutonChoisir('Charger une base'), choisir));
+    } else if (c.etape === 'choisi') {
+      blocs.push(el('p', { class: 'bandeau', dataset: { ton: '' } },
+        `Charger ${c.fichier.name} (${taille(c.fichier.size)}) dans ${app.nom} ? `,
+        type === 'sqlite' ? "Il remplace la base actuelle, gardée à côté." : 'Les tables du fichier remplacent celles du même nom.',
+        " L'app est arrêtée pendant le chargement."),
+        el('div', { class: 'gerer' },
+          el('button', { type: 'button', class: 'bouton bouton--plein', onclick: () => envoyerBase(app) }, 'Charger'),
+          el('button', { type: 'button', class: 'bouton', onclick: () => { chargement = null; rendre(); } }, 'Annuler')));
+    } else if (c.etape === 'envoi' || c.etape === 'import') {
+      const part = c.etape === 'import' ? 100 : Math.floor(100 * (c.envoye || 0) / c.fichier.size);
+      blocs.push(el('div', { class: 'jauge' },
+        el('div', { class: 'jauge__titre' }, el('strong', {}, c.etape === 'import' ? 'Fichier envoyé' : `Envoi de ${c.fichier.name}`),
+          el('span', { dataset: { cle: 'envoi-texte' } }, `${part} % (${taille(c.envoye || 0)} sur ${taille(c.fichier.size)})`)),
+        el('div', { class: 'jauge__barre', role: 'progressbar', 'aria-valuenow': String(part), 'aria-valuemin': '0', 'aria-valuemax': '100' },
+          el('span', { style: `width:${part}%`, dataset: { cle: 'envoi-barre' } }))));
+      if (c.etape === 'import') blocs.push(el('p', { class: 'chargement-import' }, el('span', { class: 'statut', dataset: { ton: 'attente' } }, 'En cours'),
+        ` Chargement dans la base… L'app est arrêtée pendant ce temps (quelques secondes à quelques minutes).`));
+      else blocs.push(el('div', { class: 'gerer' }, el('button', { type: 'button', class: 'bouton', onclick: () => c.xhr && c.xhr.abort() }, "Arrêter l'envoi")));
+    } else {
+      const ok = c.resultat && c.resultat.etat === 'reussi';
+      const tps = c.resultat && c.resultat.fin && c.resultat.debut ? `, en ${duree(c.resultat.fin - c.resultat.debut)}` : '';
+      blocs.push(el('p', { class: 'bandeau', dataset: { ton: ok ? 'vif' : 'alerte' }, role: 'status' },
+        ok ? `Base chargée : ${c.resultat.fichier}${tps}. L'app a redémarré.` : `Le chargement a échoué : ${(c.resultat && c.resultat.message) || 'raison inconnue'}`),
+        el('div', { class: 'gerer' }, ok ? null : boutonChoisir('Choisir un autre fichier'), choisir,
+          el('button', { type: 'button', class: 'bouton', onclick: () => { chargement = null; rendre(); } }, 'Fermer')));
+    }
+    return panneau(...blocs);
+  }
+  function majEnvoi() { // sans redessiner la page à chaque paquet
+    const c = chargement, texte = document.querySelector('[data-cle="envoi-texte"]'), barre = document.querySelector('[data-cle="envoi-barre"]');
+    if (!c || !c.fichier || !texte || !barre) return;
+    const part = Math.floor(100 * c.envoye / c.fichier.size);
+    texte.textContent = `${part} % (${taille(c.envoye)} sur ${taille(c.fichier.size)})`;
+    barre.style.width = `${part}%`;
+    barre.parentElement.setAttribute('aria-valuenow', String(part));
+  }
+  function envoyerBase(app) {
+    const c = chargement;
+    const xhr = new XMLHttpRequest(); // fetch ne donne pas la progression d'un envoi
+    Object.assign(c, { xhr, etape: 'envoi', envoye: 0, debut: Date.now() });
+    xhr.open('POST', `/importer?nom=${encodeURIComponent(app.nom)}&fichier=${encodeURIComponent(c.fichier.name)}`);
+    xhr.setRequestHeader('X-Tableau', '1');
+    xhr.upload.onprogress = e => { c.envoye = e.loaded; majEnvoi(); };
+    const finir = resultat => { if (chargement === c) { Object.assign(c, { etape: 'fini', resultat }); rendre(); } };
+    xhr.onload = () => {
+      let corps = {};
+      try { corps = JSON.parse(xhr.responseText); } catch {}
+      if (xhr.status !== 202) return finir({ etat: 'echec', message: corps.erreur || `erreur ${xhr.status}` });
+      c.etape = 'import';
+      rendre();
+      suivreImport(app.nom, c);
+    };
+    xhr.onerror = () => finir({ etat: 'echec', message: "l'envoi a été coupé (connexion interrompue, ou session expirée : recharger la page)" });
+    xhr.onabort = () => { if (chargement === c) { chargement = null; rendre(); } };
+    xhr.send(c.fichier);
+    rendre();
+  }
+  async function suivreImport(nom, c) {
+    const nomServeur = c.fichier.name.split(/[\\/]/).pop().replace(/[^A-Za-z0-9._ -]/g, '_').slice(0, 120);
+    while (chargement === c && c.etape === 'import') {
+      await new Promise(r => setTimeout(r, 2000));
+      try {
+        const rep = await fetch(`/import?nom=${encodeURIComponent(nom)}`, { cache: 'no-store', redirect: 'manual' });
+        const e = rep.ok ? await rep.json() : {};
+        // Le relevé de cet import (et pas d'un précédent) : même fichier, commencé après l'envoi (5 min de marge d'horloge).
+        if (e.etat && e.etat !== 'en-cours' && e.fichier === nomServeur && e.debut * 1000 > c.debut - 300000) {
+          rapideJusqua = Date.now() + 60000;
+          Object.assign(c, { etape: 'fini', resultat: e });
+          rendre();
+        }
+      } catch {}
+    }
   }
 
   // Clés d'API, mots de passe et réglages de l'app : écrits sur le serveur, jamais relus ni envoyés sur GitHub.

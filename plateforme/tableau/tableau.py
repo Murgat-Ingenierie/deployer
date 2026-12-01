@@ -4,7 +4,7 @@
 # et X-Auth-Request-Groups venus du navigateur, puis les pose d'après oauth2-proxy.
 # Administrateur : le rôle Keycloak ROLE_ADMIN (rôle du realm, relu toutes les 10 s), ou un e-mail
 # de la liste de secours ADMINS.
-import json, os, re, time, urllib.error, urllib.parse, urllib.request, uuid
+import json, os, re, shutil, time, urllib.error, urllib.parse, urllib.request, uuid
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 ETAT = "/etat/etat.json"
@@ -16,7 +16,8 @@ JETON = os.environ.get("GITHUB_TOKEN", "")
 # Étapes du workflow « Déployer une app », dans l'ordre : la page les suit en direct (GET /suivi).
 ETAPES = ["Récupérer l'app", "Chercher des secrets dans le code", "Claude prépare l'app",
           "Vérification indépendante", "Publier", "Attendre la mise en ligne"]
-SUIVIS, RAISONS = {}, {}  # réponses récentes (3 s : plusieurs onglets, un seul appel) ; raisons d'échec, définitives
+SUIVIS, RAISONS = {}, {}
+MAX_IMPORT = 1000 * 2**20  # base à charger : le relais (Apache) refuse plus d'1 Go  # réponses récentes (3 s : plusieurs onglets, un seul appel) ; raisons d'échec, définitives
 # Seuls ces fichiers du dossier sont servis (pas ce script) ; l'application installable (PWA) en a besoin.
 FICHIERS = re.compile(r"/(index\.html|manifest\.webmanifest|sw\.js|police\.woff2|police-licence\.txt|icones/[a-z0-9-]+\.(svg|png))")
 
@@ -112,11 +113,58 @@ class Tableau(SimpleHTTPRequestHandler):
             return self.json(200, {**lire_etat(), "moi": moi})
         if self.path.startswith("/suivi?"):
             return self.suivi()
+        if self.path.startswith("/import?"):  # où en est le chargement d'une base (base.py)
+            if not self.admin():
+                return self.json(403, {"erreur": "réservé aux administrateurs du tableau de bord"})
+            nom = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("nom", [""])[0]
+            try:
+                return self.json(200, json.load(open(f"/etat/imports/{nom}.json")) if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", nom) else {})
+            except (OSError, ValueError):
+                return self.json(200, {})
         if self.path == "/":
             self.path = "/index.html"
         if not FICHIERS.fullmatch(self.path):
             return self.json(404, {"erreur": "introuvable"})
         return super().do_GET()
+
+    def importer(self):
+        # Base à charger : le fichier arrive tel quel dans le corps de la requête, écrit au fil de l'eau
+        # dans /demandes ; demandes.py (root) le fait importer par base.py.
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        nom, nom_fichier = q.get("nom", [""])[0], q.get("fichier", [""])[0]
+        app = next((a for a in lire_etat()["apps"] if a["nom"] == nom), None)
+        if not app or not app.get("base"):
+            return self.json(400, {"erreur": "cette app ne déclare pas de base de données (champ « base » de deploy.json)"})
+        try:
+            taille = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            taille = 0
+        if not 0 < taille <= MAX_IMPORT:
+            return self.json(413 if taille else 400, {"erreur": f"fichier vide ou trop gros ({MAX_IMPORT // 2**20} Mo au plus ; compressé en .gz, il est bien plus petit)"})
+        if shutil.disk_usage("/demandes").free < 3 * taille:
+            return self.json(507, {"erreur": "plus assez de place sur le serveur pour ce fichier"})
+        nom_fichier = re.sub(r"[^A-Za-z0-9._ -]", "_", os.path.basename(nom_fichier))[:120] or "base"
+        ident = uuid.uuid4().hex
+        chemin, recu = f"/demandes/{ident}.donnees", 0
+        try:
+            with open(f"{chemin}.tmp", "wb") as f:
+                while recu < taille:
+                    bloc = self.rfile.read(min(1 << 20, taille - recu))
+                    if not bloc:
+                        raise OSError("envoi interrompu")
+                    f.write(bloc)
+                    recu += len(bloc)
+            os.replace(f"{chemin}.tmp", chemin)
+            self.deposer({"nom": nom, "action": "importer", "fichier": f"{ident}.donnees", "nom_fichier": nom_fichier})
+        except OSError as e:
+            for p in (f"{chemin}.tmp", chemin):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+            return self.json(400, {"erreur": f"fichier non reçu ({e})"})
+        print(f"{self.email()} charge {nom_fichier} ({taille} octets) dans la base de {nom}", flush=True)
+        return self.json(202, {"ok": True})
 
     def suivi(self):  # déploiement lancé depuis la page, suivi en direct
         if not self.admin():
@@ -171,7 +219,7 @@ class Tableau(SimpleHTTPRequestHandler):
         return None
 
     def do_POST(self):
-        if self.path not in ("/action", "/secret", "/deployer"):
+        if self.path not in ("/action", "/secret", "/deployer") and not self.path.startswith("/importer?"):
             return self.json(404, {"erreur": "introuvable"})
         # Une page d'un autre site ne peut ni poser cet en-tête sans pré-vérification CORS (jamais
         # acceptée ici) ni se faire passer pour la même origine.
@@ -179,6 +227,8 @@ class Tableau(SimpleHTTPRequestHandler):
             return self.json(403, {"erreur": "requête refusée"})
         if not self.admin():
             return self.json(403, {"erreur": "réservé aux administrateurs du tableau de bord"})
+        if self.path.startswith("/importer?"):
+            return self.importer()
         try:
             demande = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 8192)))
             assert isinstance(demande, dict)

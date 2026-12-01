@@ -6,6 +6,7 @@
 set -euo pipefail
 
 dir=$(cd "${1:?usage : verifier.sh <dossier-de-l-app>}" && pwd)
+racine=$(cd "$(dirname "$0")" && pwd)
 echec() { echo "ECHEC : $*"; exit 1; }
 
 [ -f "$dir/Dockerfile" ] || echec "Dockerfile manquant"
@@ -33,7 +34,13 @@ if any(not re.fullmatch(r"[A-Z_][A-Z0-9_]*", e) for e in envs):
 memoire = d.get("memoire", 512)
 if not isinstance(memoire, int) or isinstance(memoire, bool) or not 128 <= memoire <= 2048:
     sys.exit("ECHEC : 'memoire' doit être un nombre de Mo entre 128 et 2048 (512 si absent)")
-print(f"nom={shlex.quote(nom)}; donnees={'1' if d['donnees'] else ''}; memoire={memoire}; envs=({' '.join(map(shlex.quote, envs))})")
+base = d.get("base")
+if base is not None and (not isinstance(base, str) or not re.fullmatch(r"mariadb|postgres|sqlite:(?!.*\.\.)[A-Za-z0-9._/-]{1,100}", base)):
+    sys.exit("ECHEC : 'base' doit valoir mariadb, postgres ou sqlite:<chemin dans /data> (ou être absent)")
+if base and base.startswith("sqlite:") and not d["donnees"]:
+    sys.exit("ECHEC : une base SQLite vit dans /data : 'donnees' doit valoir true")
+print(f"nom={shlex.quote(nom)}; donnees={'1' if d['donnees'] else ''}; memoire={memoire}; base={shlex.quote(base or '')}; "
+      f"envs=({' '.join(map(shlex.quote, envs))})")
 PY
 ) || exit 1
 eval "$vars"
@@ -49,7 +56,13 @@ conteneur="verif-$nom-$$"
 journal=$(mktemp)
 data=$(mktemp -d)
 chmod 777 "$data" # test seulement : sur le serveur, /data appartient à l'UID de l'image
-trap 'docker rm -f "$conteneur" >/dev/null 2>&1 || true; rm -rf "$data" "$journal" 2>/dev/null || true' EXIT
+serveur="" reseau=""
+nettoyer() {
+  docker rm -f "$conteneur" ${serveur:+"$serveur"} >/dev/null 2>&1 || true
+  [ -z "$reseau" ] || docker network rm "$reseau" >/dev/null 2>&1 || true
+  rm -rf "$data" "$journal" 2>/dev/null || true
+}
+trap nettoyer EXIT
 
 docker build -t "$image" "$dir" >"$journal" 2>&1 || { tail -40 "$journal"; echec "la construction de l'image échoue"; }
 
@@ -75,6 +88,14 @@ attendre_sante() {
   return 1
 }
 
+# Base déclarée : le même serveur que sur la plateforme, jetable, sur un réseau à part.
+if [ "$base" = mariadb ] || [ "$base" = postgres ]; then
+  reseau="verif-$nom-$$" serveur="verif-base-$nom-$$"
+  docker network create "$reseau" >/dev/null
+  vars_base=$(python3 -I "$racine/plateforme/base.py" essai "$serveur" "$base" "$reseau" 2>&1) || echec "le serveur $base ne démarre pas : $vars_base"
+  while IFS= read -r ligne; do args+=(-e "$ligne"); done <<<"$vars_base"
+  args+=(--network "$reseau")
+fi
 docker run -d --name "$conteneur" "${args[@]}" "$image" >/dev/null || echec "le conteneur ne démarre pas"
 port=$(attendre_sante) || { journaux; echec "/healthz ne répond pas 200 en 30 s"; }
 code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/")

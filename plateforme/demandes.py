@@ -1,7 +1,9 @@
 # Applique tout de suite les demandes du tableau de bord, sans attendre GitHub :
 # - pause, remise en ligne, suppression : un « forçage » que synchro.sh respecte jusqu'à ce que le
 #   catalogue dise la même chose (GitHub y enregistre la demande en parallèle), 15 minutes au plus ;
-# - clé ou réglage d'une app (« secret ») : écrit dans /etc/deployer/secrets/<nom>.env, jamais sur GitHub.
+# - clé ou réglage d'une app (« secret ») : écrit dans /etc/deployer/secrets/<nom>.env, jamais sur GitHub ;
+# - base à charger (« importer ») : le fichier envoyé par le tableau est importé par base.py, à part
+#   (systemd-run : un import par app à la fois, sans bloquer les autres demandes).
 # Lancé par deployer-demandes.path, en root. Le tableau (sans droits) ne fait que déposer des
 # fichiers JSON dans /var/lib/deployer/demandes ; tout est revérifié ici.
 import glob, json, os, re, subprocess, time
@@ -46,6 +48,19 @@ for chemin in glob.glob(f"{DEMANDES}/*.json"):
                 json.dump({"action": action, "quand": time.time()}, f)
             os.replace(f"{FORCAGES}/{nom}.tmp", f"{FORCAGES}/{nom}.json")
             print(f"{nom} : {action}, appliqué tout de suite", flush=True)
+        elif action == "importer":
+            fichier = demande.get("fichier")
+            if not isinstance(fichier, str) or not re.fullmatch(r"[0-9a-f]{32}\.donnees", fichier) \
+                    or not os.path.isfile(f"{DEMANDES}/{fichier}"):
+                raise ValueError("fichier à importer introuvable")
+            nom_fichier = re.sub(r"[^A-Za-z0-9._ -]", "_", str(demande.get("nom_fichier") or fichier))[:120]
+            r = subprocess.run(["systemd-run", f"--unit=deployer-import-{nom}", "--collect", "--quiet",
+                                "/usr/bin/python3", "-I", f"{RACINE}/plateforme/base.py", "importer", nom,
+                                f"{DEMANDES}/{fichier}", nom_fichier], capture_output=True, text=True, timeout=30)
+            if r.returncode:
+                os.remove(f"{DEMANDES}/{fichier}")
+                raise ValueError(f"import impossible (un autre est peut-être en cours) : {r.stderr.strip()[-200:]}")
+            print(f"{nom} : import de {nom_fichier} lancé", flush=True)
         else:
             raise ValueError("action inconnue")
         appliquees += 1
