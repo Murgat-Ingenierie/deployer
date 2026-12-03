@@ -190,8 +190,8 @@ elif voie == "publique" and "sha256:" not in image:
 if not isinstance(f.get("donnees"), bool):
     refus("donnees doit valoir true ou false")
 memoire = f.get("memoire", 512)
-if not isinstance(memoire, int) or isinstance(memoire, bool) or not 128 <= memoire <= 2048:
-    refus("memoire invalide (Mo, de 128 à 2048)")
+if not isinstance(memoire, int) or isinstance(memoire, bool) or not 128 <= memoire <= 4096:
+    refus("memoire invalide (Mo, de 128 à 4096)")
 base = f.get("base")
 bases = [base] if isinstance(base, str) else base if isinstance(base, list) else [] if base is None else None
 if bases is None or not all(isinstance(x, str) and re.fullmatch(r"mariadb|mysql|postgres|mongodb|redis|couchdb|sqlite:(?!.*\.\.)[A-Za-z0-9._/-]{1,100}", x) for x in bases):

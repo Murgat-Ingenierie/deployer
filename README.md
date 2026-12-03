@@ -27,9 +27,10 @@ Stratégie : [document partagé](https://claude.ai/artifact/5SdrWhAVJyC9ZmNaBusm
    Claude prépare ensuite l'app, `verifier.sh` la teste, la VM la construit et la publie : elle est
    en ligne 5 à 10 minutes plus tard, sans demande à valider.
 
-Chaque app a 1 CPU et 512 Mo de mémoire ; `"memoire"` dans son `deploy.json` (en Mo, 2048 au plus) lui en
-donne plus. Le serveur a 4 Go pour toutes les apps : au-delà de quelques grosses apps, ajouter de la
-mémoire à la VM.
+Chaque app a 1 CPU et 512 Mo de mémoire ; `"memoire"` dans son `deploy.json` (en Mo, 4096 au plus) lui en
+donne plus. Le serveur a 8 Go pour toutes les apps (plafonds, pas réservations : une app n'occupe que
+ce qu'elle utilise) : au-delà de quelques grosses apps, ajouter de la mémoire à la VM et relever ce
+plafond (verifier.sh, synchro.sh).
 
 Toutes les technos qui tournent dans un conteneur Linux passent : site statique (servi par nginx),
 Node, Python… Les WebSockets passent par le port de l'app. Toutes les réponses reçoivent des

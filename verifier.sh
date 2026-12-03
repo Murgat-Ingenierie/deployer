@@ -32,8 +32,8 @@ envs = [v.get("nom", "") for v in d["variables"] if v.get("obligatoire")]
 if any(not re.fullmatch(r"[A-Z_][A-Z0-9_]*", e) for e in envs):
     sys.exit("ECHEC : nom de variable invalide dans 'variables'")
 memoire = d.get("memoire", 512)
-if not isinstance(memoire, int) or isinstance(memoire, bool) or not 128 <= memoire <= 2048:
-    sys.exit("ECHEC : 'memoire' doit être un nombre de Mo entre 128 et 2048 (512 si absent)")
+if not isinstance(memoire, int) or isinstance(memoire, bool) or not 128 <= memoire <= 4096:
+    sys.exit("ECHEC : 'memoire' doit être un nombre de Mo entre 128 et 4096 (512 si absent)")
 base = d.get("base")
 bases = [base] if isinstance(base, str) else base if isinstance(base, list) else [] if base is None else None
 if bases is None or not all(isinstance(x, str) and re.fullmatch(r"mariadb|mysql|postgres|mongodb|redis|couchdb|sqlite:(?!.*\.\.)[A-Za-z0-9._/-]{1,100}", x) for x in bases) \

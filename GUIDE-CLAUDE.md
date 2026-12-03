@@ -291,8 +291,8 @@ reste celui qui tourne :
   et ne retire que ce que ce guide interdit). `deploy.json` seulement pour ce que la plateforme ne
   peut pas deviner, elle le complète : `base` et `base_initiale` (partie 3), et `memoire`,
   si l'app a réellement besoin de plus de 512 Mo, par exemple `{"base": "mariadb", "memoire": 1024}`
-  (en Mo, 2048 au plus). Le serveur n'a que 4 Go pour toutes les apps : n'augmente la mémoire
-  que si besoin.
+  (en Mo, 4096 au plus). Le serveur a 8 Go pour toutes les apps : n'augmente la mémoire que si
+  besoin.
 - **Jamais de secret sur GitHub** : ni le fichier `.env`, ni une vraie valeur de clé dans un
   fichier ou un message de commit. Vérifie la liste des fichiers avant chaque envoi. Le
   déploiement est bloqué si un secret est trouvé dans le code, et il faut alors le changer chez
