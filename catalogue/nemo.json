@@ -1,58 +1,34 @@
 {
   "nom": "nemo",
   "depot": "claude-murgat/nemo",
-  "commit": "8508dd048bb16176652a0d3914dce61b500cf97a",
+  "commit": "0ac946953025b6f86201f4165c0a88861d70f515",
   "voie": "auto",
-  "donnees": true,
+  "donnees": false,
   "proprietaire": "MurgatAdmin",
   "variables": [
     {
       "nom": "PHP_MEMORY_LIMIT",
       "secret": false,
       "obligatoire": false,
-      "description": "limite mémoire de PHP par requête, 192M si rien n'est précisé ; la base et PHP partagent les 512 Mo du conteneur, ne pas monter sans raison"
+      "description": "limite mémoire de PHP par requête, 192M si rien n'est précisé ; laisser vide"
     },
     {
       "nom": "LOTS_MAX",
       "secret": false,
       "obligatoire": false,
-      "description": "nombre maximal de lots renvoyés en une seule réponse, 2000 si rien n'est précisé"
+      "description": "nombre maximal de lots renvoyés en une seule réponse, 2000 si rien n'est précisé ; laisser vide"
     },
     {
       "nom": "NEMO_DEMO",
       "secret": false,
       "obligatoire": false,
-      "description": "mettre 1 UNIQUEMENT sur une installation d'essai : sème un élevage de démonstration (bassins, lots, températures inventés) dans une base vide ; ne rien mettre sur une installation réelle"
+      "description": "mettre 1 UNIQUEMENT sur une installation d'essai : sème un élevage de démonstration (bassins, lots, températures, prix inventés) dans une base vide ; ne JAMAIS rien mettre sur l'installation de l'expl"
     },
     {
-      "nom": "DB_HOST",
+      "nom": "AQUASTOCK_DB_NAME",
       "secret": false,
       "obligatoire": false,
-      "description": "laisser vide : la base vit dans le conteneur et l'image pointe déjà sur 127.0.0.1. À renseigner seulement pour brancher l'app sur un serveur MySQL extérieur, ce qui demande aussi une exception dans le"
-    },
-    {
-      "nom": "DB_PORT",
-      "secret": false,
-      "obligatoire": false,
-      "description": "laisser vide ; utile seulement avec un serveur MySQL extérieur"
-    },
-    {
-      "nom": "DB_NAME",
-      "secret": false,
-      "obligatoire": false,
-      "description": "laisser vide ; la base du conteneur s'appelle nemo"
-    },
-    {
-      "nom": "DB_USER",
-      "secret": false,
-      "obligatoire": false,
-      "description": "laisser vide ; le compte applicatif est créé dans le conteneur au premier démarrage"
-    },
-    {
-      "nom": "DB_PASS",
-      "secret": true,
-      "obligatoire": false,
-      "description": "laisser vide : le mot de passe de la base est tiré au hasard au premier démarrage et ne quitte jamais /data. À ne renseigner que pour un serveur MySQL extérieur"
+      "description": "nom de la seconde base, celle de la page « Prévisions des ventes » ; « aquastock » si rien n'est précisé, créée au démarrage sur le même serveur que le registre ; laisser vide"
     },
     {
       "nom": "DB_CHARSET",
@@ -61,18 +37,17 @@
       "description": "jeu de caractères de la connexion à la base, utf8mb4 si rien n'est précisé ; laisser vide"
     },
     {
-      "nom": "AQUASTOCK_DB_NAME",
-      "secret": false,
-      "obligatoire": false,
-      "description": "base de la page « Prévisions des ventes » (AquaStock), « aquastock » si rien n'est précisé ; elle n'existe pas encore dans le conteneur, seule cette page est donc indisponible"
-    },
-    {
       "nom": "DB_RAW_NAME",
       "secret": false,
       "obligatoire": false,
-      "description": "base de staging NOVAFISH, lue seulement par les scripts de migration en ligne de commande ; inutile en exploitation"
+      "description": "base de staging NOVAFISH, utilisée seulement par les scripts d'import (jamais dans le conteneur), novafish_raw si rien n'est précisé ; laisser vide"
     }
   ],
   "memoire": 512,
-  "revue_avant": "2027-05-31"
+  "base": "mariadb",
+  "base_initiale": [
+    "base/nemo.sql.gz"
+  ],
+  "recharger_base": null,
+  "revue_avant": "2027-06-03"
 }
