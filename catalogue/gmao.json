@@ -1,7 +1,7 @@
 {
   "nom": "gmao",
   "depot": "claude-murgat/gmao",
-  "commit": "146519b1d0a06f4fb355db39a27f8e2216d7ad19",
+  "commit": "ea2c0672679ad6f7df6647aa9b3ea10529850c36",
   "voie": "auto",
   "donnees": true,
   "proprietaire": "MurgatAdmin",
@@ -77,5 +77,5 @@
   "base": "sqlite:gmao.db",
   "base_initiale": [],
   "recharger_base": null,
-  "revue_avant": "2027-06-02"
+  "revue_avant": "2027-06-03"
 }
