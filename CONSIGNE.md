@@ -85,7 +85,7 @@ Repérée automatiquement avant toi (indices à confirmer en lisant le code ; un
      ## Plateforme Charles Murgat
 
      Cette app est mise en ligne par la plateforme du dépôt `Murgat-Ingenierie/deployer` : avant de toucher à la connexion, à la base de données ou au déploiement, lis son `GUIDE-CLAUDE.md` (ne modifie pas ce dépôt-là).
-     - Connexion : fournie par la plateforme (en-têtes `X-Auth-Request-Email` et `X-Auth-Request-Groups`) ; ne code aucune connexion.
+     - Connexion : fournie par la plateforme (en-têtes `X-Auth-Request-Email` et `X-Auth-Request-Groups`) ; ne code aucune connexion et ne crée rien dans Keycloak (ni client, ni rôle) : les personnes à qui une partie de l'app est réservée sont listées par e-mail dans l'app.
      - Base de données : MariaDB fournie par la plateforme (variables `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`) ; n'installe aucun serveur de base dans l'app. Les fichiers de départ de la base sont listés dans `base_initiale` (deploy.json) et chargés à sa création ; les données réelles volumineuses passent par le tableau de bord (README, « Base de données »), jamais par une commande sur le serveur.
      - Mise à jour : pousser sur ce dépôt suffit, la plateforme redéploie seule.
      ```

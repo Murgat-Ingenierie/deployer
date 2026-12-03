@@ -1,6 +1,6 @@
 ---
 name: publier-app
-description: Faire et mettre en ligne une app web pour l'équipe Charles Murgat — connexion Keycloak et serveur de base de données fournis par la plateforme (n'en coder ni n'en installer aucun), dépôt GitHub privé dans claude-murgat, documenté, sans aucun secret, puis bouton « Déployer » ; données existantes chargées par le tableau de bord. À utiliser dès que la personne crée, modifie, publie, met en ligne ou partage une app pour l'équipe, ou veut y brancher, migrer ou charger une base de données.
+description: Faire et mettre en ligne une app web pour l'équipe Charles Murgat — connexion Keycloak et serveur de base de données fournis par la plateforme (n'en coder ni n'en installer aucun, rien à créer dans Keycloak), dépôt GitHub privé dans claude-murgat, documenté, sans aucun secret, puis bouton « Déployer » ; données existantes chargées par le tableau de bord. À utiliser dès que la personne crée, modifie, publie, met en ligne ou partage une app pour l'équipe, ou veut y brancher, migrer ou charger une base de données.
 ---
 
 # Publier une app sur la plateforme Charles Murgat
@@ -36,14 +36,23 @@ un administrateur.
 
 Les salariés sont connectés par Keycloak avant même d'atteindre l'app. **Ne code aucune
 connexion** : ni bibliothèque OIDC ou Keycloak (keycloak-js, openid-client, passport, authlib…),
-ni page de login, ni client à créer dans Keycloak, ni adresse de redirection, ni `APP_URL` à
-régler (la plateforme la fournit). Si l'app en a déjà une, fais-lui accepter ce qui suit.
+ni page de login, ni adresse de redirection, ni `APP_URL` à régler (la plateforme la fournit).
+Si l'app en a déjà une, fais-lui accepter ce qui suit.
+
+**Rien à créer dans Keycloak** : ni client, ni rôle, ni groupe, ni utilisateur. N'ouvre pas la
+console d'administration de Keycloak et ne demande jamais à la personne de s'y connecter : elle
+n'en a pas besoin, et pas le droit.
 
 - Côté serveur, chaque requête porte :
   - `X-Auth-Request-Email` : l'e-mail de la personne ;
   - `X-Auth-Request-Groups` : ses rôles Keycloak, `role:<rôle>` pour un rôle du realm et
     `role:<client>:<rôle>` pour un rôle d'un client ; l'en-tête peut être répété ou réunir
     plusieurs valeurs séparées par des virgules.
+- **Réserver une partie de l'app** (administrateurs, valideurs…) : l'app tient sa liste
+  elle-même, par e-mail, dans son code ou un fichier du dépôt (ce n'est pas un secret : un push
+  suffit pour la changer), ou dans sa base si elle doit changer sans redéployer. Un rôle Keycloak
+  (`role:compta`…) ne sert que s'il existe déjà : la personne voit les siens dans le tableau de
+  bord, page Réglages. N'en invente pas.
 - Dans le navigateur (app sans serveur) : `fetch('/oauth2/userinfo')` renvoie
   `{"email": …, "groups": […]}`. Les rôles n'y servent qu'à l'affichage : ce qui doit rester
   réservé se vérifie côté serveur.
@@ -56,16 +65,20 @@ régler (la plateforme la fournit). Si l'app en a déjà une, fais-lui accepter 
 Node (Express) :
 
 ```js
-const email = req.get('X-Auth-Request-Email');  // undefined : personne non connectée
-const roles = (req.get('X-Auth-Request-Groups') || '').split(',').map(r => r.trim()).filter(Boolean);
-if (!roles.includes('role:responsable')) return res.status(403).send('Réservé aux responsables');
+const ADMINS = ['prenom.nom@charlesmurgat.com'];  // administrateurs de l'app : pas un secret
+const email = (req.get('X-Auth-Request-Email') || '').toLowerCase();  // vide : personne non connectée
+if (!ADMINS.includes(email)) return res.status(403).send('Réservé aux administrateurs');
+const roles = (req.get('X-Auth-Request-Groups') || '').split(',').map(r => r.trim()).filter(Boolean);  // rôles existants
 ```
 
 Python (Flask) :
 
 ```python
-email = request.headers.get("X-Auth-Request-Email")
-roles = [r.strip() for v in request.headers.getlist("X-Auth-Request-Groups") for r in v.split(",") if r.strip()]
+ADMINS = {"prenom.nom@charlesmurgat.com"}  # administrateurs de l'app : pas un secret
+email = (request.headers.get("X-Auth-Request-Email") or "").lower()
+if email not in ADMINS:
+    abort(403)
+roles = [r.strip() for v in request.headers.getlist("X-Auth-Request-Groups") for r in v.split(",") if r.strip()]  # rôles existants
 ```
 
 Liste des comptes Keycloak (annuaire), pour une app qui en a besoin : variables `KEYCLOAK_URL`,

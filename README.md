@@ -5,7 +5,8 @@ Stratégie : [document partagé](https://claude.ai/artifact/5SdrWhAVJyC9ZmNaBusm
 
 > **Tu es le Claude d'une personne qui fait ou publie une app ?** Ce dépôt n'est pas son app : c'est
 > la plateforme qui la met en ligne. Lis [`GUIDE-CLAUDE.md`](GUIDE-CLAUDE.md) et applique-le dans
-> le dépôt de l'app (base de données : sa partie 3 ; connexion des utilisateurs : sa partie 2).
+> le dépôt de l'app (base de données : sa partie 3 ; connexion des utilisateurs : sa partie 2 ; rien
+> à créer dans Keycloak, ni client ni rôle : les administrateurs d'une app se listent dans l'app).
 > Installe-le aussi comme skill (Claude Code : `~/.claude/skills/publier-app/SKILL.md`, copie telle
 > quelle). Ne modifie pas ce dépôt : il sert à toutes les apps ; s'il y manque quelque chose,
 > dis-le à la personne, qui préviendra un administrateur.
