@@ -100,8 +100,8 @@ def demarrer(conteneur, moteur, reseau, mdp, db, volume=None, etiquettes=()):
             "--memory", "512m", "--cpus", "1", "--pids-limit", "256"]
     if volume:
         args += ["--restart", "unless-stopped", "-v", f"{volume}:{donnees}"]
-    else:  # essai : données en mémoire
-        args += ["--tmpfs", f"{donnees}:rw,size=512m,uid={uid},gid={uid}"]
+    else:  # essai : volume anonyme sur disque (un registre de 250 Mo remplit 450 Mo), retiré avec le conteneur (rm -v)
+        args += ["-v", donnees]
     for t in tmpfs:
         args += ["--tmpfs", f"{t}:rw,size=64m,uid={uid},gid={uid}"]
     for cle, valeur in environnement(moteur, mdp, db).items():

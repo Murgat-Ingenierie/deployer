@@ -64,7 +64,7 @@ data=$(mktemp -d)
 chmod 777 "$data" # test seulement : sur le serveur, /data appartient à l'UID de l'image
 serveurs="verif-base-$nom-$$" reseau=""
 nettoyer() {
-  docker ps -aq --filter "name=^$serveurs-" | xargs -r docker rm -f >/dev/null 2>&1 || true
+  docker ps -aq --filter "name=^$serveurs-" | xargs -r docker rm -f -v >/dev/null 2>&1 || true
   docker rm -f "$conteneur" >/dev/null 2>&1 || true
   [ -z "$reseau" ] || docker network rm "$reseau" >/dev/null 2>&1 || true
   rm -rf "$data" "$journal" 2>/dev/null || true
