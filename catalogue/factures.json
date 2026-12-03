@@ -1,0 +1,87 @@
+{
+  "nom": "factures",
+  "depot": "claude-murgat/factures",
+  "commit": "ef870e08c78379f8224c76a4c7f776de0c09f44c",
+  "voie": "auto",
+  "donnees": true,
+  "proprietaire": "MurgatAdmin",
+  "variables": [
+    {
+      "nom": "ODOO_API_URL",
+      "secret": false,
+      "obligatoire": false,
+      "description": "adresse de la passerelle Odoo en lecture seule, réseau interne (ex. http://172.16.1.34:8765) ; sans elle, pas d'import Odoo"
+    },
+    {
+      "nom": "ODOO_API_KEY",
+      "secret": true,
+      "obligatoire": false,
+      "description": "clé de la passerelle Odoo, donnée par l'administrateur de la passerelle"
+    },
+    {
+      "nom": "ODOO_ROUTE_FACTURES",
+      "secret": false,
+      "obligatoire": false,
+      "description": "facultatif : route de la passerelle qui liste les factures fournisseurs en brouillon, Peppol terminé ; vide : /factures-peppol (voir docs/passerelle-factures-fournisseurs.md)"
+    },
+    {
+      "nom": "ODOO_INTERVALLE_HEURES",
+      "secret": false,
+      "obligatoire": false,
+      "description": "facultatif : délai entre deux imports Odoo, en heures ; vide : 24"
+    },
+    {
+      "nom": "IDENTIFIANTS_EXCLUS",
+      "secret": false,
+      "obligatoire": false,
+      "description": "facultatif : TVA et SIREN d'autres sociétés du groupe, séparés par des virgules, jamais pris pour un fournisseur ; donné par la comptabilité"
+    },
+    {
+      "nom": "RELANCE_JOURS",
+      "secret": false,
+      "obligatoire": false,
+      "description": "facultatif : relance des factures en attente depuis plus de N jours ; vide : 10"
+    },
+    {
+      "nom": "EXPORT_JOURS",
+      "secret": false,
+      "obligatoire": false,
+      "description": "facultatif : export des factures validées tous les N jours ; vide : 14"
+    },
+    {
+      "nom": "SEUIL_SUGGESTION",
+      "secret": false,
+      "obligatoire": false,
+      "description": "facultatif : nombre de choix « Autre » semblables avant de suggérer un nouveau poste ; vide : 3"
+    },
+    {
+      "nom": "KEYCLOAK_URL",
+      "secret": false,
+      "obligatoire": false,
+      "description": "fourni par la plateforme"
+    },
+    {
+      "nom": "KEYCLOAK_REALM",
+      "secret": false,
+      "obligatoire": false,
+      "description": "fourni par la plateforme"
+    },
+    {
+      "nom": "KEYCLOAK_CLIENT_ID",
+      "secret": false,
+      "obligatoire": false,
+      "description": "fourni par la plateforme"
+    },
+    {
+      "nom": "KEYCLOAK_CLIENT_SECRET",
+      "secret": true,
+      "obligatoire": false,
+      "description": "fourni par la plateforme"
+    }
+  ],
+  "memoire": 512,
+  "base": "mysql",
+  "base_initiale": [],
+  "recharger_base": null,
+  "revue_avant": "2027-06-03"
+}
