@@ -100,6 +100,37 @@ def taille_docker(texte):  # « 1.321GB » : unités décimales de docker system
     return float(m.group(1)) * {"B": 1, "kB": 1e3, "MB": 1e6, "GB": 1e9, "TB": 1e12}[m.group(2)] if m else None
 
 
+def stockage(utilise, images_total, cache):
+    """Qui utilise le disque : chaque app (ses données, sa base, les versions de son image), puis la
+    plateforme ; ce qui reste du disque utilisé, c'est le système."""
+    try:
+        images = json.loads(docker("system", "df", "-v", "--format", "{{json .}}") or "{}").get("Images") or []
+    except ValueError:
+        images = []
+    apps, autres = {}, {"Moteurs de base de données": 0, "Plateforme": 0, "Autres images": 0}
+    for i in images:  # taille propre de chaque image ; les couches partagées sont comptées à part
+        propre, depot = taille_docker(i.get("UniqueSize")) or 0, i.get("Repository") or ""
+        if depot.startswith("local/"):
+            a = apps.setdefault(depot[6:], {"images": 0, "anciennes": 0})
+            a["images"] += propre
+            a["anciennes"] += str(i.get("Containers")) == "0"
+        else:
+            cle = ("Moteurs de base de données" if depot in ("mariadb", "mysql", "postgres", "mongo", "couchdb") else
+                   "Plateforme" if depot in ("traefik", "quay.io/oauth2-proxy/oauth2-proxy", "redis", "python") else "Autres images")
+            autres[cle] += propre
+    for nom in os.listdir("/srv/apps") if os.path.isdir("/srv/apps") else []:
+        a = apps.setdefault(nom, {"images": 0, "anciennes": 0})
+        a["donnees"], a["base"] = (taille(f"/srv/apps/{nom}/{d}") if os.path.isdir(f"/srv/apps/{nom}/{d}") else 0 for d in ("data", "base"))
+    autres["Plateforme"] += taille("/var/lib/deployer")
+    autres["Couches communes aux images"] = max(0, (images_total or 0) - sum(taille_docker(i.get("UniqueSize")) or 0 for i in images))
+    autres["Cache de construction"] = cache or 0
+    liste = [{"nom": nom, "app": True, "retiree": not os.path.exists(os.path.join(RACINE, "catalogue", f"{nom}.json")),
+              "octets": a["images"] + a.get("donnees", 0) + a.get("base", 0), **a} for nom, a in apps.items()]
+    liste += [{"nom": nom, "octets": octets} for nom, octets in autres.items()]
+    liste.append({"nom": "Système et le reste", "octets": max(0, utilise - sum(c["octets"] for c in liste))})
+    return [c for c in liste if c["octets"] > 0]
+
+
 def certificat(hote):  # fin de validité du certificat que voient les navigateurs (celui du VPS)
     try:
         contexte = ssl.create_default_context()
@@ -243,13 +274,14 @@ serveur = {
     "charge": [round(c, 2) for c in os.getloadavg()],
     "processeur_pct": processeur(),
     "memoire": memoire(),
-    "disques": disques(),
+    "disques": (disq := disques()),
     "allume_depuis_s": float(open("/proc/uptime").read().split()[0]),
     "redemarrage_requis": os.path.exists("/run/reboot-required"),
     "certificat_https": certificat(f"tableau.{conf.get('DOMAINE_INTERNE')}"),
     "donnees_apps": taille("/srv/apps") if os.path.isdir("/srv/apps") else 0,
-    "docker_disque": {d.get("Type"): taille_docker(d.get("Size")) for d in
-                      (json.loads(l) for l in docker("system", "df", "--format", "{{json .}}").splitlines() if l.strip())},
+    "docker_disque": (dd := {d.get("Type"): taille_docker(d.get("Size")) for d in
+                             (json.loads(l) for l in docker("system", "df", "--format", "{{json .}}").splitlines() if l.strip())}),
+    "stockage": stockage(sum(d["utilise"] for d in disq), dd.get("Images"), dd.get("Build Cache")),
     "synchro": {"resultat": synchro.get("Result"), "fin": synchro.get("ExecMainExitTimestamp", "").lstrip("@") or None},
 }
 reglages = {

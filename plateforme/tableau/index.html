@@ -169,6 +169,7 @@
     .barre-seule { height: 8px; border-radius: 4px; background: var(--trait); overflow: hidden; }
     .barre-seule span { display: block; height: 100%; min-width: 3px; background: var(--brume); }
     .valeur { text-align: right; }
+    .barres small { display: block; color: var(--brume); font-size: 14px; }
 
     /* Historique et réglages. */
     .jour { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
@@ -976,6 +977,14 @@
   }
 
   // Section « Serveur » : la VM, sa consommation, son stockage.
+  function barres(liste) { // « qui utilise » : nom (et détail), barre relative au plus gros, valeur
+    const max = Math.max(1, ...liste.map(c => c.octets));
+    return el('ul', { class: 'barres' }, liste.map(c => el('li', {},
+      el('span', {}, c.nom, c.detail ? el('small', {}, c.detail) : null),
+      el('span', { class: 'barre-seule', 'aria-hidden': 'true' }, el('span', { style: `width:${(c.octets / max * 100).toFixed(1)}%` })),
+      el('span', { class: 'valeur' }, taille(c.octets)))));
+  }
+
   function vueServeur() {
     const v = etat.serveur;
     if (!v) return [phrase('Serveur', "Le relevé du serveur n'est pas encore disponible : il arrive dans la minute."), ...bandeaux()];
@@ -999,24 +1008,22 @@
       jauge('Mémoire', `${taille(memUtilisee)} sur ${taille(v.memoire.total)}`, memPart,
         v.memoire.echange_total ? `Mémoire d'échange (sur le disque) : ${taille(v.memoire.echange_total - v.memoire.echange_libre)} utilisés sur ${taille(v.memoire.echange_total)}.` : null));
 
-    const dd = v.docker_disque || {};
+    // Qui utilise le disque : chaque app (données, base, versions de son image), puis la plateforme (etat.py).
+    const versions = n => `${n} ancienne${n > 1 ? 's' : ''} version${n > 1 ? 's' : ''}`;
+    const parts = (v.stockage || []).map(c => ({
+      nom: c.app && c.retiree ? `${c.nom} (retirée, données gardées)` : c.nom, octets: c.octets,
+      detail: c.app ? [c.donnees && `données ${taille(c.donnees)}`, c.base && `base ${taille(c.base)}`,
+                       c.images && `image ${taille(c.images)}${c.anciennes ? `, dont ${versions(c.anciennes)}` : ''}`].filter(Boolean).join(' · ')
+        : c.nom === 'Cache de construction' ? 'vidé automatiquement' : null,
+    })).sort((a, b) => b.octets - a.octets);
     const stockage = panneau(
       ...v.disques.map(d => jauge(v.disques.length > 1 ? `Disque ${d.point}` : 'Disque', `${taille(d.utilise)} sur ${taille(d.total)}`, d.utilise / d.total * 100, `${taille(d.disponible)} libres.`)),
-      el('div', { class: 'espace' }, faits([
-        ['Apps (images)', taille(dd.Images)],
-        ['Cache de construction', `${taille(dd['Build Cache'])}, vidé automatiquement`],
-        ['Données des apps', taille(v.donnees_apps)],
-        ['Conteneurs', taille(dd.Containers)],
-      ])));
+      parts.length ? el('div', { class: 'espace' }, barres(parts)) : null);
 
     const conso = [...(etat.apps || []).filter(a => a.active && a.memoire).map(a => ({ nom: a.nom, octets: octetsDocker(a.memoire) })),
                    ...services.filter(s => s.memoire).map(s => ({ nom: SERVICES[s.nom] || s.nom, octets: octetsDocker(s.memoire) }))]
       .filter(c => c.octets !== null).sort((a, b) => b.octets - a.octets);
-    const max = Math.max(1, ...conso.map(c => c.octets));
-    const qui = panneau(el('ul', { class: 'barres' }, conso.map(c => el('li', {},
-      el('span', {}, c.nom),
-      el('span', { class: 'barre-seule', 'aria-hidden': 'true' }, el('span', { style: `width:${(c.octets / max * 100).toFixed(1)}%` })),
-      el('span', { class: 'valeur' }, taille(c.octets))))));
+    const qui = panneau(barres(conso));
 
     const synchroFin = v.synchro && v.synchro.fin ? new Date(Number(v.synchro.fin) * 1000).toISOString() : null;
     const marche = panneau(faits([
