@@ -187,10 +187,11 @@
     .stockage-apps { width: 100%; border-collapse: collapse; font-size: 15px; }
     .stockage-apps th, .stockage-apps td { padding: 10px 8px; border-top: 1px solid var(--trait); text-align: left; vertical-align: middle; }
     .stockage-apps thead th { border-top: 0; padding-top: 0; color: var(--brume); font-weight: 400; }
-    .stockage-apps tbody th { font-weight: 700; padding-left: 0; }
+    .stockage-apps tbody th, .stockage-apps thead th:first-child { padding-left: 0; }
+    .stockage-apps tbody th { font-weight: 700; }
     .stockage-apps .nombre { text-align: right; white-space: nowrap; }
     .stockage-apps .total { font-weight: 700; padding-right: 0; }
-    .stockage-apps .barre { width: 30%; }
+    .stockage-apps .composition { width: 30%; }
     .stockage-apps small { display: block; font-weight: 400; font-size: 14px; color: var(--brume); }
     .stockage-apps .resume { display: none; }
     .mini { display: flex; gap: 2px; height: 8px; min-width: 6px; }
@@ -204,7 +205,8 @@
       .stockage-apps tr { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; padding: 12px 0; border-top: 1px solid var(--trait); }
       .stockage-apps tbody tr:first-child { border-top: 0; padding-top: 0; }
       .stockage-apps tbody th, .stockage-apps td { border: 0; padding: 0; }
-      .stockage-apps td.barre { grid-column: 1 / -1; width: auto; margin-top: 8px; }
+      .stockage-apps td.composition { grid-column: 1 / -1; grid-row: 2; width: auto; margin-top: 8px; }
+      .stockage-apps td.total { grid-column: 2; grid-row: 1; }
       .stockage-apps .resume { display: block; }
     }
 
@@ -1087,12 +1089,12 @@
       a.anciennes_octets && `${a.anciennes} ancienne${a.anciennes > 1 ? 's' : ''} version${a.anciennes > 1 ? 's' : ''} ${taille(a.anciennes_octets)}`].filter(Boolean).join(', ');
     const parApp = appsSt.length ? panneau(el('table', { class: 'stockage-apps', 'aria-label': 'Stockage par app' },
       el('thead', {}, el('tr', {},
-        el('th', { scope: 'col' }, 'App'), el('th', { scope: 'col', class: 'barre' }, el('span', { class: 'visuellement-cache' }, 'Répartition')),
+        el('th', { scope: 'col' }, 'App'), el('th', { scope: 'col', class: 'composition' }, el('span', { class: 'visuellement-cache' }, 'Répartition')),
         ...['Données', 'Base', 'En service', 'Anciennes versions'].map(t => el('th', { scope: 'col', class: 'nombre detail' }, t)),
         el('th', { scope: 'col', class: 'nombre' }, 'Total'))),
       el('tbody', {}, ...appsSt.map(a => el('tr', {},
         el('th', { scope: 'row' }, a.nom, a.retiree ? el('small', {}, 'retirée, données gardées') : null, el('small', { class: 'resume' }, resume(a))),
-        el('td', { class: 'barre' }, el('span', { class: 'mini', style: `width:${(a.octets / plusGrosse * 100).toFixed(1)}%`, 'aria-hidden': 'true' },
+        el('td', { class: 'composition' }, el('span', { class: 'mini', style: `width:${(a.octets / plusGrosse * 100).toFixed(1)}%`, 'aria-hidden': 'true' },
           ...[['donnees', a.donnees], ['service', a.service], ['liberable', a.anciennes_octets]].filter(([, n]) => n > 0)
             .map(([cle, n]) => el('span', { style: `flex:${(n / a.octets * 100).toFixed(2)} 1 0;background:var(--st-${cle})` })))),
         el('td', { class: 'nombre detail' }, val(a.fichiers)), el('td', { class: 'nombre detail' }, val(a.base)),
