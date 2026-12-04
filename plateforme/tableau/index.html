@@ -1010,11 +1010,16 @@
 
     // Qui utilise le disque : chaque app (données, base, versions de son image), puis la plateforme (etat.py).
     const versions = n => `${n} ancienne${n > 1 ? 's' : ''} version${n > 1 ? 's' : ''}`;
+    const EXPLICATIONS_STOCKAGE = {
+      'Cache de construction': 'vidé automatiquement', 'Moteurs de base de données': 'images MariaDB, MySQL, PostgreSQL… communes aux apps',
+      'Couches communes aux images': 'parties partagées par plusieurs images', 'Plateforme': 'Traefik, connexion, tableau et leurs fichiers',
+      'Système et le reste': 'Debian, journaux, paquets', 'Autres images': "images qu'aucune app n'utilise",
+    };
     const parts = (v.stockage || []).map(c => ({
       nom: c.app && c.retiree ? `${c.nom} (retirée, données gardées)` : c.nom, octets: c.octets,
       detail: c.app ? [c.donnees && `données ${taille(c.donnees)}`, c.base && `base ${taille(c.base)}`,
                        c.images && `image ${taille(c.images)}${c.anciennes ? `, dont ${versions(c.anciennes)}` : ''}`].filter(Boolean).join(' · ')
-        : c.nom === 'Cache de construction' ? 'vidé automatiquement' : null,
+        : EXPLICATIONS_STOCKAGE[c.nom] || null,
     })).sort((a, b) => b.octets - a.octets);
     const stockage = panneau(
       ...v.disques.map(d => jauge(v.disques.length > 1 ? `Disque ${d.point}` : 'Disque', `${taille(d.utilise)} sur ${taille(d.total)}`, d.utilise / d.total * 100, `${taille(d.disponible)} libres.`)),
