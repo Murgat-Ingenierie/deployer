@@ -1,7 +1,7 @@
 {
   "nom": "factures",
   "depot": "claude-murgat/factures",
-  "commit": "ef55fed142a5f09c943852f9ba841d8e15dcc8bc",
+  "commit": "7c4da7ec931e68d6a424cc167906517de28a5e9a",
   "voie": "auto",
   "donnees": true,
   "proprietaire": "MurgatAdmin",
@@ -79,7 +79,7 @@
       "description": "fourni par la plateforme"
     }
   ],
-  "memoire": 512,
+  "memoire": 1024,
   "base": "mysql",
   "base_initiale": [],
   "recharger_base": null,
