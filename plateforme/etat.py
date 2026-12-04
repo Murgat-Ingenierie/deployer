@@ -123,12 +123,16 @@ def stockage(utilise, images_total, cache):
         a["donnees"], a["base"] = (taille(f"/srv/apps/{nom}/{d}") if os.path.isdir(f"/srv/apps/{nom}/{d}") else 0 for d in ("data", "base"))
     autres["Plateforme"] += taille("/var/lib/deployer")
     autres["Couches communes aux images"] = max(0, (images_total or 0) - sum(taille_docker(i.get("UniqueSize")) or 0 for i in images))
-    autres["Cache de construction"] = cache or 0
+    # Docker compte le cache de construction en partie avec les images : le vrai reste, c'est ce que ses
+    # dossiers occupent sur le disque moins les images (moins d'une seconde pour du).
+    r = subprocess.run(["du", "-sxc", "-B1", "/var/lib/containerd", "/var/lib/docker"], capture_output=True, text=True)
+    reel = int(r.stdout.split()[-2]) if r.stdout.strip().endswith("total") else None
+    autres["Cache de construction"] = max(0, reel - (images_total or 0)) if reel else (cache or 0)
     liste = [{"nom": nom, "app": True, "retiree": not os.path.exists(os.path.join(RACINE, "catalogue", f"{nom}.json")),
               "octets": a["images"] + a.get("donnees", 0) + a.get("base", 0), **a} for nom, a in apps.items()]
     liste += [{"nom": nom, "octets": octets} for nom, octets in autres.items()]
     liste.append({"nom": "Système et le reste", "octets": max(0, utilise - sum(c["octets"] for c in liste))})
-    return [c for c in liste if c["octets"] > 0]
+    return [c for c in liste if c["octets"] >= 1_000_000]
 
 
 def certificat(hote):  # fin de validité du certificat que voient les navigateurs (celui du VPS)
