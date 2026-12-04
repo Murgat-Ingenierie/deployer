@@ -1,7 +1,7 @@
 {
   "nom": "factures",
   "depot": "claude-murgat/factures",
-  "commit": "7c4da7ec931e68d6a424cc167906517de28a5e9a",
+  "commit": "b045ff1b89cc665844aa3f8a081c010eab91b746",
   "voie": "auto",
   "donnees": true,
   "proprietaire": "MurgatAdmin",
@@ -53,6 +53,18 @@
       "secret": false,
       "obligatoire": false,
       "description": "facultatif : nombre de choix « Autre » semblables avant de suggérer un nouveau poste ; vide : 3"
+    },
+    {
+      "nom": "DEV_EMAIL",
+      "secret": false,
+      "obligatoire": false,
+      "description": "essai en local uniquement, ignorée en production : e-mail utilisé sans la plateforme ; vide en production"
+    },
+    {
+      "nom": "DEV_ADMIN",
+      "secret": false,
+      "obligatoire": false,
+      "description": "essai en local uniquement, ignorée en production : 1 pour être administrateur sans la plateforme ; vide en production"
     },
     {
       "nom": "KEYCLOAK_URL",
