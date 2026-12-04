@@ -169,7 +169,44 @@
     .barre-seule { height: 8px; border-radius: 4px; background: var(--trait); overflow: hidden; }
     .barre-seule span { display: block; height: 100%; min-width: 3px; background: var(--brume); }
     .valeur { text-align: right; }
-    .barres small { display: block; color: var(--brume); font-size: 14px; }
+    /* Stockage : cinq catégories, couleurs de catégorie validées (contraste et daltonisme) sur l'écume, clair et sombre. */
+    :root { --st-donnees: #257de0; --st-service: #f47230; --st-liberable: #00b894; --st-socle: #f2a600; --st-systeme: #ee7fac; --st-socle-texte: #0b0b0b; }
+    @media (prefers-color-scheme: dark) {
+      :root { --st-donnees: #338ced; --st-service: #e76624; --st-liberable: #00a888; --st-socle: #d28e05; --st-systeme: #e24d8b; --st-socle-texte: #ffffff; }
+    }
+    .repartition__titre { margin: 22px 0 8px; }
+    .repartition { display: flex; gap: 2px; height: 28px; }
+    .repartition span { display: flex; align-items: center; min-width: 2px; padding: 0 8px; border-radius: 4px; }
+    .repartition b { font-size: 13px; color: #ffffff; white-space: nowrap; }
+    .repartition [data-cle="socle"] b { color: var(--st-socle-texte); }
+    .legende { list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: 12px max-content max-content 1fr; gap: 8px 12px; align-items: baseline; }
+    .legende li { display: contents; }
+    .pastille { width: 12px; height: 12px; border-radius: 3px; align-self: center; }
+    .legende__valeur { text-align: right; }
+    .legende__detail { color: var(--brume); font-size: 15px; }
+    .stockage-apps { width: 100%; border-collapse: collapse; font-size: 15px; }
+    .stockage-apps th, .stockage-apps td { padding: 10px 8px; border-top: 1px solid var(--trait); text-align: left; vertical-align: middle; }
+    .stockage-apps thead th { border-top: 0; padding-top: 0; color: var(--brume); font-weight: 400; }
+    .stockage-apps tbody th { font-weight: 700; padding-left: 0; }
+    .stockage-apps .nombre { text-align: right; white-space: nowrap; }
+    .stockage-apps .total { font-weight: 700; padding-right: 0; }
+    .stockage-apps .barre { width: 30%; }
+    .stockage-apps small { display: block; font-weight: 400; font-size: 14px; color: var(--brume); }
+    .stockage-apps .resume { display: none; }
+    .mini { display: flex; gap: 2px; height: 8px; min-width: 6px; }
+    .mini span { min-width: 2px; border-radius: 4px; }
+    .visuellement-cache { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    @media (max-width: 700px) {
+      .legende { grid-template-columns: 12px 1fr max-content; }
+      .legende__detail { grid-column: 2 / -1; margin: -6px 0 4px; }
+      .repartition b { display: none; }
+      .stockage-apps thead, .stockage-apps .detail { display: none; }
+      .stockage-apps tr { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; padding: 12px 0; border-top: 1px solid var(--trait); }
+      .stockage-apps tbody tr:first-child { border-top: 0; padding-top: 0; }
+      .stockage-apps tbody th, .stockage-apps td { border: 0; padding: 0; }
+      .stockage-apps td.barre { grid-column: 1 / -1; width: auto; margin-top: 8px; }
+      .stockage-apps .resume { display: block; }
+    }
 
     /* Historique et réglages. */
     .jour { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
@@ -1008,22 +1045,60 @@
       jauge('Mémoire', `${taille(memUtilisee)} sur ${taille(v.memoire.total)}`, memPart,
         v.memoire.echange_total ? `Mémoire d'échange (sur le disque) : ${taille(v.memoire.echange_total - v.memoire.echange_libre)} utilisés sur ${taille(v.memoire.echange_total)}.` : null));
 
-    // Qui utilise le disque : chaque app (données, base, versions de son image), puis la plateforme (etat.py).
-    const versions = n => `${n} ancienne${n > 1 ? 's' : ''} version${n > 1 ? 's' : ''}`;
-    const EXPLICATIONS_STOCKAGE = {
-      'Cache de construction': 'vidé automatiquement', 'Moteurs de base de données': 'images MariaDB, MySQL, PostgreSQL… communes aux apps',
-      'Couches communes aux images': 'parties partagées par plusieurs images', 'Plateforme': 'Traefik, connexion, tableau et leurs fichiers',
-      'Système et le reste': 'Debian, journaux, paquets', 'Autres images': "images qu'aucune app n'utilise",
-    };
-    const parts = (v.stockage || []).map(c => ({
-      nom: c.app && c.retiree ? `${c.nom} (retirée, données gardées)` : c.nom, octets: c.octets,
-      detail: c.app ? [c.donnees && `données ${taille(c.donnees)}`, c.base && `base ${taille(c.base)}`,
-                       c.images && `image ${taille(c.images)}${c.anciennes ? `, dont ${versions(c.anciennes)}` : ''}`].filter(Boolean).join(' · ')
-        : EXPLICATIONS_STOCKAGE[c.nom] || null,
-    })).sort((a, b) => b.octets - a.octets);
+    // Stockage : d'abord où vont les octets utilisés (cinq catégories), puis de quoi est fait celui de
+    // chaque app. Mêmes couleurs dans les deux : bleu les données, orange la version en service, vert
+    // d'eau ce qui peut être libéré (etat.py, fonction stockage).
+    const st = v.stockage || [];
+    const somme = (liste, f) => liste.reduce((t, x) => t + f(x), 0);
+    const autre = cle => (st.find(c => c.cle === cle) || {}).octets || 0;
+    const appsSt = st.filter(c => c.app).map(c => ({ ...c, donnees: (c.donnees || 0) + (c.base || 0), fichiers: c.donnees || 0,
+      service: Math.max(0, (c.images || 0) - (c.anciennes_octets || 0)), anciennes_octets: c.anciennes_octets || 0 }))
+      .sort((a, b) => b.octets - a.octets);
+    const anciennes = somme(appsSt, a => a.anciennes_octets);
+    const categories = [
+      { cle: 'donnees', nom: 'Données des apps', octets: somme(appsSt, a => a.donnees), detail: 'leurs fichiers et leurs bases de données' },
+      { cle: 'service', nom: 'Apps en service', octets: somme(appsSt, a => a.service), detail: 'la version en ligne de chaque app, sans ce qu\'elle partage' },
+      { cle: 'liberable', nom: 'Libérable', octets: autre('cache') + anciennes,
+        detail: `cache de construction ${taille(autre('cache'))}, qui se vide tout seul ; anciennes versions des apps ${taille(anciennes)}` },
+      { cle: 'socle', nom: 'Socle commun', octets: autre('moteurs') + autre('communes') + autre('plateforme') + autre('autres'),
+        detail: `moteurs de base de données ${taille(autre('moteurs'))}, couches partagées par les images ${taille(autre('communes'))}, plateforme ${taille(autre('plateforme') + autre('autres'))}` },
+      { cle: 'systeme', nom: 'Système', octets: autre('systeme'), detail: 'Debian, journaux, paquets' },
+    ];
+    const utilise = somme(categories, c => c.octets);
+    const repartition = utilise ? [
+      el('p', { class: 'repartition__titre' }, el('strong', {}, `Répartition des ${taille(utilise)} utilisés`)),
+      el('div', { class: 'repartition', role: 'img', 'aria-label': categories.map(c => `${c.nom} ${taille(c.octets)}`).join(', ') },
+        ...categories.filter(c => c.octets > 0).map(c => {
+          const part = c.octets / utilise * 100;
+          return el('span', { style: `flex:${part.toFixed(2)} 1 0;background:var(--st-${c.cle})`, title: `${c.nom} : ${taille(c.octets)}, ${Math.round(part)} %`, dataset: { cle: c.cle } },
+            part >= 9 ? el('b', {}, `${Math.round(part)} %`) : null);
+        })),
+      el('ul', { class: 'legende' }, categories.map(c => el('li', {},
+        el('span', { class: 'pastille', style: `background:var(--st-${c.cle})`, 'aria-hidden': 'true' }),
+        el('strong', {}, c.nom), el('span', { class: 'legende__valeur' }, taille(c.octets)), el('span', { class: 'legende__detail' }, c.detail)))),
+    ] : [];
     const stockage = panneau(
       ...v.disques.map(d => jauge(v.disques.length > 1 ? `Disque ${d.point}` : 'Disque', `${taille(d.utilise)} sur ${taille(d.total)}`, d.utilise / d.total * 100, `${taille(d.disponible)} libres.`)),
-      parts.length ? el('div', { class: 'espace' }, barres(parts)) : null);
+      ...repartition);
+
+    const plusGrosse = Math.max(1, ...appsSt.map(a => a.octets));
+    const val = n => n ? taille(n) : '—';
+    const resume = a => [a.fichiers && `données ${taille(a.fichiers)}`, a.base && `base ${taille(a.base)}`, a.service && `en service ${taille(a.service)}`,
+      a.anciennes_octets && `${a.anciennes} ancienne${a.anciennes > 1 ? 's' : ''} version${a.anciennes > 1 ? 's' : ''} ${taille(a.anciennes_octets)}`].filter(Boolean).join(', ');
+    const parApp = appsSt.length ? panneau(el('table', { class: 'stockage-apps', 'aria-label': 'Stockage par app' },
+      el('thead', {}, el('tr', {},
+        el('th', { scope: 'col' }, 'App'), el('th', { scope: 'col', class: 'barre' }, el('span', { class: 'visuellement-cache' }, 'Répartition')),
+        ...['Données', 'Base', 'En service', 'Anciennes versions'].map(t => el('th', { scope: 'col', class: 'nombre detail' }, t)),
+        el('th', { scope: 'col', class: 'nombre' }, 'Total'))),
+      el('tbody', {}, ...appsSt.map(a => el('tr', {},
+        el('th', { scope: 'row' }, a.nom, a.retiree ? el('small', {}, 'retirée, données gardées') : null, el('small', { class: 'resume' }, resume(a))),
+        el('td', { class: 'barre' }, el('span', { class: 'mini', style: `width:${(a.octets / plusGrosse * 100).toFixed(1)}%`, 'aria-hidden': 'true' },
+          ...[['donnees', a.donnees], ['service', a.service], ['liberable', a.anciennes_octets]].filter(([, n]) => n > 0)
+            .map(([cle, n]) => el('span', { style: `flex:${(n / a.octets * 100).toFixed(2)} 1 0;background:var(--st-${cle})` })))),
+        el('td', { class: 'nombre detail' }, val(a.fichiers)), el('td', { class: 'nombre detail' }, val(a.base)),
+        el('td', { class: 'nombre detail' }, val(a.service)),
+        el('td', { class: 'nombre detail' }, a.anciennes_octets ? `${taille(a.anciennes_octets)} (${a.anciennes})` : '—'),
+        el('td', { class: 'nombre total' }, taille(a.octets))))))) : null;
 
     const conso = [...(etat.apps || []).filter(a => a.active && a.memoire).map(a => ({ nom: a.nom, octets: octetsDocker(a.memoire) })),
                    ...services.filter(s => s.memoire).map(s => ({ nom: SERVICES[s.nom] || s.nom, octets: octetsDocker(s.memoire) }))]
@@ -1048,6 +1123,7 @@
     return [tete, ...bandeaux(), vague(),
       el('h2', {}, 'En ce moment'), enCeMoment,
       el('h2', {}, 'Stockage'), stockage,
+      parApp ? el('h2', {}, 'Stockage par app') : null, parApp,
       el('h2', {}, 'Qui utilise la mémoire'), qui,
       el('h2', {}, 'Fonctionnement'), marche,
       el('h2', {}, 'Fiche technique'), fiche];

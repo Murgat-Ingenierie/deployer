@@ -101,38 +101,39 @@ def taille_docker(texte):  # « 1.321GB » : unités décimales de docker system
 
 
 def stockage(utilise, images_total, cache):
-    """Qui utilise le disque : chaque app (ses données, sa base, les versions de son image), puis la
-    plateforme ; ce qui reste du disque utilisé, c'est le système."""
+    """Qui utilise le disque : chaque app (ses données, sa base, la version en service et les anciennes
+    versions de son image), puis le socle commun ; ce qui reste du disque utilisé, c'est le système."""
     try:
         images = json.loads(docker("system", "df", "-v", "--format", "{{json .}}") or "{}").get("Images") or []
     except ValueError:
         images = []
-    apps, autres = {}, {"Moteurs de base de données": 0, "Plateforme": 0, "Autres images": 0}
+    apps, autres = {}, {"moteurs": 0, "plateforme": 0, "autres": 0}
     for i in images:  # taille propre de chaque image ; les couches partagées sont comptées à part
         propre, depot = taille_docker(i.get("UniqueSize")) or 0, i.get("Repository") or ""
         if depot.startswith("local/"):
-            a = apps.setdefault(depot[6:], {"images": 0, "anciennes": 0})
+            a = apps.setdefault(depot[6:], {"images": 0, "anciennes": 0, "anciennes_octets": 0})
             a["images"] += propre
-            a["anciennes"] += str(i.get("Containers")) == "0"
+            if str(i.get("Containers")) == "0":  # version qu'aucun conteneur n'utilise plus
+                a["anciennes"] += 1
+                a["anciennes_octets"] += propre
         else:
-            cle = ("Moteurs de base de données" if depot in ("mariadb", "mysql", "postgres", "mongo", "couchdb") else
-                   "Plateforme" if depot in ("traefik", "quay.io/oauth2-proxy/oauth2-proxy", "redis", "python") else "Autres images")
-            autres[cle] += propre
+            autres["moteurs" if depot in ("mariadb", "mysql", "postgres", "mongo", "couchdb") else
+                   "plateforme" if depot in ("traefik", "quay.io/oauth2-proxy/oauth2-proxy", "redis", "python") else "autres"] += propre
     for nom in os.listdir("/srv/apps") if os.path.isdir("/srv/apps") else []:
-        a = apps.setdefault(nom, {"images": 0, "anciennes": 0})
+        a = apps.setdefault(nom, {"images": 0, "anciennes": 0, "anciennes_octets": 0})
         a["donnees"], a["base"] = (taille(f"/srv/apps/{nom}/{d}") if os.path.isdir(f"/srv/apps/{nom}/{d}") else 0 for d in ("data", "base"))
-    autres["Plateforme"] += taille("/var/lib/deployer")
-    autres["Couches communes aux images"] = max(0, (images_total or 0) - sum(taille_docker(i.get("UniqueSize")) or 0 for i in images))
+    autres["plateforme"] += taille("/var/lib/deployer")
+    autres["communes"] = max(0, (images_total or 0) - sum(taille_docker(i.get("UniqueSize")) or 0 for i in images))
     # Docker compte le cache de construction en partie avec les images : le vrai reste, c'est ce que ses
     # dossiers occupent sur le disque moins les images (moins d'une seconde pour du).
     r = subprocess.run(["du", "-sxc", "-B1", "/var/lib/containerd", "/var/lib/docker"], capture_output=True, text=True)
     reel = int(r.stdout.split()[-2]) if r.stdout.strip().endswith("total") else None
-    autres["Cache de construction"] = max(0, reel - (images_total or 0)) if reel else (cache or 0)
+    autres["cache"] = max(0, reel - (images_total or 0)) if reel else (cache or 0)
     liste = [{"nom": nom, "app": True, "retiree": not os.path.exists(os.path.join(RACINE, "catalogue", f"{nom}.json")),
               "octets": a["images"] + a.get("donnees", 0) + a.get("base", 0), **a} for nom, a in apps.items()]
-    liste += [{"nom": nom, "octets": octets} for nom, octets in autres.items()]
-    liste.append({"nom": "Système et le reste", "octets": max(0, utilise - sum(c["octets"] for c in liste))})
-    return [c for c in liste if c["octets"] >= 1_000_000]
+    liste = [c for c in liste if c["octets"] >= 1_000_000] + [{"cle": cle, "octets": octets} for cle, octets in autres.items()]
+    liste.append({"cle": "systeme", "octets": max(0, utilise - sum(c["octets"] for c in liste))})
+    return liste
 
 
 def certificat(hote):  # fin de validité du certificat que voient les navigateurs (celui du VPS)
