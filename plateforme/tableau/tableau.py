@@ -4,7 +4,7 @@
 # et X-Auth-Request-Groups venus du navigateur, puis les pose d'après oauth2-proxy.
 # Administrateur : le rôle Keycloak ROLE_ADMIN (rôle du realm, relu toutes les 10 s), ou un e-mail
 # de la liste de secours ADMINS.
-import json, os, re, shutil, time, urllib.error, urllib.parse, urllib.request, uuid
+import datetime, hmac, json, os, re, shutil, time, urllib.error, urllib.parse, urllib.request, uuid
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 ETAT = "/etat/etat.json"
@@ -13,6 +13,7 @@ ACTIONS = {"desactiver", "reactiver", "supprimer"}
 ADMINS = {e.lower() for e in os.environ.get("ADMINS", "").split()}
 ROLE_ADMIN = os.environ.get("ROLE_ADMIN", "admin-apps")
 JETON = os.environ.get("GITHUB_TOKEN", "")
+JETON_SANTE = os.environ.get("JETON_SANTE", "")  # lecture de /api/sante par un superviseur (healthchecker)
 # Étapes du workflow « Déployer une app », dans l'ordre : la page les suit en direct (GET /suivi).
 ETAPES = ["Récupérer l'app", "Chercher des secrets dans le code", "Claude prépare l'app",
           "Vérification indépendante", "Publier", "Attendre la mise en ligne"]
@@ -35,6 +36,22 @@ def github(chemin):
         "Authorization": f"Bearer {JETON}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"})
     with urllib.request.urlopen(requete, timeout=10) as reponse:
         return json.load(reponse)
+
+
+def statut_app(a):
+    """État d'une app pour un superviseur : ok, pause ou panne, et la raison (relevé d'etat.py, chaque minute)."""
+    fiche = {"app": a["nom"], "url": a.get("url"), "version": (a.get("commit") or "")[:12] or None}
+    if not a.get("active"):
+        return {**fiche, "statut": "pause", "message": "En pause, depuis le tableau de bord"}
+    if a.get("etat") != "running":
+        return {**fiche, "statut": "panne", "message": f"Arrêtée (conteneur {a.get('etat') or 'absent'})"}
+    arretees = [f"{b['moteur']} ({b['etat']})" for b in a.get("bases") or [] if b.get("etat") not in (None, "running")]
+    if arretees:
+        return {**fiche, "statut": "panne", "message": f"Serveur de base arrêté : {', '.join(arretees)}"}
+    if a.get("sante") != "ok":
+        return {**fiche, "statut": "panne", "message": f"/healthz {a.get('sante') or 'sans réponse'}"}
+    latence = a.get("latence_ms")
+    return {**fiche, "statut": "ok", "message": f"En ligne, /healthz en {latence} ms" if latence is not None else "En ligne"}
 
 
 class SansSuivre(urllib.request.HTTPRedirectHandler):  # le jeton GitHub ne suit pas la redirection
@@ -101,9 +118,44 @@ class Tableau(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def sante(self):
+        """Pour un superviseur (healthchecker) : 200 si l'app, ou toutes, sont en ligne ou en pause, 503 en
+        cas de panne ou d'état plus relevé, 404 pour une app inconnue ; le corps dit pourquoi. Hors Keycloak
+        (route Traefik à part) : en-tête Authorization: Bearer <JETON_SANTE>, donné aux administrateurs."""
+        jeton = (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
+        if not JETON_SANTE or not hmac.compare_digest(jeton.encode(), JETON_SANTE.encode()):
+            return self.json(401, {"erreur": "jeton manquant ou invalide : en-tête Authorization: Bearer <jeton> (tableau, page Réglages)"})
+        etat = lire_etat()
+        apps = [statut_app(a) for a in etat.get("apps", [])]
+        nom = urllib.parse.urlsplit(self.path).path.removeprefix("/api/sante").strip("/")
+        if nom:
+            corps = next((a for a in apps if a["app"] == nom), None)
+            if not corps:
+                return self.json(404, {"erreur": f"app inconnue de la plateforme : {nom}"})
+        else:
+            en_panne = [a["app"] for a in apps if a["statut"] == "panne"]
+            corps = {"statut": "panne" if en_panne else "ok", "message": f"En panne : {', '.join(en_panne)}" if en_panne
+                     else f"{len(apps)} apps, toutes en ligne ou en pause", "en_panne": en_panne, "apps": apps}
+        corps = {**corps, "releve": etat.get("genere")}
+        try:
+            age = time.time() - datetime.datetime.fromisoformat(etat["genere"]).timestamp()
+        except (KeyError, TypeError, ValueError):
+            age = None
+        if age is None or age > 180:  # jamais « tout va bien » sur un état figé
+            return self.json(503, {**corps, "statut": "inconnu", "message": "L'état des apps n'est plus relevé sur le serveur depuis plus de 3 minutes"})
+        return self.json(503 if corps["statut"] == "panne" else 200, corps)
+
     def do_GET(self):
         if self.path == "/healthz":
             return self.json(200, {"ok": True})
+        if urllib.parse.urlsplit(self.path).path.rstrip("/") == "/api/sante" or self.path.startswith("/api/sante/"):
+            return self.sante()
+        if self.path == "/jeton-sante":  # derrière Keycloak, comme le reste du tableau
+            if not self.admin():
+                return self.json(403, {"erreur": "réservé aux administrateurs du tableau de bord"})
+            if not JETON_SANTE:
+                return self.json(503, {"erreur": "aucun jeton posé sur le serveur (JETON_SANTE dans /etc/deployer/secrets/tableau.env)"})
+            return self.json(200, {"jeton": JETON_SANTE})
         if self.path == "/etat.json":
             # Les boutons s'affichent pour les administrateurs ; sans jeton, la page indique le chemin par GitHub.
             moi = {"email": self.email(), "roles": self.roles(), "admin": self.admin(), "role_admin": ROLE_ADMIN,

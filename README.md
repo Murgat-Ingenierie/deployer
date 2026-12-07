@@ -115,6 +115,19 @@ création de l'app, avec des exemples de code. Une app protégée (pas publique)
 seule (client `keycloak-users` du realm charlesmurgat, rôle `view-users`, rangé dans
 `/etc/deployer/secrets/keycloak-annuaire.env`) ; une valeur posée dans le tableau reste prioritaire.
 
+## Supervision par le healthchecker
+
+Le healthchecker (dépôt healthcheck-supervisor) lit l'état des apps sans passer par Keycloak :
+`GET https://tableau.apps.charlesmurgat.com/api/sante/<app>` répond 200 si l'app est en ligne ou en
+pause, 503 si elle est en panne (conteneur arrêté, `/healthz` en erreur, serveur de base arrêté),
+404 si elle n'est plus sur la plateforme ; `GET …/api/sante` répond pour toutes (503 si une seule
+est en panne, la liste dans `en_panne`). Le corps JSON dit pourquoi (`statut`, `message`, `url`,
+`version`, `releve`) ; si l'état n'est plus relevé depuis 3 minutes, la réponse est 503 `inconnu`.
+Accès par l'en-tête `Authorization: Bearer <jeton>`, jeton `JETON_SANTE` de
+`/etc/deployer/secrets/tableau.env` (le changer : nouvelle valeur, puis `docker restart
+deployer-tableau`). Les administrateurs voient les adresses et le jeton dans le tableau, page
+Réglages. Côté healthchecker : un check « Site web ou API » par app, statut attendu 200, cet en-tête.
+
 ## Alertes dans le chat
 
 Le serveur annonce dans le salon `support-dev` de MurgaChat (réservé aux admins) la première mise en

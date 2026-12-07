@@ -368,6 +368,13 @@ $(tls "$DOMAINE_INTERNE")
       service: tableau
       middlewares: [securite]
 $(tls "$DOMAINE_INTERNE")
+    tableau-sante:
+      # État des apps pour le healthchecker, sans Keycloak : le tableau exige son jeton (JETON_SANTE).
+      rule: "Host(\`tableau.$DOMAINE_INTERNE\`) && PathPrefix(\`/api/sante\`)"
+      entryPoints: [websecure]
+      service: tableau
+      middlewares: [securite]
+$(tls "$DOMAINE_INTERNE")
 $sortie_tableau
   services:
     tableau:

@@ -169,6 +169,8 @@
     .barre-seule { height: 8px; border-radius: 4px; background: var(--trait); overflow: hidden; }
     .barre-seule span { display: block; height: 100%; min-width: 3px; background: var(--brume); }
     .valeur { text-align: right; }
+    .faits code, .jeton code { overflow-wrap: anywhere; font-size: 14px; }
+    .jeton { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 16px 0 0; }
     /* Stockage : cinq catégories, couleurs de catégorie validées (contraste et daltonisme) sur l'écume, clair et sombre. */
     :root { --st-donnees: #257de0; --st-service: #f47230; --st-liberable: #00b894; --st-socle: #f2a600; --st-systeme: #ee7fac; --st-socle-texte: #0b0b0b; }
     @media (prefers-color-scheme: dark) {
@@ -1218,9 +1220,33 @@
         el('li', {}, `Première fois seulement : créer ce rôle dans Realm roles, Create role, nom « ${moi.role_admin} ».`),
         el('li', {}, "Effet en 10 secondes au plus ; retirer le rôle retire l'accès aussi vite.")),
       el('p', { class: 'note' }, `Toujours administrateurs, en secours (liste ADMINS sur le serveur) : ${(moi.administrateurs || []).join(', ') || '—'}.`)));
+    if (moi.admin) {
+      const adresse = `https://tableau.${r.domaine_interne || 'apps.charlesmurgat.com'}/api/sante`;
+      blocs.push(el('h2', {}, 'Supervision par le healthchecker'), panneau(
+        el('p', {}, "Dans le healthchecker, un check « Site web ou API » par app : son adresse ci-dessous, statut attendu 200, et l'en-tête Authorization qui vaut Bearer suivi du jeton. "
+          + "La réponse vaut 200 si l'app est en ligne ou en pause, 503 si elle est en panne (la raison est dans la réponse), 404 si elle n'est plus sur la plateforme."),
+        faits([['Toutes les apps', el('code', {}, adresse)], ...(etat.apps || []).map(a => [a.nom, el('code', {}, `${adresse}/${a.nom}`)])]),
+        jetonSante && jetonSante.jeton
+          ? el('p', { class: 'jeton' }, el('code', {}, jetonSante.jeton), el('button', { type: 'button', class: 'bouton',
+              onclick: e => navigator.clipboard.writeText(jetonSante.jeton).then(() => { e.target.textContent = 'Copié'; }) }, 'Copier le jeton'))
+          : el('div', { class: 'gerer' }, el('button', { type: 'button', class: 'bouton', onclick: afficherJeton }, 'Afficher le jeton')),
+        jetonSante && jetonSante.erreur ? el('p', { class: 'note' }, jetonSante.erreur) : null));
+    }
     blocs.push(el('h2', {}, 'Sur cet appareil'), appareil);
     if (moi.email) blocs.push(el('p', { class: 'note espace' }, `Connecté en tant que ${moi.email}${moi.admin ? ', administrateur du tableau' : ''}.`));
     return blocs;
+  }
+
+  let jetonSante = null; // { jeton } ou { erreur } : demandé seulement quand un administrateur l'affiche
+  async function afficherJeton() {
+    try {
+      const rep = await fetch('/jeton-sante', { cache: 'no-store', redirect: 'manual' });
+      const corps = await rep.json();
+      jetonSante = rep.ok ? { jeton: corps.jeton } : { erreur: corps.erreur || `Réponse ${rep.status}.` };
+    } catch {
+      jetonSante = { erreur: 'Le serveur ne répond pas : réessayer dans un instant.' };
+    }
+    rendre();
   }
 
   async function installer() {
