@@ -128,13 +128,14 @@ Accès par l'en-tête `Authorization: Bearer <jeton>`, jeton `JETON_SANTE` de
 deployer-tableau`). Les administrateurs voient les adresses et le jeton dans le tableau, page
 Réglages. Côté healthchecker : un check « Site web ou API » par app, statut attendu 200, cet en-tête.
 
-Les nouvelles apps s'y ajoutent seules : `plateforme/healthchecker.py`, installé sur la machine du
-healthchecker (172.16.1.212, compte murgat) en `~/.config/hcsup/deployer-synchro.py`, lancé toutes
-les 5 minutes par `hcsup-deployer.timer` (systemd --user), ajoute une appli par app du deployer qui
-n'y est pas encore (étiquette deployer), vérifie la configuration avec hcsup puis le recharge ; jeton
-dans `~/.config/hcsup/deployer.jeton`. Il ne retire rien : une app supprimée du deployer reste, en
-404, jusqu'à ce qu'on la supprime du healthchecker ; une app encore sur le deployer qu'on supprime du
-healthchecker revient au passage suivant (pour ne plus la suivre, la mettre en pause là-bas).
+Le healthchecker suit les apps du deployer tout seul : `plateforme/healthchecker.py`, installé sur sa
+machine (172.16.1.212, compte murgat) en `~/.config/hcsup/deployer-synchro.py`, lancé toutes les
+5 minutes par `hcsup-deployer.timer` (systemd --user), ajoute une appli (étiquette deployer) par
+nouvelle app et retire celles étiquetées deployer dont l'app a quitté le deployer (leur historique
+reste) ; il fait valider la configuration par hcsup puis la recharge, et ne touche à rien si
+`apps.yaml` n'a pas la forme attendue. Jeton dans `~/.config/hcsup/deployer.jeton`. Une app encore
+sur le deployer qu'on supprime du healthchecker revient au passage suivant (pour ne plus la suivre,
+la mettre en pause là-bas). GMAO, ajoutée à la main avant (sans l'étiquette), n'est jamais retirée.
 
 ## Alertes dans le chat
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-# Ajoute au healthchecker (hcsup, sur sa propre machine) chaque nouvelle app du deployer : une appli
-# <nom> (étiquette deployer) avec le check « État sur la plateforme » sur /api/sante/<nom>. N'en retire
-# aucune : une app supprimée du deployer reste dans le healthchecker, en 404, jusqu'à ce qu'on l'y retire.
+# Tient le healthchecker (hcsup, sur sa propre machine) à jour des apps du deployer : ajoute une appli
+# <nom> (étiquette deployer) avec le check « État sur la plateforme » sur /api/sante/<nom> pour chaque
+# nouvelle app, et retire les applis étiquetées deployer dont l'app a quitté le deployer (leur
+# historique reste dans la base de hcsup). Les autres applis ne sont jamais touchées.
 # Installé dans ~/.config/hcsup/deployer-synchro.py du compte qui fait tourner hcsup, lancé toutes les
 # 5 minutes par hcsup-deployer.timer (systemd --user, voir README) ; jeton dans ~/.config/hcsup/deployer.jeton.
 import json, os, re, shutil, subprocess, sys, urllib.error, urllib.request
@@ -32,11 +33,22 @@ apps = [a["app"] for a in corps.get("apps") or []]
 if not apps:
     sys.exit(f"liste des apps du deployer illisible ({corps.get('erreur') or 'réponse vide'})")
 texte = open(APPS).read()
+actuelles = (yaml.safe_load(texte) or {}).get("apps") or []
 # shortcut: une app est « présente » si son slug existe déjà, même pour une autre appli du même nom ; à revoir si ça arrive.
-presentes = {a.get("slug") for a in (yaml.safe_load(texte) or {}).get("apps") or []}
-nouvelles = [n for n in apps if n not in presentes and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", n)]
-if not nouvelles:
+nouvelles = [n for n in apps if n not in {a.get("slug") for a in actuelles} and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", n)]
+parties = [i for i, a in enumerate(actuelles) if "deployer" in (a.get("tags") or []) and a.get("slug") not in apps]
+if not nouvelles and not parties:
     sys.exit(0)
+# Une appli par élément de la liste « apps: », chacun commençant par « - » au retrait écrit par hcsup :
+# sinon on ne touche à rien plutôt que de couper au mauvais endroit.
+lignes = texte.splitlines(keepends=True)
+debuts = [i for i, l in enumerate(lignes) if l.startswith("  - ")]
+if len(debuts) != len(actuelles):
+    sys.exit("apps.yaml n'a pas la forme attendue (une appli par « - » en début de ligne) : rien changé")
+garder = [i for i in range(len(actuelles)) if i not in parties]
+texte = "".join(lignes[:debuts[0]] + [l for i in garder for l in lignes[debuts[i]:(debuts + [len(lignes)])[i + 1]]])
+if [a.get("slug") for a in (yaml.safe_load(texte) or {}).get("apps") or []] != [actuelles[i].get("slug") for i in garder]:
+    sys.exit("découpage d'apps.yaml incohérent : rien changé")
 shutil.copy2(APPS, SAUVEGARDE)
 for nom in nouvelles:
     texte = texte.rstrip("\n") + bloc(nom, jeton)
@@ -47,6 +59,7 @@ env = dict(os.environ, **dict(l.split("=", 1) for l in open(f"{DOSSIER}/env").re
 r = subprocess.run([HCSUP, "validate", "-c", f"{DOSSIER}/config.yaml"], env=env, capture_output=True, text=True)
 if r.returncode:
     shutil.copy2(SAUVEGARDE, APPS)
-    sys.exit(f"configuration refusée par hcsup, rien ajouté : {(r.stdout + r.stderr).strip()[-400:]}")
+    sys.exit(f"configuration refusée par hcsup, rien changé : {(r.stdout + r.stderr).strip()[-400:]}")
 subprocess.run(["systemctl", "--user", "reload", "hcsup"], check=True)
-print("ajoutées au healthchecker :", ", ".join(nouvelles))
+print("healthchecker : " + " ; ".join(filter(None, [nouvelles and f"ajoutées {', '.join(nouvelles)}",
+                                                    parties and f"retirées {', '.join(actuelles[i]['slug'] for i in parties)}"])))
