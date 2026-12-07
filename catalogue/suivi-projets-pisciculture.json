@@ -1,7 +1,7 @@
 {
   "nom": "suivi-projets-pisciculture",
   "depot": "claude-murgat/suivi-projets-pisciculture",
-  "commit": "35669e8111bcd4eb639d2e3263cf206628a01ab4",
+  "commit": "d5b93c7f515eedb7d0ed1c5f6a682e82816b8c65",
   "voie": "auto",
   "donnees": true,
   "proprietaire": "MurgatAdmin",
@@ -10,5 +10,5 @@
   "base": null,
   "base_initiale": [],
   "recharger_base": null,
-  "revue_avant": "2027-06-04"
+  "revue_avant": "2027-06-07"
 }
