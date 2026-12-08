@@ -1,2 +1,4 @@
 # Destinations privées que les conteneurs peuvent joindre, une par ligne : « ip port ».
 # Keycloak passe par son adresse publique : aucune exception nécessaire pour l’instant.
+# Passerelle Odoo en lecture seule (apps factures et suivisub), protégée par clé d’API.
+172.16.1.34 8765
