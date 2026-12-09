@@ -51,7 +51,7 @@ fait tourner (`plateforme/base.py`) :
 - `mariadb` (11.8), `mysql` (8.4), `postgres` (17), `mongodb` (8.0), `redis` (8.10), `couchdb` (3.5) :
   un serveur par moteur, conteneur `base-<nom>-<moteur>` sur le réseau de l'app (nom d'hôte : le
   moteur), non root, sans capacité, 512 Mo ; données dans `/srv/apps/<nom>/base/<moteur>` ; mot de
-  passe tiré une fois (`/etc/deployer/secrets/<nom>.base`). L'app reçoit les variables usuelles
+  passe tiré une fois (`/etc/deployer/secrets/apps/<nom>.base`). L'app reçoit les variables usuelles
   (`DATABASE_URL`, `DB_*` dont `DB_PASS`, `MYSQL_*` ou `PG*`, `MONGODB_URI`, `REDIS_URL`,
   `COUCHDB_URL`) ; la base porte le nom de l'app ;
 - `sqlite:<chemin dans /data>` : un fichier dans les données de l'app.
@@ -110,7 +110,8 @@ aussi `APP_URL` (adresse publique de l'app). Au déploiement, Claude fait accept
 une app qui a sa propre connexion et documente la section « Connexion » de son README ; le
 vérificateur refuse une app qui, avec ces en-têtes, renvoie encore vers une connexion, ou qui
 embarque keycloak-js (ou équivalent). `GUIDE-CLAUDE.md` le dit à l'IA de la personne dès la
-création de l'app, avec des exemples de code. Une app protégée (pas publique) qui lit l'annuaire Keycloak reçoit `KEYCLOAK_URL`,
+création de l'app, avec des exemples de code. Une app protégée (pas publique), listée par un administrateur dans
+`ANNUAIRE_APPS` (`plateforme/config.env`), qui lit l'annuaire Keycloak reçoit `KEYCLOAK_URL`,
 `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID` et `KEYCLOAK_CLIENT_SECRET` d'un compte de service en lecture
 seule (client `keycloak-users` du realm charlesmurgat, rôle `view-users`, rangé dans
 `/etc/deployer/secrets/keycloak-annuaire.env`) ; une valeur posée dans le tableau reste prioritaire.
@@ -210,4 +211,7 @@ Actions en écriture).
 Sur la VM (172.16.1.213), `/srv/deployer` est un clone de ce dépôt : `plateforme/synchro.sh`
 fait `git pull` toutes les 5 minutes et applique le catalogue. Après une modification de
 `plateforme/` : `sudo bash /srv/deployer/plateforme/installer.sh`. Les secrets ne sont jamais
-dans ce dépôt : ils sont dans `/etc/deployer/secrets` sur la VM.
+dans ce dépôt : ils sont dans `/etc/deployer/secrets` sur la VM, ceux des apps à part dans
+`apps/<nom>.env` et `apps/<nom>.base` (une app ne peut donc pas prendre le nom d'un fichier de la
+plateforme). Un nom d'app reste à son dépôt, même après suppression, car ses données restent :
+`/var/lib/deployer/noms/<nom>` ; un administrateur libère un nom en effaçant ce fichier.

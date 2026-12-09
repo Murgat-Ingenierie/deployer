@@ -56,4 +56,23 @@ texte = d.detecter(projet)
 assert "- postgres : " in texte and "mysql" not in texte, texte  # node_modules ignoré
 assert "db/init/01-schema.sql (1 Ko) : monté dans docker-entrypoint-initdb.d" in texte, texte
 assert "migrations/001.sql (1 Ko) : migration" in texte and "sql/ref.sql (1 Ko) : chargé par start.sh" in texte, texte
+
+# poser_sqlite : base posée, ancienne gardée ; jamais hors des données, même par un lien symbolique.
+donnees, ailleurs = tempfile.mkdtemp(), tempfile.mkdtemp()
+base_sqlite = tempfile.NamedTemporaryFile(delete=False, suffix=".db")
+base_sqlite.write(b"SQLite format 3\x00" + b"\x00" * 100); base_sqlite.close()
+assert b.poser_sqlite(donnees, "sous/app.db", base_sqlite.name) == "app.db posé"
+assert b.poser_sqlite(donnees, "sous/app.db", base_sqlite.name).startswith("app.db remplacé")
+assert sorted(os.listdir(f"{donnees}/sous")) == ["app.db", "app.db.avant-import"], os.listdir(f"{donnees}/sous")
+os.symlink(ailleurs, f"{donnees}/lien")
+for relatif in ("lien/app.db", "../app.db", "/tmp/app.db", "sous/../../app.db"):
+    try:
+        b.poser_sqlite(donnees, relatif, base_sqlite.name)
+        raise AssertionError(f"{relatif} accepté")
+    except (RuntimeError, OSError):
+        pass
+os.remove(f"{donnees}/sous/app.db"); os.symlink(f"{ailleurs}/vise", f"{donnees}/sous/app.db")  # lien à la place de la base
+b.poser_sqlite(donnees, "sous/app.db", base_sqlite.name)
+assert not os.path.islink(f"{donnees}/sous/app.db") and os.path.islink(f"{donnees}/sous/app.db.avant-import")
+assert os.listdir(ailleurs) == [], "écrit à travers un lien symbolique"
 print("bases : auto-contrôle OK")

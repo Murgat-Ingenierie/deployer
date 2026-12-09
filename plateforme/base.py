@@ -3,7 +3,7 @@
 # - mariadb, mysql, postgres, mongodb, redis, couchdb : un serveur par moteur, conteneur
 #   base-<nom>-<moteur> sur le réseau de l'app (nom d'hôte : le moteur), non root, sans capacité,
 #   512 Mo ; données dans /srv/apps/<nom>/base/<moteur> ; mot de passe tiré une fois
-#   (/etc/deployer/secrets/<nom>.base). L'app reçoit les variables de connexion usuelles :
+#   (/etc/deployer/secrets/apps/<nom>.base). L'app reçoit les variables de connexion usuelles :
 #   DATABASE_URL, DB_* (et DB_PASS, DB_USERNAME, DB_DATABASE), MYSQL_* ou PG*, MONGODB_URI,
 #   REDIS_URL, COUCHDB_URL… La base porte le nom de l'app (tirets changés en _).
 # - sqlite:<chemin dans /data> : un fichier dans les données de l'app.
@@ -128,7 +128,7 @@ def attendre(conteneur, moteur, mdp, secondes=180):
 
 
 def mot_de_passe(nom):
-    chemin = f"{SECRETS}/{nom}.base"
+    chemin = f"{SECRETS}/apps/{nom}.base"
     if not os.path.exists(chemin):
         with open(chemin, "x", opener=lambda p, f: os.open(p, f, 0o600)) as f:
             json.dump({"root": aleas.token_hex(24)}, f)
@@ -393,32 +393,52 @@ def charger(moteur, conteneur, mdp, db, fichier):
 
 
 def poser_sqlite(donnees, relatif, fichier, essai=False):
-    """Pose un fichier SQLite dans les données de l'app ; l'ancien est gardé en .avant-import."""
-    donnees = os.path.realpath(donnees)
-    cible = os.path.realpath(os.path.join(donnees, relatif))
-    if not cible.startswith(donnees + os.sep):
+    """Pose un fichier SQLite dans les données de l'app ; l'ancien est gardé en .avant-import.
+    L'app peut changer ce dossier pendant ce temps (un lien symbolique vers /etc…) : root y descend
+    sans suivre aucun lien et n'agit que par rapport au dossier ouvert, donc jamais ailleurs."""
+    parties = os.path.normpath(relatif).split(os.sep)
+    if os.path.isabs(relatif) or ".." in parties or parties[-1] in ("", "."):
         raise RuntimeError("chemin de base hors des données de l'app")
+    *dossiers, nom = parties
     st = os.stat(donnees)
-    dossier = os.path.dirname(cible)
-    if not os.path.isdir(dossier):
-        os.makedirs(dossier)
-        os.chown(dossier, st.st_uid, st.st_gid)
-        if essai:  # données de l'essai : l'app y écrit sous un autre UID
-            os.chmod(dossier, 0o777)
-    with ouvrir(fichier) as flux:
-        if flux.read(16) != b"SQLite format 3\x00":
-            raise RuntimeError("ce n'est pas une base SQLite (fichier .sqlite, .db ou .sqlite3 attendu)")
-        with tempfile.NamedTemporaryFile(dir=dossier, delete=False) as tmp:
-            tmp.write(b"SQLite format 3\x00")
-            shutil.copyfileobj(flux, tmp)
-    os.chown(tmp.name, st.st_uid, st.st_gid)
-    os.chmod(tmp.name, 0o666 if essai else 0o644)
-    ancienne = os.path.exists(cible)
-    for suffixe in ("", "-wal", "-shm"):  # l'ancienne base et son journal, gardés à part
-        if os.path.exists(cible + suffixe):
-            os.replace(cible + suffixe, f"{cible}.avant-import{suffixe}")
-    os.replace(tmp.name, cible)
-    nom = os.path.basename(cible)
+    fd = os.open(donnees, os.O_RDONLY | os.O_DIRECTORY)
+
+    def existe(n):
+        try:
+            os.stat(n, dir_fd=fd, follow_symlinks=False)
+            return True
+        except FileNotFoundError:
+            return False
+
+    try:
+        for dossier in dossiers:
+            cree = False
+            with contextlib.suppress(FileExistsError):
+                os.mkdir(dossier, 0o755, dir_fd=fd)
+                cree = True
+            suivant = os.open(dossier, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = suivant
+            if cree:
+                os.fchown(fd, st.st_uid, st.st_gid)
+                if essai:  # données de l'essai : l'app y écrit sous un autre UID
+                    os.fchmod(fd, 0o777)
+        tmp = f".{nom}.{aleas.token_hex(6)}"
+        with ouvrir(fichier) as flux:
+            if flux.read(16) != b"SQLite format 3\x00":
+                raise RuntimeError("ce n'est pas une base SQLite (fichier .sqlite, .db ou .sqlite3 attendu)")
+            with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd), "wb") as sortie:
+                sortie.write(b"SQLite format 3\x00")
+                shutil.copyfileobj(flux, sortie)
+                os.fchown(sortie.fileno(), st.st_uid, st.st_gid)
+                os.fchmod(sortie.fileno(), 0o666 if essai else 0o644)
+        ancienne = existe(nom)
+        for suffixe in ("", "-wal", "-shm"):  # l'ancienne base et son journal, gardés à part
+            if existe(nom + suffixe):
+                os.replace(nom + suffixe, f"{nom}.avant-import{suffixe}", src_dir_fd=fd, dst_dir_fd=fd)
+        os.replace(tmp, nom, src_dir_fd=fd, dst_dir_fd=fd)
+    finally:
+        os.close(fd)
     return f"{nom} remplacé (l'ancien est gardé en {nom}.avant-import)" if ancienne else f"{nom} posé"
 
 

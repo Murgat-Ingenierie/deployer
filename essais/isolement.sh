@@ -44,7 +44,7 @@ done < <(grep -vE '^[[:space:]]*(#|$)' "$RACINE/parefeu-exceptions")
 printf 'FROM %s\nCOPY essai.sh /essai.sh\nRUN sh /essai.sh "ferme 172.16.1.34:8765" "ferme 172.16.1.213:22" "ferme 10.212.255.1:22" "ferme 172.16.0.1:80" "ferme 92.103.41.246:80"\n' "$image" >"$d/Dockerfile"
 resultats+=$'\n== construction d\'image\n'$(docker build --no-cache --progress=plain -t audit-isolement "$d" 2>&1 | grep -oE '(ok|ÉCHEC)  .*')
 # ADD <url> est téléchargé par dockerd lui-même, depuis la VM et non depuis un conteneur.
-for url in http://172.16.1.34:8765/ http://172.16.0.1/ 'http://[fe80::1%25ens18]/'; do
+for url in http://172.16.1.34:8765/ http://172.16.0.1/; do
   printf 'FROM %s\nADD %s /x\n' "$image" "$url" >"$d/Dockerfile"
   # Ces adresses répondent (401, page du routeur) : un refus de connexion vient donc du pare-feu.
   if docker build --no-cache --progress=plain -t audit-isolement "$d" 2>&1 | grep -q "connection refused"; then
@@ -54,5 +54,8 @@ done
 
 if iptables -t nat -S DEPLOYER-DNS | grep -q DNAT; then resultats+=$'\n== ok     DNS du routeur redirigé'
 else resultats+=$'\n== ÉCHEC  DNS du routeur non redirigé'; fi
+# IPv6 local (fe80::, fc00::) : rien n'y répond qui prouverait le refus, on vérifie la règle.
+if ip6tables -S DEPLOYER-DEMONS | grep -q fe80::/10; then resultats+=$'\n== ok     IPv6 local refusé à dockerd'
+else resultats+=$'\n== ÉCHEC  IPv6 local ouvert à dockerd'; fi
 echo "$resultats"
 ! grep -q ÉCHEC <<<"$resultats"

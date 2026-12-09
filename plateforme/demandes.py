@@ -1,7 +1,7 @@
 # Applique tout de suite les demandes du tableau de bord, sans attendre GitHub :
 # - pause, remise en ligne, suppression : un « forçage » que synchro.sh respecte jusqu'à ce que le
 #   catalogue dise la même chose (GitHub y enregistre la demande en parallèle), 15 minutes au plus ;
-# - clé ou réglage d'une app (« secret ») : écrit dans /etc/deployer/secrets/<nom>.env, jamais sur GitHub ;
+# - clé ou réglage d'une app (« secret ») : écrit dans /etc/deployer/secrets/apps/<nom>.env, jamais sur GitHub ;
 # - base à charger (« importer ») : le fichier envoyé par le tableau est importé par base.py, à part
 #   (systemd-run : un import par app à la fois, sans bloquer les autres demandes).
 # Lancé par deployer-demandes.path, en root. Le tableau (sans droits) ne fait que déposer des
@@ -17,7 +17,7 @@ def poser_secret(nom, fiche, variable, valeur):
         raise ValueError("nom de variable invalide")
     if not isinstance(valeur, str) or len(valeur) > 4096 or any(c in valeur for c in "\r\n\0"):
         raise ValueError("valeur refusée (une seule ligne, 4096 caractères au plus)")
-    chemin = f"{SECRETS}/{nom}.env"
+    chemin = f"{SECRETS}/apps/{nom}.env"
     lignes = open(chemin).read().splitlines() if os.path.exists(chemin) else []
     declarees = {v.get("nom") for v in json.load(open(fiche)).get("variables") or [] if isinstance(v, dict)}
     if variable not in declarees and not any(l.startswith(f"{variable}=") for l in lignes):

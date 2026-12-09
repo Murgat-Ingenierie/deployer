@@ -12,6 +12,8 @@ RACINE=$(cd "$(dirname "$0")/.." && pwd)
 ROUTES=/var/lib/deployer/traefik
 FORCAGES=/var/lib/deployer/forcages # demandes du tableau appliquées avant que GitHub les enregistre
 SECRETS=/etc/deployer/secrets
+# Secrets des apps à part : une app ne peut pas porter le nom d'un fichier de la plateforme (traefik-ovh…).
+SECRETS_APPS=$SECRETS/apps
 DONNEES=/srv/apps
 # shellcheck source=config.env
 . "$RACINE/plateforme/config.env" # DOMAINE_INTERNE, KEYCLOAK_ISSUER, HEARTBEAT_URL
@@ -134,8 +136,9 @@ construire() { # $1 nom, $2 dépôt GitHub, $3 commit, $4 image à produire
     n=1 entete="Authorization: Basic $(printf 'x-access-token:%s' "$(cat "$SECRETS/github-lecture.token")" | base64 -w0)"
   fi
   rm -rf "$src" && mkdir -p "$src" && git -C "$src" init -q
+  # Durées bornées : la synchro garde son verrou pendant la construction (pauses, suppressions en attente).
   if ! GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=$n GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="$entete" \
-    git -C "$src" fetch -q --depth 1 "https://github.com/$2.git" "$3"; then
+    timeout 300 git -C "$src" fetch -q --depth 1 "https://github.com/$2.git" "$3"; then
     journal "$1 : récupération de $2@${3:0:12} impossible (commit absent, ou dépôt privé sans jeton de lecture valide dans $SECRETS/github-lecture.token)"
     return 1
   fi
@@ -145,7 +148,7 @@ construire() { # $1 nom, $2 dépôt GitHub, $3 commit, $4 image à produire
     journal "$1 : base : $sortie"
     return 1
   fi
-  if ! sortie=$(docker build -q -t "$4" "$src" 2>&1); then
+  if ! sortie=$(timeout 1800 docker build -q -t "$4" "$src" 2>&1); then
     journal "$1 : construction de l'image impossible : $(tail -n 5 <<<"$sortie" | tr '\n' ' ')"
     return 1
   fi
@@ -183,6 +186,17 @@ if depot:
     if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
         refus("commit doit être une empreinte git complète (40 caractères)")
     image = f"local/{nom}:{commit[:12]}"
+    # Un nom reste à son dépôt, même après suppression : données et secrets de l'app restent sur la VM.
+    registre = f"/var/lib/deployer/noms/{nom}"
+    try:
+        titulaire = open(registre).read().strip()
+    except FileNotFoundError:
+        os.makedirs(os.path.dirname(registre), exist_ok=True)
+        with open(registre, "w") as r:
+            r.write(depot + "\n")
+        titulaire = depot
+    if titulaire.lower() != depot.lower():
+        refus(f"nom déjà pris par {titulaire} : un administrateur le libère en effaçant {registre} sur la VM")
 elif not isinstance(image, str) or not image:
     refus("image ou depot manquant")
 elif voie == "publique" and "sha256:" not in image:
@@ -222,7 +236,7 @@ try:
         actif = voulu
 except (OSError, ValueError, KeyError, AttributeError, TypeError):
     pass
-print(f"nom={nom} voie={voie} donnees={'1' if f['donnees'] else ''} memoire={memoire} bases={shlex.quote(' '.join(bases))} image={shlex.quote(image)} depot={shlex.quote(depot)} commit={commit}"
+print(f"nom={nom} voie={voie} donnees={'1' if f['donnees'] else ''} memoire={memoire} bases={shlex.quote(' '.join(bases))} image={shlex.quote(image)} depot={shlex.quote(depot)} commit={shlex.quote(commit)}"
       f" actif={'1' if actif else ''}")
 PY
   ) || { journal "refusée : $vars"; return 1; }
@@ -244,17 +258,19 @@ PY
     return 1
   fi
 
-  secrets="$SECRETS/$nom.env"
+  secrets="$SECRETS_APPS/$nom.env"
   # Annuaire Keycloak (compte de service en lecture seule) : rempli pour une app protégée (pas
-  # publique) qui le déclare ; une valeur posée dans le tableau reste prioritaire.
-  if [ "$voie" != publique ] && [ -f "$SECRETS/keycloak-annuaire.env" ] && grep -q '"nom": "KEYCLOAK_CLIENT_SECRET"' "$1"; then
+  # publique) qui le déclare et qu'un administrateur a listée (ANNUAIRE_APPS, config.env) ; une
+  # valeur posée dans le tableau reste prioritaire.
+  if [ "$voie" != publique ] && [[ " $ANNUAIRE_APPS " == *" $nom "* ]] && [ -f "$SECRETS/keycloak-annuaire.env" ] &&
+    grep -q '"nom": "KEYCLOAK_CLIENT_SECRET"' "$1"; then
     while IFS= read -r ligne; do
       if [[ "$ligne" =~ ^[A-Z_][A-Z0-9_]*= ]] && ! grep -q "^${ligne%%=*}=" "$secrets" 2>/dev/null; then
         (umask 077; printf '%s\n' "$ligne" >>"$secrets")
       fi
     done <"$SECRETS/keycloak-annuaire.env"
   fi
-  empreinte=$({ echo "$id"; cat "$1"; [ -f "$secrets" ] && sha256sum "$secrets"; } | sha256sum | cut -c1-16)
+  empreinte=$({ echo "$id"; cat "$1"; [ -f "$secrets" ] && sha256sum <"$secrets"; } | sha256sum | cut -c1-16)
   # Nouveau réseau : ses exceptions de pare-feu (parefeu-exceptions) avant le premier démarrage.
   docker network inspect "app-$nom" >/dev/null 2>&1 || { docker network create "app-$nom" >/dev/null && "$RACINE/plateforme/parefeu.sh"; }
   docker network connect "app-$nom" traefik 2>/dev/null || true

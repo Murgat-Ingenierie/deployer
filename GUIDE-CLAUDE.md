@@ -86,7 +86,8 @@ roles = [r.strip() for v in request.headers.getlist("X-Auth-Request-Groups") for
 
 Liste des comptes Keycloak (annuaire), pour une app qui en a besoin : variables `KEYCLOAK_URL`,
 `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID` et `KEYCLOAK_CLIENT_SECRET`, fournies par la plateforme
-(compte de service en lecture seule de l'API d'administration de Keycloak).
+(compte de service en lecture seule de l'API d'administration de Keycloak), une fois qu'un
+administrateur a ajouté l'app à `ANNUAIRE_APPS` dans `plateforme/config.env` du dépôt deployer.
 
 Le déploiement refuse une app qui renvoie encore vers sa propre connexion, ou qui embarque une
 connexion Keycloak dans le navigateur.

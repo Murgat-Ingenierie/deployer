@@ -39,10 +39,15 @@ def techno(image):
     return ", ".join(f"{nom} {valeurs[var]}" for var, nom in TECHNOS.items() if var in valeurs)
 
 
+class SansSuivre(urllib.request.HTTPRedirectHandler):  # une redirection de l'app ne fait pas appeler une autre adresse par la VM
+    def redirect_request(self, *args):
+        return None
+
+
 def sante(ip):
     debut = time.monotonic()
     try:
-        with urllib.request.urlopen(f"http://{ip}:8080/healthz", timeout=3):
+        with urllib.request.build_opener(SansSuivre).open(f"http://{ip}:8080/healthz", timeout=3):
             return "ok", round((time.monotonic() - debut) * 1000)
     except urllib.error.HTTPError as e:
         return f"répond {e.code}", None
@@ -194,7 +199,7 @@ for chemin in sorted(glob.glob(os.path.join(RACINE, "catalogue", "*.json"))):
                         for v in fiche.get("variables") or []
                         if isinstance(v, dict) and re.fullmatch(r"[A-Z_][A-Z0-9_]{0,63}", str(v.get("nom")))]
     try:
-        app["renseignees"] = sorted({l.split("=", 1)[0] for l in open(f"/etc/deployer/secrets/{nom}.env").read().splitlines() if "=" in l})
+        app["renseignees"] = sorted({l.split("=", 1)[0] for l in open(f"/etc/deployer/secrets/apps/{nom}.env").read().splitlines() if "=" in l})
     except OSError:
         app["renseignees"] = []
     try:  # nouvelle version repérée sur GitHub, en cours de déploiement (surveiller.py)
