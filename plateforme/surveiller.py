@@ -42,6 +42,12 @@ def preparation(depot, commit):  # commit posé par le bouton lui-même : la ver
 jeton = jeton_actions()
 if not jeton:
     raise SystemExit(0)
+# Apps ouvertes vers le réseau local (parefeu-exceptions) : un push sur leur dépôt ne suffit pas, un
+# administrateur les redéploie depuis le tableau.
+try:
+    reseau_local = {l.split()[0] for l in open(f"{RACINE}/parefeu-exceptions") if l.strip() and not l.lstrip().startswith("#")}
+except OSError:
+    reseau_local = set()
 os.makedirs(SUIVI, mode=0o755, exist_ok=True)
 for chemin in sorted(glob.glob(f"{RACINE}/catalogue/*.json")):
     try:
@@ -55,7 +61,7 @@ for chemin in sorted(glob.glob(f"{RACINE}/catalogue/*.json")):
             # Version en ligne (souvent le commit de préparation posé par-dessus celui repéré) :
             # plus rien « en cours » au tableau.
             os.remove(suivi)
-        if not commit or commit == fiche.get("commit"):
+        if not commit or commit == fiche.get("commit") or nom in reseau_local:
             continue
         deja = json.load(open(suivi)) if os.path.exists(suivi) else {}
         if deja.get("commit") == commit or time.time() - deja.get("quand", 0) < ATTENTE:

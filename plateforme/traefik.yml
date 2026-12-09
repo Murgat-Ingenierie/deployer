@@ -36,6 +36,13 @@ certificatesResolvers:
         provider: ovh
         resolvers: ["1.1.1.1:53", "9.9.9.9:53"]
 
+# Extension locale (plateforme/traefik-plugins, montée en /plugins-local) : retire des requêtes
+# transmises aux apps le cookie de session de la plateforme (middleware sans-cookie, synchro.sh).
+experimental:
+  localPlugins:
+    sanscookie:
+      moduleName: charlesmurgat.com/sanscookie
+
 log:
   level: INFO
 

@@ -18,6 +18,7 @@ services:
         required: false
     volumes:
       - ./traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./traefik-plugins:/plugins-local:ro
       - /var/lib/deployer/traefik:/routes:ro
       - /var/lib/deployer/certs:/certs
 

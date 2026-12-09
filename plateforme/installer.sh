@@ -35,6 +35,8 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 ExecStart=$RACINE/plateforme/synchro.sh
+# Une étape bloquée (construction sans fin…) ne garde pas le verrou pour toujours.
+TimeoutStartSec=1h
 EOF
 
 cat >/etc/systemd/system/deployer-synchro.timer <<'EOF'

@@ -96,6 +96,8 @@ Pousser les changements sur le dépôt de l'app (branche principale) suffit : to
 le serveur regarde si le dépôt de chaque app a un nouveau commit et relance alors le bouton
 « Déployer » pour elle (`plateforme/surveiller.py`). Le tableau affiche « Nouvelle version repérée » ;
 la nouvelle version est en ligne 5 à 10 minutes après l'envoi. Le bouton reste utilisable à la main.
+Sauf pour une app ouverte vers le réseau local (`parefeu-exceptions`) : un push ne suffit pas, un
+administrateur la redéploie avec le bouton (le compte GitHub des dépôts d'apps est partagé).
 
 ## Connexion Keycloak dans une app
 
@@ -103,7 +105,10 @@ Une app n'a rien à configurer dans Keycloak : la plateforme connecte les salari
 de la personne dans l'en-tête `X-Auth-Request-Email` et ses rôles dans `X-Auth-Request-Groups`
 (`role:<rôle>`, `role:<client>:<rôle>`), retirés des requêtes venues d'Internet et absents pour une
 app publique ou réservée au réseau. Sur l'adresse de chaque app protégée, `/oauth2/userinfo` donne la même identité au
-navigateur et `/oauth2/sign_out` déconnecte de toutes les apps (tableau compris) et de Keycloak. La session est revérifiée auprès de Keycloak dès qu'elle a plus de 10 secondes :
+navigateur et `/oauth2/sign_out` déconnecte de toutes les apps (tableau compris) et de Keycloak. Le cookie de
+session (`_deployer`) n'est jamais transmis au code de l'app : une app pourrait sinon le rejouer
+ailleurs au nom de la personne (extension Traefik `plateforme/traefik-plugins`, contrôle :
+`sudo bash essais/sans_cookie.sh` sur la VM). La session est revérifiée auprès de Keycloak dès qu'elle a plus de 10 secondes :
 rôles à jour, et une déconnexion faite ailleurs (console Keycloak, compte désactivé) coupe l'accès
 en quelques secondes ; le tableau (Réglages) montre les rôles reçus. La plateforme fournit
 aussi `APP_URL` (adresse publique de l'app). Au déploiement, Claude fait accepter ces en-têtes à
@@ -204,7 +209,7 @@ Actions en écriture).
   port » par ligne. Sinon, apps, bases et constructions d'images ne joignent que Internet : ni le
   réseau du bureau, ni le VPN, ni l'adresse publique du bureau, ni la VM ; leur DNS passe par
   1.1.1.1 et non par le routeur (`plateforme/parefeu.sh`, appliqué à chaque synchro). Contrôle :
-  `bash essais/isolement.sh` sur la VM.
+  `bash essais/isolement.sh` sur la VM. Une telle app ne se redéploie pas d'elle-même à chaque push.
 - `essais/` : apps d'essai, script de test de la consigne (`lancer.sh`) et contrôle des bases
   (variables, filtres d'import : `python3 -I essais/controle_bases.py`).
 

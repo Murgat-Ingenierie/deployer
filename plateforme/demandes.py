@@ -51,7 +51,7 @@ for chemin in glob.glob(f"{DEMANDES}/*.json"):
         elif action == "importer":
             fichier = demande.get("fichier")
             if not isinstance(fichier, str) or not re.fullmatch(r"[0-9a-f]{32}\.donnees", fichier) \
-                    or not os.path.isfile(f"{DEMANDES}/{fichier}"):
+                    or os.path.islink(f"{DEMANDES}/{fichier}") or not os.path.isfile(f"{DEMANDES}/{fichier}"):
                 raise ValueError("fichier à importer introuvable")
             nom_fichier = re.sub(r"[^A-Za-z0-9._ -]", "_", str(demande.get("nom_fichier") or fichier))[:120]
             base = json.load(open(fiche)).get("base")
