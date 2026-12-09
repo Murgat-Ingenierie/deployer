@@ -6,7 +6,8 @@
 # - aucun accès à la VM elle-même (SSH…) ;
 # - DNS : le routeur du bureau est remplacé par un résolveur public, sans que l'app le voie ;
 # - mêmes interdits pour dockerd et containerd, qui téléchargent depuis la VM elle-même ce qu'un
-#   Dockerfile demande (ADD <url>, FROM, dépôt git) : seul le DNS du routeur leur reste ouvert ;
+#   Dockerfile demande (ADD <url>, FROM, dépôt git) : seul le DNS du routeur leur reste ouvert, et un
+#   refus immédiat (REJECT) fait échouer la construction aussitôt plutôt qu'au bout de 2 minutes ;
 # - exceptions par app : /srv/deployer/parefeu-exceptions, « app ip port » (TCP) par ligne.
 # Tout est remplacé d'un seul coup (iptables-restore) : aucun instant sans règles.
 set -eu
@@ -47,7 +48,7 @@ regles=$(
       echo "-A DEPLOYER-DEMONS -m cgroup --path $cg -d $dns -p tcp --dport 53 -j RETURN"
     done
     for reseau in $interdits; do
-      echo "-A DEPLOYER-DEMONS -m cgroup --path $cg -o ens18 -d $reseau -j DROP"
+      echo "-A DEPLOYER-DEMONS -m cgroup --path $cg -o ens18 -d $reseau -j REJECT"
     done
   done
   echo "COMMIT"
@@ -65,8 +66,8 @@ regles6=$(
   echo "*filter"
   echo ":DEPLOYER-DEMONS - [0:0]"
   for cg in $demons; do
-    echo "-A DEPLOYER-DEMONS -m cgroup --path $cg -o ens18 -d fe80::/10 -j DROP"
-    echo "-A DEPLOYER-DEMONS -m cgroup --path $cg -o ens18 -d fc00::/7 -j DROP"
+    echo "-A DEPLOYER-DEMONS -m cgroup --path $cg -o ens18 -d fe80::/10 -j REJECT"
+    echo "-A DEPLOYER-DEMONS -m cgroup --path $cg -o ens18 -d fc00::/7 -j REJECT"
   done
   echo "COMMIT"
 )

@@ -46,7 +46,8 @@ resultats+=$'\n== construction d\'image\n'$(docker build --no-cache --progress=p
 # ADD <url> est téléchargé par dockerd lui-même, depuis la VM et non depuis un conteneur.
 for url in http://172.16.1.34:8765/ http://172.16.0.1/ 'http://[fe80::1%25ens18]/'; do
   printf 'FROM %s\nADD %s /x\n' "$image" "$url" >"$d/Dockerfile"
-  if docker build --no-cache --progress=plain -t audit-isolement "$d" 2>&1 | grep -q "operation not permitted"; then
+  # Ces adresses répondent (401, page du routeur) : un refus de connexion vient donc du pare-feu.
+  if docker build --no-cache --progress=plain -t audit-isolement "$d" 2>&1 | grep -q "connection refused"; then
     resultats+=$'\n'"ok     ADD $url refusé"
   else resultats+=$'\n'"ÉCHEC  ADD $url pas refusé par le pare-feu"; fi
 done
