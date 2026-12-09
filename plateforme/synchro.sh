@@ -278,7 +278,7 @@ PY
   # routeur depuis la VM, hors de portée du pare-feu de l'app : ce serait un canal vers Internet. Avec
   # 127.0.0.1, où rien ne répond, un nom échoue aussitôt (contrôlé par essais/isolement.sh).
   # shortcut: les conteneurs de base de l'app gardent le DNS ; à couvrir (base.py) si une telle app déclare une base.
-  awk -v a="$nom" '$1 == a {e = 1} $1 == a && $2 == "internet" {i = 1} END {exit !(e && !i)}' \
+  awk -v a="$nom" '$1 == a {e = 1} $1 == a && $2 == "internet" && $3 ~ /^[0-9]+$/ {i = 1} END {exit !(e && !i)}' \
     "$RACINE/parefeu-exceptions" 2>/dev/null && dns=(--dns 127.0.0.1)
   empreinte=$({ echo "$id"; cat "$1"; [ -f "$secrets" ] && sha256sum <"$secrets"; [ -z "${dns[*]}" ] || echo "${dns[*]}"; } | sha256sum | cut -c1-16)
   # Nouveau réseau : ses exceptions de pare-feu (parefeu-exceptions) avant le premier démarrage.

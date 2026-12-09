@@ -41,7 +41,7 @@ resultats=$'== réseau neuf\n'$(lancer audit-isolement "${liste[@]}")
 for app in $(grep -vE '^[[:space:]]*(#|$)' "$RACINE/parefeu-exceptions" | awk '{print $1}' | sort -u); do
   docker network inspect "app-$app" >/dev/null 2>&1 || continue
   lignes=$(awk -v a="$app" '$1 == a {print $2 " " $3}' "$RACINE/parefeu-exceptions")
-  DNS_ESSAI=; grep -q '^internet ' <<<"$lignes" || DNS_ESSAI=127.0.0.1
+  DNS_ESSAI=; grep -qE '^internet [0-9]+$' <<<"$lignes" || DNS_ESSAI=127.0.0.1
   mapfile -t liste < <(for a in $interdites; do echo "ferme $a"; done
     for c in 1.1.1.1:443 1.1.1.1:80 51.77.222.190:443; do
       e=ferme; grep -qx "internet ${c##*:}" <<<"$lignes" && e=ouvert; echo "$e $c"
