@@ -32,6 +32,11 @@ http:
       entryPoints: [web]
       service: app
       middlewares: [auth, sans-cookie]
+    rappel:
+      rule: "PathPrefix(`/oauth2/callback`)"
+      entryPoints: [web]
+      service: app
+      middlewares: [sans-session]
   middlewares:
     auth:
       forwardAuth:
@@ -41,6 +46,10 @@ http:
       plugin:
         sanscookie:
           prefixe: _deployer
+    sans-session:
+      plugin:
+        sanscookie:
+          prefixe: "_deployer="
   services:
     app:
       loadBalancer:
@@ -66,7 +75,7 @@ done
 docker run -d --name essai-traefik --network essai-cookie --user 65534:65534 --read-only --cap-drop ALL \
   --security-opt no-new-privileges:true -v "$d/traefik.yml:/etc/traefik/traefik.yml:ro" -v "$d/routes:/routes:ro" \
   -v "$RACINE/plateforme/traefik-plugins:/plugins-local:ro" "$image" >/dev/null
-requete() { docker run --rm --network essai-cookie "$outil" wget -qO- --header "Cookie: $1" http://essai-traefik:8000/ 2>/dev/null; }
+requete() { docker run --rm --network essai-cookie "$outil" wget -qO- --header "Cookie: $1" "http://essai-traefik:8000${2:-/}" 2>/dev/null; }
 for _ in $(seq 30); do recu=$(requete "_deployer=SECRET; garde=1; _deployer_csrf=X") && break; sleep 1; done
 [ -n "${recu:-}" ] || { docker logs essai-traefik 2>&1 | tail -20; echo "ÉCHEC : Traefik ne répond pas"; exit 1; }
 echo "$recu" | grep -E '^(Cookie|X-Vu-Par-Auth):'
@@ -74,4 +83,7 @@ grep -qx 'X-Vu-Par-Auth: _deployer=SECRET; garde=1; _deployer_csrf=X' <<<"$recu"
 grep -qx 'Cookie: garde=1' <<<"$recu" || { echo "ÉCHEC : cookie de session transmis à l'app"; exit 1; }
 seul=$(requete "_deployer=SECRET")
 ! grep -q '^Cookie:' <<<"$seul" || { echo "ÉCHEC : cookie de session seul transmis à l'app"; exit 1; }
+# Retour de Keycloak : seul le cookie de session part, celui de CSRF reste.
+rappel=$(requete "_deployer=SECRET; _deployer_abc_csrf=C; garde=1" /oauth2/callback)
+grep -qx 'Cookie: _deployer_abc_csrf=C; garde=1' <<<"$rappel" || { echo "ÉCHEC : retour de Keycloak : $(grep '^Cookie' <<<"$rappel")"; exit 1; }
 echo "sanscookie : contrôle OK"

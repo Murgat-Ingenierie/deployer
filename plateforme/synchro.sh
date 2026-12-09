@@ -120,6 +120,7 @@ http:
       rule: "Host(\`auth.$3\`)"
       entryPoints: [websecure]
       service: $2
+      middlewares: [sans-session]
 $(tls "$3")
   services:
     $2:
@@ -360,6 +361,16 @@ http:
           X-Auth-Request-Email: ""
           X-Auth-Request-User: ""
           X-Auth-Request-Groups: ""
+          # Autres noms d'identité courants (logiciels « derrière un proxy ») : jamais crus du navigateur.
+          X-Auth-Request-Preferred-Username: ""
+          X-Auth-Request-Access-Token: ""
+          X-Forwarded-User: ""
+          X-Forwarded-Email: ""
+          X-Forwarded-Groups: ""
+          X-Forwarded-Preferred-Username: ""
+          Remote-User: ""
+          X-Remote-User: ""
+          X-Webauth-User: ""
         stsSeconds: 31536000
         contentTypeNosniff: true
         referrerPolicy: strict-origin-when-cross-origin
@@ -369,6 +380,13 @@ http:
       plugin:
         sanscookie:
           prefixe: _deployer
+    # Retour de Keycloak (auth.<zone>) sans le cookie de session : oauth2-proxy crée toujours un ticket
+    # neuf. Sinon une app qui a posé son propre ticket chez la personne (Set-Cookie sur le domaine
+    # commun) récupérerait sa session. Le cookie CSRF (_deployer_…_csrf), lui, reste.
+    sans-session:
+      plugin:
+        sanscookie:
+          prefixe: "_deployer="
 EOF
 # Tableau de bord des apps (plateforme/tableau), pour les salariés connectés. Son manifeste et ses
 # icônes restent publics : le navigateur les lit sans cookie pour installer l'application.
