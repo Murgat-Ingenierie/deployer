@@ -1,6 +1,6 @@
 displayName: Sans cookie
 type: middleware
 import: charlesmurgat.com/sanscookie
-summary: Retire des requêtes transmises aux apps les cookies dont le nom commence par un préfixe.
+summary: Retire des requêtes transmises aux apps les cookies dont le nom commence par un préfixe ; refuse les écritures lancées depuis une autre page (memeOrigine).
 testData:
   prefixe: _deployer

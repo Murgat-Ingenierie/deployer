@@ -3,7 +3,8 @@
 #   sudo bash essais/sans_cookie.sh
 # Un Traefik jetable (même image, mêmes restrictions qu'en service) fait passer une requête par
 # forwardAuth puis sanscookie : l'authentification doit voir le cookie de session de la plateforme,
-# l'app derrière ne doit plus le voir, et garder ses propres cookies.
+# l'app derrière ne doit plus le voir, et garder ses propres cookies. Une écriture lancée depuis une
+# autre page que celles de l'app (meme-origine) doit être refusée.
 set -eu
 RACINE=$(cd "$(dirname "$0")/.." && pwd)
 image=$(awk '/image: traefik:/ {print $2}' "$RACINE/plateforme/compose.yml")
@@ -37,6 +38,11 @@ http:
       entryPoints: [web]
       service: app
       middlewares: [sans-session]
+    ecriture:
+      rule: "PathPrefix(`/ecrire`)"
+      entryPoints: [web]
+      service: app
+      middlewares: [meme-origine, auth, sans-cookie]
   middlewares:
     auth:
       forwardAuth:
@@ -50,6 +56,10 @@ http:
       plugin:
         sanscookie:
           prefixe: "_deployer="
+    meme-origine:
+      plugin:
+        sanscookie:
+          memeOrigine: true
   services:
     app:
       loadBalancer:
@@ -68,6 +78,7 @@ class H(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         if sys.argv[1] == "app":
             self.wfile.write(str(self.headers).encode())
+    do_POST = do_GET
 http.server.HTTPServer(("", 8080), H).serve_forever()'
 for role in app auth; do
   docker run -d --name "essai-$role" --network essai-cookie --user 65534:65534 "$python" python3 -c "$serveur" "$role" >/dev/null
@@ -86,4 +97,27 @@ seul=$(requete "_deployer=SECRET")
 # Retour de Keycloak : seul le cookie de session part, celui de CSRF reste.
 rappel=$(requete "_deployer=SECRET; _deployer_abc_csrf=C; garde=1" /oauth2/callback)
 grep -qx 'Cookie: _deployer_abc_csrf=C; garde=1' <<<"$rappel" || { echo "ÉCHEC : retour de Keycloak : $(grep '^Cookie' <<<"$rappel")"; exit 1; }
+# Écritures et WebSocket : « code attendu|méthode|en-têtes séparés par ; ».
+ecrire() {
+  local args=() h hs
+  IFS=';' read -ra hs <<<"$2"
+  for h in "${hs[@]}"; do args+=(--header "$h"); done
+  [ "$1" = POST ] && args+=(--post-data x)
+  docker run --rm --network essai-cookie "$outil" wget -S -O /dev/null "${args[@]}" http://essai-traefik:8000/ecrire 2>&1 |
+    grep -oE 'HTTP/1\.[01] [0-9]{3}' | tail -1 | cut -d' ' -f2
+}
+while IFS='|' read -r attendu methode entetes; do
+  recu=$(ecrire "$methode" "$entetes")
+  [ "$recu" = "$attendu" ] || { echo "ÉCHEC : $methode [$entetes] : ${recu:-pas de réponse} au lieu de $attendu"; exit 1; }
+done <<'EOF'
+200|GET|Sec-Fetch-Site: cross-site
+200|POST|Sec-Fetch-Site: same-origin
+200|POST|Sec-Fetch-Site: none
+403|POST|Sec-Fetch-Site: same-site
+403|POST|Sec-Fetch-Site: cross-site
+403|POST|Origin: https://autre.apps.charlesmurgat.com
+200|POST|Origin: https://essai-traefik:8000
+200|POST|
+403|GET|Upgrade: websocket;Sec-Fetch-Site: same-site
+EOF
 echo "sanscookie : contrôle OK"
