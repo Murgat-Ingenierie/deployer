@@ -199,6 +199,11 @@ Actions en écriture).
 - `verifier.sh <dossier>` : construit l'app et la lance avec les contraintes du serveur.
 - `catalogue/<app>.json` : une fiche par app publiée.
 - `plateforme/` : ce qui tourne sur la VM (Traefik, oauth2-proxy, script de publication, pare-feu).
+- `parefeu-exceptions` : les seules machines du réseau local qu'une app peut joindre, « app ip
+  port » par ligne. Sinon, apps, bases et constructions d'images ne joignent que Internet : ni le
+  réseau du bureau, ni le VPN, ni l'adresse publique du bureau, ni la VM ; leur DNS passe par
+  1.1.1.1 et non par le routeur (`plateforme/parefeu.sh`, appliqué à chaque synchro). Contrôle :
+  `bash essais/isolement.sh` sur la VM.
 - `essais/` : apps d'essai, script de test de la consigne (`lancer.sh`) et contrôle des bases
   (variables, filtres d'import : `python3 -I essais/controle_bases.py`).
 

@@ -8,7 +8,7 @@ install -d -m 700 /etc/deployer/secrets
 install -d -m 755 /var/lib/deployer/traefik /var/lib/deployer/etat /var/lib/deployer/forcages /srv/apps
 install -d -m 700 -o 65534 -g 65534 /var/lib/deployer/demandes # le tableau (utilisateur 65534) y dépose ses demandes
 install -d -m 700 -o 65534 -g 65534 /var/lib/deployer/certs # acme.json de Traefik (utilisateur 65534)
-[ -f "$RACINE/parefeu-exceptions" ] || printf '# « ip port » par ligne, par exemple Keycloak\n' >"$RACINE/parefeu-exceptions"
+[ -f "$RACINE/parefeu-exceptions" ] || printf '# « app ip port » par ligne : destination du réseau local ouverte à cette app\n' >"$RACINE/parefeu-exceptions"
 chmod 755 "$RACINE/plateforme/synchro.sh" "$RACINE/plateforme/parefeu.sh"
 
 cat >/etc/systemd/system/deployer-parefeu.service <<EOF

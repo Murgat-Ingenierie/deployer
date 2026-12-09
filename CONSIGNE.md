@@ -13,6 +13,7 @@ Chaque app est lancée exactement ainsi :
 - l'app écoute en HTTP sur le port 8080, et la variable `PORT` vaut 8080 ; les WebSockets passent par ce même port ;
 - la variable `APP_URL` vaut l'adresse publique de l'app (https) ; comme `PORT`, la plateforme la fournit : ne la déclare pas ;
 - `GET /healthz` répond 200 quand l'app est prête ;
+- l'app joint Internet, mais aucune machine du réseau du bureau (ni le serveur lui-même) : une machine du bureau dont elle a besoin (une passerelle, par exemple) n'est ouverte qu'à cette app, par un administrateur ; signale-la dans ton résumé ;
 - aucun serveur de base de données dans l'image : la plateforme les fait tourner à côté de l'app (champ `base`), et le vérificateur refuse une image qui en embarque un.
 
 HTTPS, nom de domaine, connexion des utilisateurs et routage sont gérés par la plateforme. N'ajoute ni certificat, ni écran de connexion, ni étiquette `traefik`.

@@ -255,7 +255,8 @@ PY
     done <"$SECRETS/keycloak-annuaire.env"
   fi
   empreinte=$({ echo "$id"; cat "$1"; [ -f "$secrets" ] && sha256sum "$secrets"; } | sha256sum | cut -c1-16)
-  docker network inspect "app-$nom" >/dev/null 2>&1 || docker network create "app-$nom" >/dev/null
+  # Nouveau réseau : ses exceptions de pare-feu (parefeu-exceptions) avant le premier démarrage.
+  docker network inspect "app-$nom" >/dev/null 2>&1 || { docker network create "app-$nom" >/dev/null && "$RACINE/plateforme/parefeu.sh"; }
   docker network connect "app-$nom" traefik 2>/dev/null || true
   # Dossier de données d'abord : une base SQLite fournie par le projet y est posée.
   [ -z "$donnees" ] || { mkdir -p "$DONNEES/$nom/data" && chown "$utilisateur" "$DONNEES/$nom/data"; }
@@ -287,6 +288,8 @@ PY
 if [ -d "$RACINE/.git" ]; then
   git -C "$RACINE" pull --ff-only -q || { journal "git pull échoue, catalogue en place conservé"; erreurs=1; }
 fi
+# Pare-feu des conteneurs à jour (parefeu-exceptions a pu changer) ; en cas d'échec, l'ancien reste.
+"$RACINE/plateforme/parefeu.sh" || { journal "pare-feu des conteneurs non mis à jour"; erreurs=1; }
 
 # 2. Traefik, oauth2-proxy et réglages d'accès.
 mkdir -p "$ROUTES"
