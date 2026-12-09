@@ -161,7 +161,7 @@ construire() { # $1 nom, $2 dépôt GitHub, $3 commit, $4 image à produire
 }
 
 publier() { # $1 fiche du catalogue
-  local vars nom image voie donnees memoire bases depot commit actif sortie ligne envbase=() id utilisateur uid empreinte secrets args
+  local vars nom image voie donnees memoire bases depot commit actif sortie ligne envbase=() id utilisateur uid empreinte secrets args dns=()
   vars=$(python3 -I - "$1" "$FORCAGES" 2>&1 <<'PY'
 import datetime, json, os, re, shlex, subprocess, sys, time
 fiche, forcages = sys.argv[1], sys.argv[2]
@@ -274,7 +274,13 @@ PY
       fi
     done <"$SECRETS/keycloak-annuaire.env"
   fi
-  empreinte=$({ echo "$id"; cat "$1"; [ -f "$secrets" ] && sha256sum <"$secrets"; } | sha256sum | cut -c1-16)
+  # App à exception sans ligne « internet » : pas de DNS non plus. Le résolveur de Docker interroge le
+  # routeur depuis la VM, hors de portée du pare-feu de l'app : ce serait un canal vers Internet. Avec
+  # 127.0.0.1, où rien ne répond, un nom échoue aussitôt (contrôlé par essais/isolement.sh).
+  # shortcut: les conteneurs de base de l'app gardent le DNS ; à couvrir (base.py) si une telle app déclare une base.
+  awk -v a="$nom" '$1 == a {e = 1} $1 == a && $2 == "internet" {i = 1} END {exit !(e && !i)}' \
+    "$RACINE/parefeu-exceptions" 2>/dev/null && dns=(--dns 127.0.0.1)
+  empreinte=$({ echo "$id"; cat "$1"; [ -f "$secrets" ] && sha256sum <"$secrets"; [ -z "${dns[*]}" ] || echo "${dns[*]}"; } | sha256sum | cut -c1-16)
   # Nouveau réseau : ses exceptions de pare-feu (parefeu-exceptions) avant le premier démarrage.
   docker network inspect "app-$nom" >/dev/null 2>&1 || { docker network create "app-$nom" >/dev/null && "$RACINE/plateforme/parefeu.sh"; }
   docker network connect "app-$nom" traefik 2>/dev/null || true
@@ -290,7 +296,7 @@ PY
     args=(--name "app-$nom" --network "app-$nom" --restart unless-stopped
       --read-only --tmpfs /tmp:rw,size=64m --cap-drop ALL --security-opt no-new-privileges
       --memory "${memoire}m" --cpus 1 --pids-limit 256 -e PORT=8080
-      --label "deployer.app=$nom" --label "deployer.empreinte=$empreinte")
+      --label "deployer.app=$nom" --label "deployer.empreinte=$empreinte" "${dns[@]}")
     [ -f "$secrets" ] && args+=(--env-file "$secrets")
     # Adresse publique de l'app ; -e l'emporte sur une valeur posée dans le tableau.
     args+=(-e "APP_URL=https://$nom.$DOMAINE_INTERNE" "${envbase[@]}")

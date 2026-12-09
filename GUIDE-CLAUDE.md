@@ -35,7 +35,8 @@ un administrateur.
   (une passerelle Odoo, par exemple), dis à la personne de demander à un administrateur d'ouvrir
   cette adresse et ce port à son app seulement (ligne « app ip port » dans `parefeu-exceptions`).
   L'app perd alors Internet, sauf les ports qu'il rouvre (« app internet port ») : dis-lui aussi
-  quels services Internet l'app appelle.
+  quels services Internet l'app appelle. Sans port rouvert, elle ne résout plus aucun nom : elle
+  doit joindre la machine du bureau par son adresse IP.
 
 ## 2. Connexion, rôles et déconnexion : fournis par la plateforme
 

@@ -215,9 +215,10 @@ Actions en écriture).
   apps, bases et constructions d'images (client « docker build » compris) ne joignent que Internet :
   ni le réseau du bureau, ni le VPN, ni l'adresse publique du bureau, ni la VM (IPv4 et IPv6). Le DNS
   d'une construction passe par 1.1.1.1 ; celui d'une app, par le résolveur de Docker, qui interroge
-  le routeur depuis la VM, y compris pour une app à exception (`plateforme/parefeu.sh`, appliqué à
-  chaque synchro et avant que Docker relance les conteneurs au démarrage de la VM). Contrôle : `bash essais/isolement.sh` sur la VM. Une telle app
-  ne se redéploie pas d'elle-même à chaque push.
+  le routeur depuis la VM ; une app listée sans ligne « internet » n'en a pas (`--dns 127.0.0.1`,
+  posé par `synchro.sh`). Règles : `plateforme/parefeu.sh`, appliqué à chaque synchro et avant que
+  Docker relance les conteneurs au démarrage de la VM. Contrôle : `bash essais/isolement.sh` sur la
+  VM (fait aussi chaque jour). Une app listée ne se redéploie pas d'elle-même à chaque push.
 - `essais/` : apps d'essai, script de test de la consigne (`lancer.sh`) et contrôle des bases
   (variables, filtres d'import : `python3 -I essais/controle_bases.py`).
 

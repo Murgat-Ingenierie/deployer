@@ -11,8 +11,9 @@
 #   échouer la construction aussitôt plutôt qu'au bout de 2 minutes ;
 # - exceptions par app : /srv/deployer/parefeu-exceptions, « app ip port » (TCP) par ligne. Une app
 #   listée ne joint plus rien d'autre que ses lignes, sauf « app internet port » : une app qui touche
-#   au réseau local ne peut pas servir de pont avec Internet. Le DNS des apps n'en dépend pas : le
-#   résolveur intégré de Docker le fait pour elles, depuis la VM (dockerd vers le routeur).
+#   au réseau local ne peut pas servir de pont avec Internet. Le DNS n'en dépend pas : le résolveur
+#   intégré de Docker le fait depuis la VM (dockerd vers le routeur) ; sans ligne « internet »,
+#   synchro.sh le coupe au conteneur de l'app (--dns 127.0.0.1).
 # Tout est remplacé d'un seul coup (iptables-restore) : aucun instant sans règles.
 # « parefeu.sh avant » : lancé par Docker juste avant son démarrage (ExecStartPre), sans les
 # exceptions (elles demandent Docker) : au redémarrage de la VM, aucun conteneur ne tourne sans règles.

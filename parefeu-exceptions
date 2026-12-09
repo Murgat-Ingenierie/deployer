@@ -1,7 +1,7 @@
 # Destinations du réseau local qu'une app peut joindre, une par ligne : « app ip port » (TCP).
 # Tout le reste est fermé aux conteneurs : réseau du bureau, VPN, adresse publique du bureau, la VM.
 # Une app listée ici ne joint plus Internet non plus, sauf ligne « app internet port » : une app qui
-# touche au réseau local ne doit pas servir de pont avec l'extérieur (le DNS reste, par Docker).
+# touche au réseau local ne doit pas servir de pont avec l'extérieur ; sans telle ligne, pas de DNS non plus.
 # Appliqué à la synchro suivante (5 minutes au plus).
 # Passerelle Odoo en lecture seule, protégée par clé d'API.
 factures 172.16.1.34 8765

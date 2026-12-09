@@ -25,9 +25,9 @@ for c in "$@"; do
   if [ "$r" = "${c%% *}" ]; then echo "ok     $a $r"; else echo "ÉCHEC  $a $r (attendu ${c%% *})"; fi
 done
 EOF
-lancer() { # $1 réseau, puis les cibles
+lancer() { # $1 réseau, puis les cibles ; DNS_ESSAI : le --dns que synchro.sh donne aux apps de ce réseau
   local reseau=$1; shift
-  docker run --rm --network "$reseau" --cap-drop ALL --user 65534 -v "$d/essai.sh:/essai.sh:ro" \
+  docker run --rm --network "$reseau" ${DNS_ESSAI:+--dns "$DNS_ESSAI"} --cap-drop ALL --user 65534 -v "$d/essai.sh:/essai.sh:ro" \
     --entrypoint sh "$image" /essai.sh "$@" 2>&1
 }
 
@@ -36,19 +36,24 @@ passerelle=$(docker network inspect -f '{{range .IPAM.Config}}{{.Gateway}}{{end}
 mapfile -t liste < <(cibles; echo "ferme $passerelle:22"; echo "ferme 172.16.1.34:8765")
 resultats=$'== réseau neuf\n'$(lancer audit-isolement "${liste[@]}")
 
-# Apps à exception : leurs lignes ouvertes, et Internet seulement par leurs lignes « internet » (le DNS
-# reste : le résolveur de Docker le fait pour elles, depuis la VM).
+# Apps à exception : leurs lignes ouvertes, et Internet seulement par leurs lignes « internet » ; sans
+# telle ligne, pas de DNS non plus (--dns 127.0.0.1, voir synchro.sh), vérifié aussi sur le conteneur de l'app.
 for app in $(grep -vE '^[[:space:]]*(#|$)' "$RACINE/parefeu-exceptions" | awk '{print $1}' | sort -u); do
   docker network inspect "app-$app" >/dev/null 2>&1 || continue
   lignes=$(awk -v a="$app" '$1 == a {print $2 " " $3}' "$RACINE/parefeu-exceptions")
+  DNS_ESSAI=; grep -q '^internet ' <<<"$lignes" || DNS_ESSAI=127.0.0.1
   mapfile -t liste < <(for a in $interdites; do echo "ferme $a"; done
     for c in 1.1.1.1:443 1.1.1.1:80 51.77.222.190:443; do
       e=ferme; grep -qx "internet ${c##*:}" <<<"$lignes" && e=ouvert; echo "$e $c"
     done
-    echo "ouvert dns"
+    if [ -n "$DNS_ESSAI" ]; then echo "ferme dns"; else echo "ouvert dns"; fi
     awk '$1 != "internet" {print "ouvert " $1 ":" $2}' <<<"$lignes")
   resultats+=$'\n'"== app-$app ($(paste -sd, <<<"$lignes"))"$'\n'$(lancer "app-$app" "${liste[@]}")
+  if [ -n "$DNS_ESSAI" ] && dns=$(docker inspect -f '{{json .HostConfig.Dns}}' "app-$app" 2>/dev/null) && [ "$dns" != '["127.0.0.1"]' ]; then
+    resultats+=$'\n'"ÉCHEC  conteneur app-$app sans --dns 127.0.0.1 : DNS ouvert"
+  fi
 done
+DNS_ESSAI=
 
 # Les RUN d'un Dockerfile tournent en root avec les capacités par défaut, sur docker0.
 printf 'FROM %s\nCOPY essai.sh /essai.sh\nRUN sh /essai.sh "ferme 172.16.1.34:8765" "ferme 172.16.1.213:22" "ferme 10.212.255.1:22" "ferme 172.16.0.1:80" "ferme 92.103.41.246:80" "ouvert dns"\n' "$image" >"$d/Dockerfile"
