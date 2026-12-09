@@ -43,6 +43,13 @@ done < <(grep -vE '^[[:space:]]*(#|$)' "$RACINE/parefeu-exceptions")
 # Les RUN d'un Dockerfile tournent en root avec les capacités par défaut, sur docker0.
 printf 'FROM %s\nCOPY essai.sh /essai.sh\nRUN sh /essai.sh "ferme 172.16.1.34:8765" "ferme 172.16.1.213:22" "ferme 10.212.255.1:22" "ferme 172.16.0.1:80" "ferme 92.103.41.246:80"\n' "$image" >"$d/Dockerfile"
 resultats+=$'\n== construction d\'image\n'$(docker build --no-cache --progress=plain -t audit-isolement "$d" 2>&1 | grep -oE '(ok|ÉCHEC)  .*')
+# ADD <url> est téléchargé par dockerd lui-même, depuis la VM et non depuis un conteneur.
+for url in http://172.16.1.34:8765/ http://172.16.0.1/ 'http://[fe80::1%25ens18]/'; do
+  printf 'FROM %s\nADD %s /x\n' "$image" "$url" >"$d/Dockerfile"
+  if docker build --no-cache --progress=plain -t audit-isolement "$d" 2>&1 | grep -q "operation not permitted"; then
+    resultats+=$'\n'"ok     ADD $url refusé"
+  else resultats+=$'\n'"ÉCHEC  ADD $url pas refusé par le pare-feu"; fi
+done
 
 if iptables -t nat -S DEPLOYER-DNS | grep -q DNAT; then resultats+=$'\n== ok     DNS du routeur redirigé'
 else resultats+=$'\n== ÉCHEC  DNS du routeur non redirigé'; fi
