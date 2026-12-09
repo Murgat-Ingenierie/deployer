@@ -13,6 +13,11 @@ services:
     ports:
       - "80:8000"
       - "443:8443"
+    # Route par défaut (Let's Encrypt, API OVH) et ports publiés par le réseau de la plateforme, pas
+    # par le premier réseau d'app venu, dont le pare-feu peut être restreint (parefeu-exceptions).
+    networks:
+      default:
+        gw_priority: 1
     env_file:
       - path: /etc/deployer/secrets/traefik-ovh.env
         required: false

@@ -12,7 +12,7 @@ ip_de() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {
 interdites="172.16.0.1:80 172.16.0.1:443 172.16.1.34:22 172.16.1.186:443 172.16.1.32:8080 172.16.1.212:443
 172.16.1.30:4000 172.16.1.213:22 10.212.255.1:22 92.103.41.246:80 92.103.41.246:53
 $(ip_de deployer-redis):6379 $(ip_de deployer-tableau):8080 $(ip_de oauth2-proxy):4180"
-cibles() { for a in $interdites; do echo "ferme $a"; done; echo "ouvert 1.1.1.1:443"; echo "ouvert 51.77.222.190:443"; }
+cibles() { for a in $interdites; do echo "ferme $a"; done; echo "ouvert 1.1.1.1:443"; echo "ouvert 1.1.1.1:80"; echo "ouvert 51.77.222.190:443"; }
 d=$(mktemp -d)
 trap 'rm -rf "$d"; docker network rm audit-isolement >/dev/null 2>&1; docker rmi audit-isolement >/dev/null 2>&1' EXIT
 cat >"$d/essai.sh" <<'EOF'
@@ -34,11 +34,17 @@ passerelle=$(docker network inspect -f '{{range .IPAM.Config}}{{.Gateway}}{{end}
 mapfile -t liste < <(cibles; echo "ferme $passerelle:22"; echo "ferme 172.16.1.34:8765")
 resultats=$'== réseau neuf\n'$(lancer audit-isolement "${liste[@]}")
 
-while read -r app ip port; do
+# Apps à exception : leurs lignes ouvertes, et Internet seulement aux ports de leurs lignes « internet ».
+for app in $(grep -vE '^[[:space:]]*(#|$)' "$RACINE/parefeu-exceptions" | awk '{print $1}' | sort -u); do
   docker network inspect "app-$app" >/dev/null 2>&1 || continue
-  mapfile -t liste < <(cibles; echo "ouvert $ip:$port")
-  resultats+=$'\n'"== app-$app (exception $ip:$port)"$'\n'$(lancer "app-$app" "${liste[@]}")
-done < <(grep -vE '^[[:space:]]*(#|$)' "$RACINE/parefeu-exceptions")
+  lignes=$(awk -v a="$app" '$1 == a {print $2 " " $3}' "$RACINE/parefeu-exceptions")
+  mapfile -t liste < <(for a in $interdites; do echo "ferme $a"; done
+    for c in 1.1.1.1:443 1.1.1.1:80 51.77.222.190:443; do
+      e=ferme; grep -qx "internet ${c##*:}" <<<"$lignes" && e=ouvert; echo "$e $c"
+    done
+    awk '$1 != "internet" {print "ouvert " $1 ":" $2}' <<<"$lignes")
+  resultats+=$'\n'"== app-$app ($(paste -sd, <<<"$lignes"))"$'\n'$(lancer "app-$app" "${liste[@]}")
+done
 
 # Les RUN d'un Dockerfile tournent en root avec les capacités par défaut, sur docker0.
 printf 'FROM %s\nCOPY essai.sh /essai.sh\nRUN sh /essai.sh "ferme 172.16.1.34:8765" "ferme 172.16.1.213:22" "ferme 10.212.255.1:22" "ferme 172.16.0.1:80" "ferme 92.103.41.246:80"\n' "$image" >"$d/Dockerfile"
@@ -54,8 +60,14 @@ done
 
 if iptables -t nat -S DEPLOYER-DNS | grep -q DNAT; then resultats+=$'\n== ok     DNS du routeur redirigé'
 else resultats+=$'\n== ÉCHEC  DNS du routeur non redirigé'; fi
-# IPv6 local (fe80::, fc00::) : rien n'y répond qui prouverait le refus, on vérifie la règle.
+# IPv6 local (fe80::, fc00::) : rien n'y répond qui prouverait le refus, on vérifie les règles.
 if ip6tables -S DEPLOYER-DEMONS | grep -q fe80::/10; then resultats+=$'\n== ok     IPv6 local refusé à dockerd'
 else resultats+=$'\n== ÉCHEC  IPv6 local ouvert à dockerd'; fi
+if ip6tables -S INPUT | grep -q DEPLOYER-HOTE && ip6tables -S DEPLOYER-HOTE | grep -q -- '-i br-+ -j DROP'; then
+  resultats+=$'\n== ok     VM fermée aux conteneurs en IPv6'
+else resultats+=$'\n== ÉCHEC  VM ouverte aux conteneurs en IPv6'; fi
+# Redémarrage de la VM : règles posées avant que Docker relance les conteneurs.
+if systemctl cat docker.service 2>/dev/null | grep -q 'parefeu.sh avant'; then resultats+=$'\n== ok     pare-feu posé avant le démarrage de Docker'
+else resultats+=$'\n== ÉCHEC  pare-feu absent au démarrage de Docker'; fi
 echo "$resultats"
 ! grep -q ÉCHEC <<<"$resultats"

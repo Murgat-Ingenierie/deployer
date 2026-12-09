@@ -206,10 +206,13 @@ Actions en écriture).
 - `catalogue/<app>.json` : une fiche par app publiée.
 - `plateforme/` : ce qui tourne sur la VM (Traefik, oauth2-proxy, script de publication, pare-feu).
 - `parefeu-exceptions` : les seules machines du réseau local qu'une app peut joindre, « app ip
-  port » par ligne. Sinon, apps, bases et constructions d'images ne joignent que Internet : ni le
-  réseau du bureau, ni le VPN, ni l'adresse publique du bureau, ni la VM ; leur DNS passe par
-  1.1.1.1 et non par le routeur (`plateforme/parefeu.sh`, appliqué à chaque synchro). Contrôle :
-  `bash essais/isolement.sh` sur la VM. Une telle app ne se redéploie pas d'elle-même à chaque push.
+  port » par ligne ; une app listée perd Internet, DNS excepté, sauf les ports rouverts par une ligne
+  « app internet port » (elle ne peut pas servir de pont entre Internet et le réseau local). Sinon,
+  apps, bases et constructions d'images ne joignent que Internet : ni le réseau du bureau, ni le
+  VPN, ni l'adresse publique du bureau, ni la VM (IPv4 et IPv6) ; leur DNS passe par 1.1.1.1 et non
+  par le routeur (`plateforme/parefeu.sh`, appliqué à chaque synchro et avant que Docker relance les
+  conteneurs au démarrage de la VM). Contrôle : `bash essais/isolement.sh` sur la VM. Une telle app
+  ne se redéploie pas d'elle-même à chaque push.
 - `essais/` : apps d'essai, script de test de la consigne (`lancer.sh`) et contrôle des bases
   (variables, filtres d'import : `python3 -I essais/controle_bases.py`).
 

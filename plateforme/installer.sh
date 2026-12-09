@@ -9,6 +9,10 @@ install -d -m 755 /var/lib/deployer/traefik /var/lib/deployer/etat /var/lib/depl
 install -d -m 700 -o 65534 -g 65534 /var/lib/deployer/demandes # le tableau (utilisateur 65534) y dépose ses demandes
 install -d -m 700 -o 65534 -g 65534 /var/lib/deployer/certs # acme.json de Traefik (utilisateur 65534)
 [ -f "$RACINE/parefeu-exceptions" ] || printf '# « app ip port » par ligne : destination du réseau local ouverte à cette app\n' >"$RACINE/parefeu-exceptions"
+# Pare-feu posé avant que Docker relance les conteneurs (redémarrage de la VM), puis complété par
+# deployer-parefeu.service une fois Docker prêt. Un échec n'empêche pas Docker de démarrer.
+install -d /etc/systemd/system/docker.service.d
+printf '[Service]\nExecStartPre=-%s/plateforme/parefeu.sh avant\n' "$RACINE" >/etc/systemd/system/docker.service.d/deployer-parefeu.conf
 chmod 755 "$RACINE/plateforme/synchro.sh" "$RACINE/plateforme/parefeu.sh"
 
 cat >/etc/systemd/system/deployer-parefeu.service <<EOF

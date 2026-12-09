@@ -34,6 +34,8 @@ un administrateur.
 - Réseau : l'app joint Internet, mais aucune machine du réseau du bureau. Si elle en a besoin
   (une passerelle Odoo, par exemple), dis à la personne de demander à un administrateur d'ouvrir
   cette adresse et ce port à son app seulement (ligne « app ip port » dans `parefeu-exceptions`).
+  L'app perd alors Internet, sauf les ports qu'il rouvre (« app internet port ») : dis-lui aussi
+  quels services Internet l'app appelle.
 
 ## 2. Connexion, rôles et déconnexion : fournis par la plateforme
 
