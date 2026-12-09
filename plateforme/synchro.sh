@@ -73,11 +73,11 @@ route() { # $1 nom, $2 voie
   case "$2" in
     publique) routeur "app-$1" "$hote" "app-$1" "securite, sans-cookie" ;; # même adresse, sans Keycloak
     reseau) # bureau ou VPN, sans Keycloak : via le relais, l'adresse du bureau ; en direct, une adresse privée
-      routeur "app-$1" "$hote && ClientIP(\`$relais\`)" "app-$1" "securite, reseau, sans-cookie"
+      routeur "app-$1" "$hote && ClientIP(\`$relais\`)" "app-$1" "securite, meme-origine, reseau, sans-cookie"
       # Adresses privées, sauf les réseaux Docker de la VM (daemon.json) : pas les autres apps.
-      routeur "app-$1-direct" "$hote && !ClientIP(\`$relais\`) && !ClientIP(\`10.212.0.0/15\`)" "app-$1" "securite, reseau-direct, sans-cookie" ;;
+      routeur "app-$1-direct" "$hote && !ClientIP(\`$relais\`) && !ClientIP(\`10.212.0.0/15\`)" "app-$1" "securite, meme-origine, reseau-direct, sans-cookie" ;;
     # sans-cookie après l'authentification : l'app ne reçoit pas le cookie de session (rejouable ailleurs).
-    *) routeur "app-$1" "$hote" "app-$1" "securite, prive, sans-cookie" ;;
+    *) routeur "app-$1" "$hote" "app-$1" "securite, meme-origine, prive, sans-cookie" ;;
   esac
   # /oauth2/ sur l'adresse de l'app : /oauth2/userinfo, et /oauth2/sign_out qui ferme la session de
   # la plateforme et celle de Keycloak. Priorité haute : passe avant les règles de l'app.
@@ -387,6 +387,13 @@ http:
       plugin:
         sanscookie:
           prefixe: "_deployer="
+    # Écriture (POST…) ou WebSocket lancée depuis une autre page que celles de l'app (une autre app du
+    # domaine, par exemple) : refusée avant l'authentification. Pas pour une app publique, qui peut
+    # recevoir un formulaire d'un autre site et n'a pas de session de la plateforme.
+    meme-origine:
+      plugin:
+        sanscookie:
+          memeOrigine: true
 EOF
 # Tableau de bord des apps (plateforme/tableau), pour les salariés connectés. Son manifeste et ses
 # icônes restent publics : le navigateur les lit sans cookie pour installer l'application.

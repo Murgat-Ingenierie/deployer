@@ -107,8 +107,10 @@ de la personne dans l'en-tête `X-Auth-Request-Email` et ses rôles dans `X-Auth
 app publique ou réservée au réseau. Sur l'adresse de chaque app protégée, `/oauth2/userinfo` donne la même identité au
 navigateur et `/oauth2/sign_out` déconnecte de toutes les apps (tableau compris) et de Keycloak. Le cookie de
 session (`_deployer`) n'est jamais transmis au code de l'app : une app pourrait sinon le rejouer
-ailleurs au nom de la personne (extension Traefik `plateforme/traefik-plugins`, contrôle :
-`sudo bash essais/sans_cookie.sh` sur la VM). La session est revérifiée auprès de Keycloak dès qu'elle a plus de 10 secondes :
+ailleurs au nom de la personne. Une écriture (POST, PUT, PATCH, DELETE) ou une WebSocket lancée
+depuis une autre page que celles de l'app (une autre app du domaine, par exemple) est refusée (403),
+sauf pour une app publique ; un serveur (webhook) passe (extension Traefik `plateforme/traefik-plugins`,
+contrôle : `sudo bash essais/sans_cookie.sh` sur la VM). La session est revérifiée auprès de Keycloak dès qu'elle a plus de 10 secondes :
 rôles à jour, et une déconnexion faite ailleurs (console Keycloak, compte désactivé) coupe l'accès
 en quelques secondes ; le tableau (Réglages) montre les rôles reçus. La plateforme fournit
 aussi `APP_URL` (adresse publique de l'app). Au déploiement, Claude fait accepter ces en-têtes à

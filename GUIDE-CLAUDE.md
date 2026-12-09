@@ -62,6 +62,8 @@ n'en a pas besoin, et pas le droit.
   `{"email": …, "groups": […]}`. Les rôles n'y servent qu'à l'affichage : ce qui doit rester
   réservé se vérifie côté serveur.
 - Déconnexion : un lien vers `/oauth2/sign_out` (ferme la session de la plateforme et de Keycloak).
+- Une écriture (POST, PUT, PATCH, DELETE) ou une WebSocket lancée depuis la page d'un autre site
+  ou d'une autre app est refusée par la plateforme (403) ; un appel de serveur (webhook) passe.
 - En local, et pour une app publique ou réservée au bureau et au VPN, rien de tout cela n'existe : la personne est traitée comme
   non connectée. Pour essayer en local : `curl -H 'X-Auth-Request-Email: moi@exemple.fr' …`.
 - Le README de l'app le dit dans une section « Connexion », pour qu'une prochaine modification
