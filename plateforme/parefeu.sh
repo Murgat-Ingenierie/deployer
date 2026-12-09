@@ -4,14 +4,15 @@
 # - aucun accès aux réseaux privés (réseau du bureau, VPN…) ni à l'adresse publique du bureau
 #   (IP_ENTREPRISE : la box du bureau y répond comme sur le réseau local) ;
 # - aucun accès à la VM elle-même (SSH…), en IPv4 comme en IPv6 ;
-# - DNS : le routeur du bureau est remplacé par un résolveur public, sans que l'app le voie ;
+# - DNS des constructions (docker0) : le routeur du bureau est remplacé par un résolveur public ;
 # - mêmes interdits pour dockerd et containerd, qui téléchargent depuis la VM elle-même ce qu'un
 #   Dockerfile demande (ADD <url>, FROM, dépôt git), et pour le client « docker build » (jetons des
 #   registres) : seul le DNS du routeur leur reste ouvert, et un refus immédiat (REJECT) fait
 #   échouer la construction aussitôt plutôt qu'au bout de 2 minutes ;
 # - exceptions par app : /srv/deployer/parefeu-exceptions, « app ip port » (TCP) par ligne. Une app
-#   listée ne joint plus rien d'autre que ses lignes, sauf « app internet port » (et alors le DNS) :
-#   une app qui touche au réseau local ne peut pas servir de pont avec Internet.
+#   listée ne joint plus rien d'autre que ses lignes, sauf « app internet port » : une app qui touche
+#   au réseau local ne peut pas servir de pont avec Internet. Le DNS des apps n'en dépend pas : le
+#   résolveur intégré de Docker le fait pour elles, depuis la VM (dockerd vers le routeur).
 # Tout est remplacé d'un seul coup (iptables-restore) : aucun instant sans règles.
 # « parefeu.sh avant » : lancé par Docker juste avant son démarrage (ExecStartPre), sans les
 # exceptions (elles demandent Docker) : au redémarrage de la VM, aucun conteneur ne tourne sans règles.
@@ -59,14 +60,9 @@ regles=$(
     echo "-A DOCKER-USER -o ens18 -d $reseau -j DROP"
   done
   # Apps à exception : Internet fermé, sauf leurs lignes « internet » (après les interdits : une
-  # telle ligne ne rouvre jamais le réseau local). Le DNS public, lui-même un canal de sortie, ne
-  # reste qu'à celles qui ont une ligne « internet » : sans Internet, un nom ne leur sert à rien.
+  # telle ligne ne rouvre jamais le réseau local).
   printf '%s' "$sorties"
   for pont in $ponts; do
-    if [[ "$sorties" == *"-i $pont "* ]]; then
-      echo "-A DOCKER-USER -i $pont -o ens18 -d $DNS_PUBLIC -p udp --dport 53 -j RETURN"
-      echo "-A DOCKER-USER -i $pont -o ens18 -d $DNS_PUBLIC -p tcp --dport 53 -j RETURN"
-    fi
     echo "-A DOCKER-USER -i $pont -o ens18 -j DROP"
   done
   echo "-A DOCKER-USER -j RETURN"

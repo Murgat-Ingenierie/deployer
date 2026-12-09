@@ -74,7 +74,7 @@ After=docker.service deployer-parefeu.service
 
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'bash $RACINE/essais/isolement.sh >/var/lib/deployer/isolement.txt 2>&1 || python3 -I $RACINE/plateforme/alertes.py pare-feu "\$\$(grep -m 3 ÉCHEC /var/lib/deployer/isolement.txt)"'
+ExecStart=/bin/sh -c 'bash $RACINE/essais/isolement.sh >/var/lib/deployer/isolement.txt 2>&1 || { python3 -I $RACINE/plateforme/alertes.py pare-feu "\$\$(grep -m 3 ÉCHEC /var/lib/deployer/isolement.txt)"; exit 1; }'
 EOF
 cat >/etc/systemd/system/deployer-isolement.timer <<'EOF'
 [Unit]

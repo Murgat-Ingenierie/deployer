@@ -36,7 +36,8 @@ passerelle=$(docker network inspect -f '{{range .IPAM.Config}}{{.Gateway}}{{end}
 mapfile -t liste < <(cibles; echo "ferme $passerelle:22"; echo "ferme 172.16.1.34:8765")
 resultats=$'== réseau neuf\n'$(lancer audit-isolement "${liste[@]}")
 
-# Apps à exception : leurs lignes ouvertes, et Internet (DNS compris) seulement par leurs lignes « internet ».
+# Apps à exception : leurs lignes ouvertes, et Internet seulement par leurs lignes « internet » (le DNS
+# reste : le résolveur de Docker le fait pour elles, depuis la VM).
 for app in $(grep -vE '^[[:space:]]*(#|$)' "$RACINE/parefeu-exceptions" | awk '{print $1}' | sort -u); do
   docker network inspect "app-$app" >/dev/null 2>&1 || continue
   lignes=$(awk -v a="$app" '$1 == a {print $2 " " $3}' "$RACINE/parefeu-exceptions")
@@ -44,7 +45,7 @@ for app in $(grep -vE '^[[:space:]]*(#|$)' "$RACINE/parefeu-exceptions" | awk '{
     for c in 1.1.1.1:443 1.1.1.1:80 51.77.222.190:443; do
       e=ferme; grep -qx "internet ${c##*:}" <<<"$lignes" && e=ouvert; echo "$e $c"
     done
-    e=ferme; grep -q '^internet ' <<<"$lignes" && e=ouvert; echo "$e dns"
+    echo "ouvert dns"
     awk '$1 != "internet" {print "ouvert " $1 ":" $2}' <<<"$lignes")
   resultats+=$'\n'"== app-$app ($(paste -sd, <<<"$lignes"))"$'\n'$(lancer "app-$app" "${liste[@]}")
 done
