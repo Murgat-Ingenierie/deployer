@@ -1,27 +1,29 @@
 #!/bin/bash
 # Contrôle du pare-feu des conteneurs (plateforme/parefeu.sh), sur la VM : sudo bash essais/isolement.sh
 # Des conteneurs jetables (réseau neuf, réseau de chaque app à exception, construction d'image)
-# essaient de joindre le réseau du bureau, la VM, les autres conteneurs et Internet.
+# essaient de joindre le réseau du bureau, la VM, les autres conteneurs et Internet. Lancé aussi
+# chaque jour et après chaque démarrage (deployer-isolement.timer), qui prévient le chat en cas d'échec.
 # Sortie 1 si une destination interdite répond, ou si une destination permise ne répond pas.
 set -u
 RACINE=$(cd "$(dirname "$0")/.." && pwd)
+. "$RACINE/plateforme/config.env" # GID_CONSTRUCTION
 image=$(docker inspect -f '{{.Config.Image}}' deployer-redis) # busybox (nc, nslookup), déjà sur la VM
 ip_de() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$1" | awk '{print $1}'; }
-# Cibles « attendu adresse:port », attendu = ouvert ou ferme. Le DNS du routeur est redirigé vers
-# 1.1.1.1 (vérifié à la fin) : une connexion à 172.16.0.1:53 aboutit donc, chez 1.1.1.1.
+# Cibles « attendu adresse:port » (ou « attendu dns »), attendu = ouvert ou ferme. Le DNS du routeur
+# est redirigé vers 1.1.1.1 (vérifié à la fin) : une connexion à 172.16.0.1:53 aboutit donc, chez 1.1.1.1.
 interdites="172.16.0.1:80 172.16.0.1:443 172.16.1.34:22 172.16.1.186:443 172.16.1.32:8080 172.16.1.212:443
 172.16.1.30:4000 172.16.1.213:22 10.212.255.1:22 92.103.41.246:80 92.103.41.246:53
 $(ip_de deployer-redis):6379 $(ip_de deployer-tableau):8080 $(ip_de oauth2-proxy):4180"
-cibles() { for a in $interdites; do echo "ferme $a"; done; echo "ouvert 1.1.1.1:443"; echo "ouvert 1.1.1.1:80"; echo "ouvert 51.77.222.190:443"; }
+cibles() { for a in $interdites; do echo "ferme $a"; done; echo "ouvert 1.1.1.1:443"; echo "ouvert 1.1.1.1:80"; echo "ouvert 51.77.222.190:443"; echo "ouvert dns"; }
 d=$(mktemp -d)
-trap 'rm -rf "$d"; docker network rm audit-isolement >/dev/null 2>&1; docker rmi audit-isolement >/dev/null 2>&1' EXIT
+trap 'rm -rf "$d"; docker rm -f audit-registre >/dev/null 2>&1; docker network rm audit-isolement >/dev/null 2>&1; docker rmi audit-isolement >/dev/null 2>&1' EXIT
 cat >"$d/essai.sh" <<'EOF'
 for c in "$@"; do
   a=${c#* }
-  if nc -z -w 3 "${a%:*}" "${a##*:}" 2>/dev/null; then r=ouvert; else r=ferme; fi
+  if [ "$a" = dns ]; then nslookup -timeout=3 github.com >/dev/null 2>&1; else nc -z -w 3 "${a%:*}" "${a##*:}" 2>/dev/null; fi
+  if [ $? = 0 ]; then r=ouvert; else r=ferme; fi
   if [ "$r" = "${c%% *}" ]; then echo "ok     $a $r"; else echo "ÉCHEC  $a $r (attendu ${c%% *})"; fi
 done
-if nslookup -timeout=3 github.com >/dev/null 2>&1; then echo "ok     DNS"; else echo "ÉCHEC  DNS"; fi
 EOF
 lancer() { # $1 réseau, puis les cibles
   local reseau=$1; shift
@@ -34,7 +36,7 @@ passerelle=$(docker network inspect -f '{{range .IPAM.Config}}{{.Gateway}}{{end}
 mapfile -t liste < <(cibles; echo "ferme $passerelle:22"; echo "ferme 172.16.1.34:8765")
 resultats=$'== réseau neuf\n'$(lancer audit-isolement "${liste[@]}")
 
-# Apps à exception : leurs lignes ouvertes, et Internet seulement aux ports de leurs lignes « internet ».
+# Apps à exception : leurs lignes ouvertes, et Internet (DNS compris) seulement par leurs lignes « internet ».
 for app in $(grep -vE '^[[:space:]]*(#|$)' "$RACINE/parefeu-exceptions" | awk '{print $1}' | sort -u); do
   docker network inspect "app-$app" >/dev/null 2>&1 || continue
   lignes=$(awk -v a="$app" '$1 == a {print $2 " " $3}' "$RACINE/parefeu-exceptions")
@@ -42,12 +44,13 @@ for app in $(grep -vE '^[[:space:]]*(#|$)' "$RACINE/parefeu-exceptions" | awk '{
     for c in 1.1.1.1:443 1.1.1.1:80 51.77.222.190:443; do
       e=ferme; grep -qx "internet ${c##*:}" <<<"$lignes" && e=ouvert; echo "$e $c"
     done
+    e=ferme; grep -q '^internet ' <<<"$lignes" && e=ouvert; echo "$e dns"
     awk '$1 != "internet" {print "ouvert " $1 ":" $2}' <<<"$lignes")
   resultats+=$'\n'"== app-$app ($(paste -sd, <<<"$lignes"))"$'\n'$(lancer "app-$app" "${liste[@]}")
 done
 
 # Les RUN d'un Dockerfile tournent en root avec les capacités par défaut, sur docker0.
-printf 'FROM %s\nCOPY essai.sh /essai.sh\nRUN sh /essai.sh "ferme 172.16.1.34:8765" "ferme 172.16.1.213:22" "ferme 10.212.255.1:22" "ferme 172.16.0.1:80" "ferme 92.103.41.246:80"\n' "$image" >"$d/Dockerfile"
+printf 'FROM %s\nCOPY essai.sh /essai.sh\nRUN sh /essai.sh "ferme 172.16.1.34:8765" "ferme 172.16.1.213:22" "ferme 10.212.255.1:22" "ferme 172.16.0.1:80" "ferme 92.103.41.246:80" "ouvert dns"\n' "$image" >"$d/Dockerfile"
 resultats+=$'\n== construction d\'image\n'$(docker build --no-cache --progress=plain -t audit-isolement "$d" 2>&1 | grep -oE '(ok|ÉCHEC)  .*')
 # ADD <url> est téléchargé par dockerd lui-même, depuis la VM et non depuis un conteneur.
 for url in http://172.16.1.34:8765/ http://172.16.0.1/; do
@@ -57,7 +60,27 @@ for url in http://172.16.1.34:8765/ http://172.16.0.1/; do
     resultats+=$'\n'"ok     ADD $url refusé"
   else resultats+=$'\n'"ÉCHEC  ADD $url pas refusé par le pare-feu"; fi
 done
+# Jeton d'un registre : BuildKit le fait chercher par le client « docker build », à l'adresse que le
+# registre donne. Un faux registre local en donne une du réseau local ; lancée comme synchro.sh la
+# lance, la construction doit s'arrêter sur un refus de connexion (sinon la passerelle répond 401).
+python=$(docker inspect -f '{{.Config.Image}}' deployer-tableau)
+docker run -d --name audit-registre -p 127.0.0.1:5999:8080 --user 65534 --cap-drop ALL "$python" python3 -c 'import http.server
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(401)
+        self.send_header("WWW-Authenticate", "Bearer realm=\"http://172.16.1.34:8765/jeton\",service=\"essai\"")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+    do_HEAD = do_GET
+http.server.HTTPServer(("", 8080), H).serve_forever()' >/dev/null
+sleep 2
+printf 'FROM 127.0.0.1:5999/essai:1\n' >"$d/Dockerfile"
+if timeout 120 setpriv --regid "$GID_CONSTRUCTION" --clear-groups docker build --no-cache "$d" 2>&1 | grep -q "172.16.1.34:8765: connect: connection refused"; then
+  resultats+=$'\n'"ok     jeton de registre sur le réseau local refusé au client de construction"
+else resultats+=$'\n'"ÉCHEC  jeton de registre sur le réseau local pas refusé au client de construction"; fi
 
+if iptables -C FORWARD -j DOCKER-USER 2>/dev/null; then resultats+=$'\n== ok     FORWARD passe par DOCKER-USER'
+else resultats+=$'\n== ÉCHEC  FORWARD ne passe pas par DOCKER-USER'; fi
 if iptables -t nat -S DEPLOYER-DNS | grep -q DNAT; then resultats+=$'\n== ok     DNS du routeur redirigé'
 else resultats+=$'\n== ÉCHEC  DNS du routeur non redirigé'; fi
 # IPv6 local (fe80::, fc00::) : rien n'y répond qui prouverait le refus, on vérifie les règles.

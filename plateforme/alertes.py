@@ -4,7 +4,7 @@
 #   démarrage…), avec la raison exacte (champ detail) et les liens (détail, code, tableau) ;
 # Lancé par synchro.sh à chaque passage, en root. Chaque événement n'est annoncé qu'une fois ; un
 # échec qui se répète à chaque passage aussi. Rien sans /etc/deployer/secrets/chat.env.
-import json, os, re, subprocess, time, urllib.error, urllib.request
+import json, os, re, subprocess, sys, time, urllib.error, urllib.request
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SECRETS, ETAT = "/etc/deployer/secrets", "/var/lib/deployer/alertes.json"
@@ -74,6 +74,14 @@ def echec(nom, raison, **autres):
     envoyer({"event": "echec", "app": nom, "reason": raison, **liens(nom, fiche(nom)),
              **{k: court(v) if k == "detail" else v for k, v in autres.items()}})
 
+
+# « alertes.py pare-feu <détail> » : le contrôle du pare-feu des conteneurs a échoué (deployer-isolement,
+# chaque jour et après chaque démarrage). Annoncé à chaque fois : un réseau local ouvert ne doit pas passer inaperçu.
+if sys.argv[1:2] == ["pare-feu"]:
+    premier_passage = False
+    envoyer({"event": "echec", "app": "pare-feu", "reason": "autre", "dashboardUrl": f"https://tableau.{DOMAINE}/",
+             "detail": court("pare-feu des conteneurs en défaut (essais/isolement.sh) : " + " ".join(sys.argv[2:]))})
+    raise SystemExit(0)
 
 if premier_passage:  # les apps déjà en ligne ne sont pas annoncées comme nouvelles
     for chemin in os.listdir(f"{RACINE}/catalogue"):

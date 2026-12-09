@@ -151,7 +151,9 @@ Le serveur annonce dans le salon `support-dev` de MurgaChat (réservé aux admin
 ligne de chaque app (pas ses mises à jour), puis seulement les déploiements en échec, sur GitHub ou
 sur le serveur, avec la raison exacte (ligne « Raison : » ; sur GitHub, l'annotation `::error::` posée
 par le workflow) et les liens du détail, du code et de la page du tableau (`plateforme/alertes.py`,
-à chaque synchronisation). La publication automatique arrêtée puis repartie est aussi annoncée. Il passe par `POST /support/deploy` du chat, avec le même secret que les alertes
+à chaque synchronisation). La publication automatique arrêtée puis repartie est aussi annoncée, comme
+un pare-feu des conteneurs en défaut (`essais/isolement.sh`, chaque jour à 6 h et 10 minutes après
+chaque démarrage, résultat dans `/var/lib/deployer/isolement.txt`). Il passe par `POST /support/deploy` du chat, avec le même secret que les alertes
 de disque du serveur TSE, rangé dans `/etc/deployer/secrets/chat.env` (`CHAT_URL`, `CHAT_TOKEN`).
 
 ## Faire publier une app par Claude
@@ -208,10 +210,10 @@ Actions en écriture).
 - `catalogue/<app>.json` : une fiche par app publiée.
 - `plateforme/` : ce qui tourne sur la VM (Traefik, oauth2-proxy, script de publication, pare-feu).
 - `parefeu-exceptions` : les seules machines du réseau local qu'une app peut joindre, « app ip
-  port » par ligne ; une app listée perd Internet, DNS excepté, sauf les ports rouverts par une ligne
+  port » par ligne ; une app listée perd Internet et le DNS, sauf les ports rouverts par une ligne
   « app internet port » (elle ne peut pas servir de pont entre Internet et le réseau local). Sinon,
-  apps, bases et constructions d'images ne joignent que Internet : ni le réseau du bureau, ni le
-  VPN, ni l'adresse publique du bureau, ni la VM (IPv4 et IPv6) ; leur DNS passe par 1.1.1.1 et non
+  apps, bases et constructions d'images (client « docker build » compris) ne joignent que Internet :
+  ni le réseau du bureau, ni le VPN, ni l'adresse publique du bureau, ni la VM (IPv4 et IPv6) ; leur DNS passe par 1.1.1.1 et non
   par le routeur (`plateforme/parefeu.sh`, appliqué à chaque synchro et avant que Docker relance les
   conteneurs au démarrage de la VM). Contrôle : `bash essais/isolement.sh` sur la VM. Une telle app
   ne se redéploie pas d'elle-même à chaque push.

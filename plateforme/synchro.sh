@@ -16,7 +16,7 @@ SECRETS=/etc/deployer/secrets
 SECRETS_APPS=$SECRETS/apps
 DONNEES=/srv/apps
 # shellcheck source=config.env
-. "$RACINE/plateforme/config.env" # DOMAINE_INTERNE, KEYCLOAK_ISSUER, HEARTBEAT_URL
+. "$RACINE/plateforme/config.env" # DOMAINE_INTERNE, KEYCLOAK_ISSUER, HEARTBEAT_URL, GID_CONSTRUCTION
 
 erreurs=0
 voulues=" "
@@ -151,7 +151,8 @@ construire() { # $1 nom, $2 dépôt GitHub, $3 commit, $4 image à produire
     journal "$1 : base : $sortie"
     return 1
   fi
-  if ! sortie=$(timeout 1800 docker build -q -t "$4" "$src" 2>&1); then
+  # Client sous GID_CONSTRUCTION : il va chercher les jetons des registres, réseau local fermé (parefeu.sh).
+  if ! sortie=$(timeout 1800 setpriv --regid "$GID_CONSTRUCTION" --clear-groups docker build -q -t "$4" "$src" 2>&1); then
     journal "$1 : construction de l'image impossible : $(tail -n 5 <<<"$sortie" | tr '\n' ' ')"
     return 1
   fi

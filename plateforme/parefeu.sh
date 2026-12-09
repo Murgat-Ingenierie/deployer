@@ -6,23 +6,26 @@
 # - aucun accès à la VM elle-même (SSH…), en IPv4 comme en IPv6 ;
 # - DNS : le routeur du bureau est remplacé par un résolveur public, sans que l'app le voie ;
 # - mêmes interdits pour dockerd et containerd, qui téléchargent depuis la VM elle-même ce qu'un
-#   Dockerfile demande (ADD <url>, FROM, dépôt git) : seul le DNS du routeur leur reste ouvert, et un
-#   refus immédiat (REJECT) fait échouer la construction aussitôt plutôt qu'au bout de 2 minutes ;
+#   Dockerfile demande (ADD <url>, FROM, dépôt git), et pour le client « docker build » (jetons des
+#   registres) : seul le DNS du routeur leur reste ouvert, et un refus immédiat (REJECT) fait
+#   échouer la construction aussitôt plutôt qu'au bout de 2 minutes ;
 # - exceptions par app : /srv/deployer/parefeu-exceptions, « app ip port » (TCP) par ligne. Une app
-#   listée ne joint plus rien d'autre que ses lignes et le DNS, sauf « app internet port » : une app
-#   qui touche au réseau local ne peut pas servir de pont avec Internet.
+#   listée ne joint plus rien d'autre que ses lignes, sauf « app internet port » (et alors le DNS) :
+#   une app qui touche au réseau local ne peut pas servir de pont avec Internet.
 # Tout est remplacé d'un seul coup (iptables-restore) : aucun instant sans règles.
 # « parefeu.sh avant » : lancé par Docker juste avant son démarrage (ExecStartPre), sans les
 # exceptions (elles demandent Docker) : au redémarrage de la VM, aucun conteneur ne tourne sans règles.
 set -eu
 RACINE=$(cd "$(dirname "$0")/.." && pwd)
-. "$RACINE/plateforme/config.env" # IP_ENTREPRISE
+. "$RACINE/plateforme/config.env" # IP_ENTREPRISE, GID_CONSTRUCTION
 DNS_PUBLIC=1.1.1.1
 interdits="10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 $IP_ENTREPRISE"
-routeur=$(awk '/^nameserver/ {print $2}' /etc/resolv.conf)
+routeur=$(awk '/^nameserver/ && $2 !~ /:/ {print $2}' /etc/resolv.conf) # IPv4 : une adresse IPv6 ferait échouer tout iptables-restore
 # Le chemin d'un cgroup est résolu au chargement de la règle : rechargée à chaque passage, la
-# règle suit un redémarrage de Docker (ce service est aussi relancé avec lui).
-demons="system.slice/docker.service system.slice/containerd.service"
+# règle suit un redémarrage de Docker (ce service est aussi relancé avec lui). Le client de
+# construction est reconnu à son groupe (synchro.sh le lance sous GID_CONSTRUCTION).
+demons=("-m cgroup --path system.slice/docker.service" "-m cgroup --path system.slice/containerd.service"
+  "-m owner --gid-owner $GID_CONSTRUCTION")
 locales="" sorties="" ponts=""
 if [ "${1:-}" != avant ]; then
   while read -r app ip port; do
@@ -56,21 +59,24 @@ regles=$(
     echo "-A DOCKER-USER -o ens18 -d $reseau -j DROP"
   done
   # Apps à exception : Internet fermé, sauf leurs lignes « internet » (après les interdits : une
-  # telle ligne ne rouvre jamais le réseau local) et le DNS.
+  # telle ligne ne rouvre jamais le réseau local). Le DNS public, lui-même un canal de sortie, ne
+  # reste qu'à celles qui ont une ligne « internet » : sans Internet, un nom ne leur sert à rien.
   printf '%s' "$sorties"
   for pont in $ponts; do
-    echo "-A DOCKER-USER -i $pont -o ens18 -d $DNS_PUBLIC -p udp --dport 53 -j RETURN"
-    echo "-A DOCKER-USER -i $pont -o ens18 -d $DNS_PUBLIC -p tcp --dport 53 -j RETURN"
+    if [[ "$sorties" == *"-i $pont "* ]]; then
+      echo "-A DOCKER-USER -i $pont -o ens18 -d $DNS_PUBLIC -p udp --dport 53 -j RETURN"
+      echo "-A DOCKER-USER -i $pont -o ens18 -d $DNS_PUBLIC -p tcp --dport 53 -j RETURN"
+    fi
     echo "-A DOCKER-USER -i $pont -o ens18 -j DROP"
   done
   echo "-A DOCKER-USER -j RETURN"
-  for cg in $demons; do
+  for m in "${demons[@]}"; do
     for dns in $routeur; do
-      echo "-A DEPLOYER-DEMONS -m cgroup --path $cg -d $dns -p udp --dport 53 -j RETURN"
-      echo "-A DEPLOYER-DEMONS -m cgroup --path $cg -d $dns -p tcp --dport 53 -j RETURN"
+      echo "-A DEPLOYER-DEMONS $m -d $dns -p udp --dport 53 -j RETURN"
+      echo "-A DEPLOYER-DEMONS $m -d $dns -p tcp --dport 53 -j RETURN"
     done
     for reseau in $interdits; do
-      echo "-A DEPLOYER-DEMONS -m cgroup --path $cg -o ens18 -d $reseau -j REJECT"
+      echo "-A DEPLOYER-DEMONS $m -o ens18 -d $reseau -j REJECT"
     done
   done
   echo "COMMIT"
@@ -92,15 +98,18 @@ regles6=$(
   echo "-A DEPLOYER-HOTE -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN"
   echo "-A DEPLOYER-HOTE -i docker0 -j DROP"
   echo "-A DEPLOYER-HOTE -i br-+ -j DROP"
-  for cg in $demons; do
-    echo "-A DEPLOYER-DEMONS -m cgroup --path $cg -o ens18 -d fe80::/10 -j REJECT"
-    echo "-A DEPLOYER-DEMONS -m cgroup --path $cg -o ens18 -d fc00::/7 -j REJECT"
+  for m in "${demons[@]}"; do
+    echo "-A DEPLOYER-DEMONS $m -o ens18 -d fe80::/10 -j REJECT"
+    echo "-A DEPLOYER-DEMONS $m -o ens18 -d fc00::/7 -j REJECT"
   done
   echo "COMMIT"
 )
 iptables-restore -w -n <<<"$regles"
 ip6tables-restore -w -n <<<"$regles6"
-# Branchements posés une seule fois : iptables-restore -n ne vide que les chaînes déclarées.
+# Branchements posés une seule fois : iptables-restore -n ne vide que les chaînes déclarées. Le saut
+# vers DOCKER-USER, que Docker pose aussi : les interdits tiennent même s'il cessait de le poser
+# (pare-feu nftables d'une version future).
+iptables -w -C FORWARD -j DOCKER-USER 2>/dev/null || iptables -w -I FORWARD -j DOCKER-USER
 iptables -w -C INPUT -j DEPLOYER-HOTE 2>/dev/null || iptables -w -I INPUT -j DEPLOYER-HOTE
 ip6tables -w -C INPUT -j DEPLOYER-HOTE 2>/dev/null || ip6tables -w -I INPUT -j DEPLOYER-HOTE
 iptables -w -C OUTPUT -j DEPLOYER-DEMONS 2>/dev/null || iptables -w -I OUTPUT -j DEPLOYER-DEMONS

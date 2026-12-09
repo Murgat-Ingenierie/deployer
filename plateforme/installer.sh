@@ -65,6 +65,30 @@ Type=oneshot
 ExecStart=/usr/bin/python3 -I $RACINE/plateforme/etat.py
 EOF
 
+# Contrôle du pare-feu des conteneurs chaque jour et après chaque démarrage (mises à jour de Docker
+# comprises) ; un échec est annoncé dans le chat. « $$ » : un « $ » pour le shell, pas pour systemd.
+cat >/etc/systemd/system/deployer-isolement.service <<EOF
+[Unit]
+Description=Contrôle du pare-feu des conteneurs (essais/isolement.sh)
+After=docker.service deployer-parefeu.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'bash $RACINE/essais/isolement.sh >/var/lib/deployer/isolement.txt 2>&1 || python3 -I $RACINE/plateforme/alertes.py pare-feu "\$\$(grep -m 3 ÉCHEC /var/lib/deployer/isolement.txt)"'
+EOF
+cat >/etc/systemd/system/deployer-isolement.timer <<'EOF'
+[Unit]
+Description=Contrôle du pare-feu des conteneurs, chaque jour et après chaque démarrage
+
+[Timer]
+OnBootSec=10min
+OnCalendar=*-*-* 06:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+
 cat >/etc/systemd/system/deployer-etat.timer <<'EOF'
 [Unit]
 Description=État des apps pour le tableau de bord, chaque minute
@@ -100,6 +124,6 @@ EOF
 
 rm -f /usr/local/sbin/deployer-parefeu.sh # ancienne place du script de pare-feu
 systemctl daemon-reload
-systemctl enable --now deployer-parefeu.service deployer-synchro.timer deployer-etat.timer deployer-demandes.path >/dev/null 2>&1
+systemctl enable --now deployer-parefeu.service deployer-synchro.timer deployer-etat.timer deployer-isolement.timer deployer-demandes.path >/dev/null 2>&1
 systemctl restart deployer-parefeu.service
 echo "plateforme installée"
