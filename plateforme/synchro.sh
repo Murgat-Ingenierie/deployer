@@ -69,8 +69,9 @@ EOF
 
 route() { # $1 nom ; toutes les apps passent par Keycloak
   local hote="Host(\`$1.$DOMAINE_INTERNE\`)" comptes=""
-  # Comptes choisis dans le tableau (vide : tous) : après la connexion, oauth2-proxy refuse les autres
-  # (403). Fichier illisible : personne plutôt que tout le monde.
+  # Comptes choisis dans le tableau (vide : tous) : après la connexion, le tableau dit à Traefik si le
+  # compte est dans la liste ; les autres voient à qui demander l'accès (403). Fichier illisible :
+  # personne plutôt que tout le monde.
   [ -f "$ACCES/$1.json" ] && comptes=$(python3 -I -c 'import json, sys, urllib.parse
 print(",".join(urllib.parse.quote(e, safe="@") for e in json.load(open(sys.argv[1])).get("acces") or []))' "$ACCES/$1.json" 2>/dev/null || echo personne)
   echo "http:"
@@ -84,7 +85,7 @@ print(",".join(urllib.parse.quote(e, safe="@") for e in json.load(open(sys.argv[
   middlewares:
     comptes-$1:
       forwardAuth:
-        address: "http://oauth2-proxy:4180/oauth2/auth?allowed_emails=$comptes"
+        address: "http://deployer-tableau:8080/autoriser?app=$1&comptes=$comptes"
         trustForwardHeader: false
 EOF
   cat <<EOF

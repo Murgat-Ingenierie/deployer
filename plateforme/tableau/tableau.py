@@ -6,7 +6,9 @@
 # de la liste de secours ADMINS. Tout compte Keycloak déploie une app ; elle se gère (pause,
 # suppression, réglages, base, qui peut l'ouvrir) par son gestionnaire (qui l'a déployée depuis le
 # tableau quand elle était nouvelle, ou désigné par un administrateur) et par les administrateurs.
-import datetime, hmac, json, os, re, shutil, time, urllib.error, urllib.parse, urllib.request, uuid
+# Pour une app réservée à quelques comptes, Traefik lui demande avant chaque requête si le compte est
+# dans la liste (GET /autoriser) ; aux autres, il montre à qui demander l'accès.
+import datetime, hmac, html, json, os, re, shutil, string, time, urllib.error, urllib.parse, urllib.request, uuid
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 ETAT = "/etat/etat.json"
@@ -16,6 +18,7 @@ ADMINS = {e.lower() for e in os.environ.get("ADMINS", "").split()}
 ROLE_ADMIN = os.environ.get("ROLE_ADMIN", "admin-apps")
 JETON = os.environ.get("GITHUB_TOKEN", "")
 JETON_SANTE = os.environ.get("JETON_SANTE", "")  # lecture de /api/sante par un superviseur (healthchecker)
+DOMAINE = os.environ.get("DOMAINE", "")  # tableau.<DOMAINE> : liens de la page « Accès réservé »
 # Annuaire Keycloak (compte de service en lecture seule, keycloak-annuaire.env) : la liste des comptes,
 # pour choisir qui peut ouvrir une app. Relue au plus une fois par minute.
 ANNUAIRE = {k: os.environ.get(k, "") for k in ("KEYCLOAK_URL", "KEYCLOAK_REALM", "KEYCLOAK_CLIENT_ID", "KEYCLOAK_CLIENT_SECRET")}
@@ -28,6 +31,38 @@ SUIVIS, RAISONS = {}, {}
 MAX_IMPORT = 1000 * 2**20  # base à charger : le relais (Apache) refuse plus d'1 Go  # réponses récentes (3 s : plusieurs onglets, un seul appel) ; raisons d'échec, définitives
 # Seuls ces fichiers du dossier sont servis (pas ce script) ; l'application installable (PWA) en a besoin.
 FICHIERS = re.compile(r"/(index\.html|manifest\.webmanifest|sw\.js|police\.woff2|police-licence\.txt|icones/[a-z0-9-]+\.(svg|png))")
+# Page d'un compte connecté qui n'est pas dans la liste d'une app (GET /autoriser), servie sur l'adresse de l'app.
+REFUS = string.Template("""<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Accès réservé · $nom</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: light dark; --encre: #141A19; --galet: #EEF1EF; --ecume: #FFFFFF; --sur-encre: #EEF1EF; }
+  @media (prefers-color-scheme: dark) { :root { --encre: #E9F0EE; --galet: #0F1514; --ecume: #172120; --sur-encre: #0F1514; } }
+  body { margin: 0; min-height: 100vh; box-sizing: border-box; display: grid; place-items: center; padding: 20px;
+         background: var(--galet); color: var(--encre); font: 17px/1.5 system-ui, sans-serif; }
+  main { background: var(--ecume); border-radius: 16px; padding: 28px; max-width: 34rem; }
+  h1 { font-size: 26px; line-height: 1.2; margin: 0 0 14px; }
+  p { margin: 0 0 10px; }
+  a { color: inherit; }
+  .boutons { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin: 22px 0 0; }
+  .bouton { font-weight: 700; font-size: 15px; border-radius: 999px; padding: 9px 18px; border: 2px solid var(--encre); text-decoration: none; }
+  .plein { background: var(--encre); color: var(--sur-encre); }
+</style>
+</head>
+<body>
+<main>
+<h1>Accès réservé</h1>
+<p><strong>$nom</strong> n'est ouverte qu'à quelques comptes, et pas à <strong>$moi</strong>.</p>
+<p>$demande</p>
+<p class="boutons">$bouton<a class="bouton" href="/oauth2/sign_out">Changer de compte</a><a href="$tableau">Tableau de bord des apps</a></p>
+</main>
+</body>
+</html>
+""")
 
 
 def lire_etat():
@@ -180,7 +215,40 @@ class Tableau(SimpleHTTPRequestHandler):
             return self.json(503, {**corps, "statut": "inconnu", "message": "L'état des apps n'est plus relevé sur le serveur depuis plus de 3 minutes"})
         return self.json(503 if corps["statut"] == "panne" else 200, corps)
 
+    def log_request(self, code="-", size="-"):  # pas une ligne par requête vers une app réservée
+        if not self.path.startswith("/autoriser?"):
+            super().log_request(code, size)
+
+    def autoriser(self):
+        # Traefik, avant chaque requête vers une app réservée (route() de synchro.sh) : le compte connecté,
+        # posé par oauth2-proxy (celui envoyé par le navigateur est effacé avant), est-il dans sa liste ?
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        nom, moi = q.get("app", [""])[0], self.email()
+        if EMAIL.fullmatch(moi) and moi in q.get("comptes", [""])[0].split(","):
+            return self.json(200, {"ok": True})
+        nom = nom if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", nom) else "cette app"
+        print(f"{moi or 'aucun compte'} : {nom} refusée", flush=True)
+        gest, h = (trouver(nom) or {}).get("gestionnaire"), html.escape
+        demande, bouton = "Pour y avoir accès, demande-le à un administrateur du tableau de bord.", ""
+        if gest:
+            corps = (f"Bonjour,\n\nPeux-tu ouvrir {nom} à mon compte, {moi} ? Ça se règle dans sa page du tableau de bord, "
+                     f"« Qui peut l'ouvrir » : https://tableau.{DOMAINE}/#/apps/{nom}\n\nMerci")
+            lien = (f"mailto:{urllib.parse.quote(gest, safe='@')}?subject={urllib.parse.quote(f'Accès à {nom}')}"
+                    f"&body={urllib.parse.quote(corps)}")
+            demande = f"Pour y avoir accès, demande-le à <strong>{h(gest)}</strong>, qui gère cette app."
+            bouton = f'<a class="bouton plein" href="{h(lien)}">Demander l\'accès</a>'
+        page = REFUS.substitute(nom=h(nom), moi=h(moi or "ce compte"), demande=demande, bouton=bouton,
+                                tableau=h(f"https://tableau.{DOMAINE}/")).encode()
+        self.send_response(403)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(page)))
+        self.end_headers()
+        self.wfile.write(page)
+
     def do_GET(self):
+        if self.path.startswith("/autoriser?"):
+            return self.autoriser()
         if self.path == "/healthz":
             return self.json(200, {"ok": True})
         if urllib.parse.urlsplit(self.path).path.rstrip("/") == "/api/sante" or self.path.startswith("/api/sante/"):

@@ -88,6 +88,8 @@ services:
         required: false
       - path: /etc/deployer/secrets/keycloak-annuaire.env # comptes Keycloak (lecture) : qui peut ouvrir une app
         required: false
+    environment:
+      DOMAINE: ${DOMAINE_INTERNE} # liens de la page « Accès réservé »
     command: ["python3", "-I", "/tableau/tableau.py"]
     volumes:
       - ./tableau:/tableau:ro

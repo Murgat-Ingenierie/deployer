@@ -869,7 +869,7 @@
     return el('form', { class: 'panneau formulaire', onsubmit: e => { e.preventDefault(); enregistrerAcces(app, b); } },
       el('fieldset', {}, el('legend', { class: 'cache' }, "Qui peut ouvrir l'app"),
         choix(true, 'Tous les comptes Keycloak', 'après connexion, depuis Internet, sans VPN'),
-        choix(false, 'Seulement les comptes cochés', "les autres sont refusés après la connexion (« Forbidden »)")),
+        choix(false, 'Seulement les comptes cochés', "les autres voient, après la connexion, une page « Accès réservé » qui leur dit de te demander l'accès")),
       liste, gestion,
       el('div', { class: 'gerer' }, el('button', { type: 'submit', class: 'bouton bouton--plein', dataset: { cle: `acces-${app.nom}` } }, 'Enregistrer')));
   }
