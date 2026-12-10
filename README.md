@@ -96,8 +96,6 @@ Pousser les changements sur le dépôt de l'app (branche principale) suffit : to
 le serveur regarde si le dépôt de chaque app a un nouveau commit et relance alors le bouton
 « Déployer » pour elle (`plateforme/surveiller.py`). Le tableau affiche « Nouvelle version repérée » ;
 la nouvelle version est en ligne 5 à 10 minutes après l'envoi. Le bouton reste utilisable à la main.
-Sauf pour une app ouverte vers le réseau local (`parefeu-exceptions`) : un push ne suffit pas, un
-administrateur la redéploie avec le bouton (le compte GitHub des dépôts d'apps est partagé).
 
 ## Connexion Keycloak dans une app
 
@@ -218,7 +216,7 @@ Actions en écriture).
   le routeur depuis la VM ; une app listée sans ligne « internet » n'en a pas (`--dns 127.0.0.1`,
   posé par `synchro.sh`). Règles : `plateforme/parefeu.sh`, appliqué à chaque synchro et avant que
   Docker relance les conteneurs au démarrage de la VM. Contrôle : `bash essais/isolement.sh` sur la
-  VM (fait aussi chaque jour). Une app listée ne se redéploie pas d'elle-même à chaque push.
+  VM (fait aussi chaque jour).
 - `essais/` : apps d'essai, script de test de la consigne (`lancer.sh`) et contrôle des bases
   (variables, filtres d'import : `python3 -I essais/controle_bases.py`).
 

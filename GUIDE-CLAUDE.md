@@ -320,8 +320,7 @@ reste celui qui tourne :
 ## 6. Dire à la personne ce qui reste à faire
 
 1. **Déployer** : une app déjà en ligne se redéploie à chaque push sur son dépôt, base comprise
-   (rien à lancer), sauf une app ouverte vers le réseau local (`parefeu-exceptions`), qu'un
-   administrateur redéploie depuis le tableau. Le premier déploiement d'une nouvelle app est lancé par un administrateur : le
+   (rien à lancer). Le premier déploiement d'une nouvelle app est lancé par un administrateur : le
    compte `claude-murgat` n'a que la lecture sur `Murgat-Ingenierie/deployer` (l'écriture y
    donnerait la main sur le serveur). Un compte administrateur peut le lancer ainsi :
    `gh workflow run deployer.yml -R Murgat-Ingenierie/deployer -f depot=claude-murgat/<nom> -f acces=keycloak`,
@@ -342,5 +341,4 @@ reste celui qui tourne :
    remplacer plus tard, change `recharger_base` et pousse (partie 3). Seules des données
    personnelles sensibles passent par un administrateur et le tableau.
 4. **Mettre à jour** plus tard : pousser les changements sur le même dépôt, c'est tout. La
-   plateforme repère le nouveau commit et redéploie l'app d'elle-même en 5 à 10 minutes (sauf une
-   app ouverte vers le réseau local : un administrateur la redéploie).
+   plateforme repère le nouveau commit et redéploie l'app d'elle-même en 5 à 10 minutes.
