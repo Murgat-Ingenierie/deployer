@@ -169,6 +169,8 @@ jobs:
           git -c "$(auth "$JETON_DEPLOYER")" pull -q --rebase origin main
           git -c "$(auth "$JETON_DEPLOYER")" push -q origin HEAD
           echo "APP_URL=https://$nom.$DOMAINE_INTERNE" >>"$GITHUB_ENV"
+          echo "SANTE_URL=https://tableau.$DOMAINE_INTERNE/api/sante/$nom" >>"$GITHUB_ENV"
+          echo "VERSION=${commit:0:12}" >>"$GITHUB_ENV"
           if [ -n "$a_poser" ]; then
             echo "## À renseigner avant que l'app fonctionne : ${a_poser//,/, }" >>"$GITHUB_STEP_SUMMARY"
             echo "Un administrateur colle les valeurs dans le tableau de bord, page de l'app : https://tableau.$DOMAINE_INTERNE/#/apps/$nom (elles restent sur le serveur, jamais sur GitHub)." >>"$GITHUB_STEP_SUMMARY"
@@ -176,15 +178,35 @@ jobs:
 
       - name: Attendre la mise en ligne
         if: env.APP_URL != ''
+        env:
+          JETON_SANTE: ${{ secrets.JETON_SANTE }}
         run: |
           url="$APP_URL"
-          # La VM synchronise toutes les 5 minutes puis construit l'image : 15 minutes au plus.
+          # En ligne = le conteneur tourne CETTE version et répond, d'après le relevé du serveur (tableau,
+          # /api/sante) : pendant une mise à jour, l'adresse répond encore avec l'ancienne version. Sans
+          # le secret JETON_SANTE, repli sur l'adresse seule. La VM synchronise toutes les 5 minutes puis
+          # construit l'image : 15 minutes au plus.
+          etat="tableau sans réponse"
           for _ in $(seq 45); do
-            case "$(curl -s -o /dev/null -w '%{http_code}' -m 10 "$url" || true)" in
-              2* | 3* | 401 | 403) echo "## En ligne : $url" >>"$GITHUB_STEP_SUMMARY"; exit 0 ;;
-            esac
+            if [ -z "$JETON_SANTE" ]; then
+              case "$(curl -s -o /dev/null -w '%{http_code}' -m 10 "$url" || true)" in
+                2* | 3* | 401 | 403) echo "## En ligne (version non vérifiée : secret JETON_SANTE absent) : $url" >>"$GITHUB_STEP_SUMMARY"; exit 0 ;;
+              esac
+              etat="l'adresse ne répond pas"
+            else
+              code=$(curl -s -o "$RUNNER_TEMP/sante.json" -w '%{http_code}' -m 10 -H "Authorization: Bearer $JETON_SANTE" "$SANTE_URL" || true)
+              if [ "$code" = 401 ]; then
+                echo "::error::Le tableau refuse le jeton : recopier JETON_SANTE (tableau, page Réglages) dans les secrets du dépôt deployer."
+                exit 1
+              fi
+              if jq -e --arg v "$VERSION" '.version == $v and .statut == "ok"' "$RUNNER_TEMP/sante.json" >/dev/null 2>&1; then
+                echo "## En ligne : $url" >>"$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+              etat=$(jq -r '"version en service : \(.version // "aucune"), \(.message // .erreur // "")"' "$RUNNER_TEMP/sante.json" 2>/dev/null || echo "tableau sans réponse")
+            fi
             sleep 20
           done
-          echo "::error::$url ne répond pas après 15 minutes"
-          echo "## $url ne répond pas après 15 minutes : transmets le lien de cette page à un référent." >>"$GITHUB_STEP_SUMMARY"
+          echo "::error::$url : la version $VERSION n'est pas en ligne après 15 minutes ($etat)"
+          echo "## $url : la version $VERSION n'est pas en ligne après 15 minutes ($etat) : transmets le lien de cette page à un référent." >>"$GITHUB_STEP_SUMMARY"
           exit 1

@@ -40,8 +40,9 @@ Claude Haiku 5.5 prépare l'app (environ 0,005 $ par app d'essai) ; Claude Sonne
 seulement si le vérificateur échoue encore.
 
 Secrets du dépôt (Settings → Secrets and variables → Actions) : `ANTHROPIC_API_KEY` (clé avec
-plafond de dépense) et `APPS_TOKEN` (jeton du compte qui héberge les apps, contenu en lecture et
-écriture). Pour les dépôts privés, la VM lit le code avec `/etc/deployer/secrets/github-lecture.token`
+plafond de dépense), `APPS_TOKEN` (jeton du compte qui héberge les apps, contenu en lecture et
+écriture) et `JETON_SANTE` (jeton du tableau, page Réglages : « Attendre la mise en ligne » vérifie
+que la nouvelle version tourne ; sans lui, seulement que l'adresse répond). Pour les dépôts privés, la VM lit le code avec `/etc/deployer/secrets/github-lecture.token`
 (jeton en lecture seule).
 
 ## Bases de données
@@ -128,7 +129,7 @@ Le healthchecker (dépôt healthcheck-supervisor) lit l'état des apps sans pass
 pause, 503 si elle est en panne (conteneur arrêté, `/healthz` en erreur, serveur de base arrêté),
 404 si elle n'est plus sur la plateforme ; `GET …/api/sante` répond pour toutes (503 si une seule
 est en panne, la liste dans `en_panne`). Le corps JSON dit pourquoi (`statut`, `message`, `url`,
-`version`, `releve`) ; si l'état n'est plus relevé depuis 3 minutes, la réponse est 503 `inconnu`.
+`version` : celle du conteneur en service, `releve`) ; si l'état n'est plus relevé depuis 3 minutes, la réponse est 503 `inconnu`.
 Accès par l'en-tête `Authorization: Bearer <jeton>`, jeton `JETON_SANTE` de
 `/etc/deployer/secrets/tableau.env` (le changer : nouvelle valeur, puis `docker restart
 deployer-tableau`). Les administrateurs voient les adresses et le jeton dans le tableau, page

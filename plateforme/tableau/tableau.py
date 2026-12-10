@@ -39,8 +39,12 @@ def github(chemin):
 
 
 def statut_app(a):
-    """État d'une app pour un superviseur : ok, pause ou panne, et la raison (relevé d'etat.py, chaque minute)."""
-    fiche = {"app": a["nom"], "url": a.get("url"), "version": (a.get("commit") or "")[:12] or None}
+    """État d'une app pour un superviseur : ok, pause ou panne, et la raison (relevé d'etat.py, chaque minute).
+    version : celle du conteneur en service (image local/<app>:<commit>), pas celle de la fiche, qui la
+    précède pendant une mise à jour (le bouton « Déployer » attend qu'elles coïncident)."""
+    image = a.get("image") or ""
+    fiche = {"app": a["nom"], "url": a.get("url"),
+             "version": image.rsplit(":", 1)[1] if image.startswith(f"local/{a['nom']}:") else None}
     if not a.get("active"):
         return {**fiche, "statut": "pause", "message": "En pause, depuis le tableau de bord"}
     if a.get("etat") != "running":
