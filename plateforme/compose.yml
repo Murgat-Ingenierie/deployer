@@ -74,7 +74,7 @@ services:
       OAUTH2_PROXY_REDIS_CONNECTION_URL: redis://deployer-redis:6379/0
 
   # Tableau de bord des apps : lit l'état écrit chaque minute par etat.py (pas d'accès à Docker)
-  # et transmet à GitHub les désactivations et suppressions demandées par ses administrateurs.
+  # et transmet à GitHub les désactivations et suppressions demandées (gestionnaire de l'app ou administrateur).
   tableau:
     image: python:3.13.18-alpine3.24
     container_name: deployer-tableau
@@ -85,6 +85,8 @@ services:
     security_opt: [no-new-privileges:true]
     env_file: # GITHUB_TOKEN (Actions en écriture sur ce dépôt), ADMINS (e-mails de secours), ROLE_ADMIN (facultatif)
       - path: /etc/deployer/secrets/tableau.env
+        required: false
+      - path: /etc/deployer/secrets/keycloak-annuaire.env # comptes Keycloak (lecture) : qui peut ouvrir une app
         required: false
     command: ["python3", "-I", "/tableau/tableau.py"]
     volumes:

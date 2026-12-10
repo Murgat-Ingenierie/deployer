@@ -1,9 +1,11 @@
 # Tableau de bord des apps : sert la page et l'état écrit chaque minute par etat.py, et transmet
-# à GitHub (workflow « Gérer une app ») les désactivations et suppressions demandées par ses
-# administrateurs. L'identité vient de Keycloak : Traefik efface les en-têtes X-Auth-Request-Email
-# et X-Auth-Request-Groups venus du navigateur, puis les pose d'après oauth2-proxy.
+# à GitHub (workflow « Gérer une app ») les désactivations et suppressions demandées. L'identité vient
+# de Keycloak : Traefik efface les en-têtes X-Auth-Request-Email et X-Auth-Request-Groups venus du
+# navigateur, puis les pose d'après oauth2-proxy.
 # Administrateur : le rôle Keycloak ROLE_ADMIN (rôle du realm, relu toutes les 10 s), ou un e-mail
-# de la liste de secours ADMINS.
+# de la liste de secours ADMINS. Une app se gère (pause, suppression, réglages, base, qui peut
+# l'ouvrir) par son gestionnaire (qui l'a déployée, ou désigné par un administrateur) et par les
+# administrateurs.
 import datetime, hmac, json, os, re, shutil, time, urllib.error, urllib.parse, urllib.request, uuid
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
@@ -14,6 +16,11 @@ ADMINS = {e.lower() for e in os.environ.get("ADMINS", "").split()}
 ROLE_ADMIN = os.environ.get("ROLE_ADMIN", "admin-apps")
 JETON = os.environ.get("GITHUB_TOKEN", "")
 JETON_SANTE = os.environ.get("JETON_SANTE", "")  # lecture de /api/sante par un superviseur (healthchecker)
+# Annuaire Keycloak (compte de service en lecture seule, keycloak-annuaire.env) : la liste des comptes,
+# pour choisir qui peut ouvrir une app. Relue au plus une fois par minute.
+ANNUAIRE = {k: os.environ.get(k, "") for k in ("KEYCLOAK_URL", "KEYCLOAK_REALM", "KEYCLOAK_CLIENT_ID", "KEYCLOAK_CLIENT_SECRET")}
+COMPTES = [0.0, []]  # relevé : heure, liste
+EMAIL = re.compile(r"[a-z0-9._+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+")  # même règle que demandes.py
 # Étapes du workflow « Déployer une app », dans l'ordre : la page les suit en direct (GET /suivi).
 ETAPES = ["Récupérer l'app", "Chercher des secrets dans le code", "Claude prépare l'app",
           "Vérification indépendante", "Publier", "Attendre la mise en ligne"]
@@ -29,6 +36,26 @@ def lire_etat():
             return json.load(f)
     except (OSError, ValueError):
         return {"apps": [], "plateforme": [], "evenements": []}
+
+
+def trouver(nom):  # l'app de ce nom dans l'état relevé, ou None
+    return next((a for a in lire_etat()["apps"] if a["nom"] == nom), None)
+
+
+def comptes():
+    """Comptes Keycloak actifs qui ont un e-mail, triés par nom : [{"email", "nom"}]."""
+    if time.time() - COMPTES[0] > 60:
+        url, realm = ANNUAIRE["KEYCLOAK_URL"].rstrip("/"), ANNUAIRE["KEYCLOAK_REALM"]
+        jeton = json.load(urllib.request.urlopen(f"{url}/realms/{realm}/protocol/openid-connect/token", timeout=10, data=urllib.parse.urlencode(
+            {"grant_type": "client_credentials", "client_id": ANNUAIRE["KEYCLOAK_CLIENT_ID"],
+             "client_secret": ANNUAIRE["KEYCLOAK_CLIENT_SECRET"]}).encode()))["access_token"]
+        # shortcut: une seule page de 2000 comptes ; paginer (first=) si le realm en a plus.
+        requete = urllib.request.Request(f"{url}/admin/realms/{realm}/users?briefRepresentation=true&max=2000",
+                                         headers={"Authorization": f"Bearer {jeton}"})
+        liste = [{"email": u["email"].lower(), "nom": " ".join(filter(None, (u.get("firstName"), u.get("lastName")))) or u.get("username") or ""}
+                 for u in json.load(urllib.request.urlopen(requete, timeout=10)) if u.get("enabled") and u.get("email")]
+        COMPTES[:] = [time.time(), sorted(liste, key=lambda c: (c["nom"].lower(), c["email"]))]
+    return COMPTES[1]
 
 
 def github(chemin):
@@ -82,7 +109,7 @@ def suivre(depot, depuis):
     """Où en est le déploiement de « depot » lancé vers « depuis » : étapes, issue, raison d'un échec."""
     apres = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(depuis - 120))
     runs = github(f"actions/workflows/deployer.yml/runs?event=workflow_dispatch&per_page=20&created=%3E%3D{apres}")["workflow_runs"]
-    run = next((r for r in runs if r.get("display_title", "").startswith(f"Déployer {depot} (")), None)  # le plus récent
+    run = next((r for r in runs if r.get("display_title") == f"Déployer {depot}"), None)  # le plus récent
     if not run:
         return {"statut": "en-attente", "etapes": []}
     jobs = github(f"actions/runs/{run['id']}/jobs")["jobs"]
@@ -112,6 +139,10 @@ class Tableau(SimpleHTTPRequestHandler):
 
     def admin(self):
         return f"role:{ROLE_ADMIN}" in self.roles() or self.email() in ADMINS
+
+    def gere(self, app=None):  # administrateur, ou gestionnaire de cette app (de l'une d'elles, sans app précise)
+        moi = self.email()
+        return self.admin() or bool(moi) and any(a.get("gestionnaire") == moi for a in ([app] if app else lire_etat()["apps"]))
 
     def json(self, code, corps):
         data = json.dumps(corps, ensure_ascii=False).encode()
@@ -166,13 +197,30 @@ class Tableau(SimpleHTTPRequestHandler):
                    "actions_directes": bool(JETON)}
             if self.admin():
                 moi["administrateurs"] = sorted(ADMINS)
-            return self.json(200, {**lire_etat(), "moi": moi})
+            etat = lire_etat()
+            for a in etat.get("apps", []):
+                a["peut_gerer"], a["restreinte"] = self.gere(a), bool(a.get("acces"))
+                a["peut_ouvrir"] = not a["restreinte"] or self.email() in a["acces"]
+                if not a["peut_gerer"]:
+                    a.pop("acces", None)  # la liste des comptes : pour qui gère l'app seulement
+            return self.json(200, {**etat, "moi": moi})
+        if self.path == "/comptes":  # comptes Keycloak, pour choisir qui ouvre une app
+            if not self.gere():
+                return self.json(403, {"erreur": "réservé aux personnes qui gèrent une app"})
+            if not ANNUAIRE["KEYCLOAK_CLIENT_SECRET"]:
+                return self.json(503, {"erreur": "annuaire Keycloak non branché (keycloak-annuaire.env sur le serveur)"})
+            try:
+                return self.json(200, comptes())
+            except (OSError, ValueError, KeyError) as e:
+                print(f"annuaire Keycloak illisible : {e}", flush=True)
+                return self.json(502, {"erreur": "Keycloak injoignable"})
         if self.path.startswith("/suivi?"):
             return self.suivi()
         if self.path.startswith("/import?"):  # où en est le chargement d'une base (base.py)
-            if not self.admin():
-                return self.json(403, {"erreur": "réservé aux administrateurs du tableau de bord"})
             nom = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("nom", [""])[0]
+            app = trouver(nom)
+            if not app or not self.gere(app):
+                return self.json(403, {"erreur": "réservé à qui gère cette app et aux administrateurs du tableau"})
             try:
                 return self.json(200, json.load(open(f"/etat/imports/{nom}.json")) if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", nom) else {})
             except (OSError, ValueError):
@@ -188,7 +236,9 @@ class Tableau(SimpleHTTPRequestHandler):
         # dans /demandes ; demandes.py (root) le fait importer par base.py.
         q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
         nom, moteur, nom_fichier = q.get("nom", [""])[0], q.get("moteur", [""])[0], q.get("fichier", [""])[0]
-        app = next((a for a in lire_etat()["apps"] if a["nom"] == nom), None)
+        app = trouver(nom)
+        if app and not self.gere(app):
+            return self.json(403, {"erreur": "réservé à qui gère cette app et aux administrateurs du tableau"})
         if not app or moteur not in [b.get("moteur") for b in app.get("bases") or []]:
             return self.json(400, {"erreur": "cette app ne déclare pas cette base de données (champ « base » de deploy.json)"})
         try:
@@ -275,14 +325,12 @@ class Tableau(SimpleHTTPRequestHandler):
         return None
 
     def do_POST(self):
-        if self.path not in ("/action", "/secret", "/deployer") and not self.path.startswith("/importer?"):
+        if self.path not in ("/action", "/secret", "/acces", "/deployer") and not self.path.startswith("/importer?"):
             return self.json(404, {"erreur": "introuvable"})
         # Une page d'un autre site ne peut ni poser cet en-tête sans pré-vérification CORS (jamais
         # acceptée ici) ni se faire passer pour la même origine.
         if self.headers.get("X-Tableau") != "1" or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
             return self.json(403, {"erreur": "requête refusée"})
-        if not self.admin():
-            return self.json(403, {"erreur": "réservé aux administrateurs du tableau de bord"})
         if self.path.startswith("/importer?"):
             return self.importer()
         try:
@@ -291,17 +339,24 @@ class Tableau(SimpleHTTPRequestHandler):
         except (ValueError, TypeError, AssertionError):
             return self.json(400, {"erreur": "demande illisible"})
         if self.path == "/deployer":
+            if not self.admin():
+                return self.json(403, {"erreur": "réservé aux administrateurs du tableau de bord"})
             return self.deployer(demande)
         nom = demande.get("nom")
-        app = next((a for a in lire_etat()["apps"] if a["nom"] == nom), None) if isinstance(nom, str) else None
+        app = trouver(nom) if isinstance(nom, str) else None
         if not app:
             return self.json(400, {"erreur": "app inconnue"})
+        if not self.gere(app):
+            return self.json(403, {"erreur": "réservé à qui gère cette app et aux administrateurs du tableau"})
         if self.path == "/secret":
             return self.secret(app, demande)
+        if self.path == "/acces":
+            return self.acces(app, demande)
         action = demande.get("action")
         if action not in ACTIONS:
             return self.json(400, {"erreur": "action inconnue"})
-        if erreur := self.lancer("gerer.yml", {"nom": nom, "action": action, "demandeur": self.email()}):
+        # Sans l'e-mail de la personne : le message du commit et la run sont publics (dépôt public).
+        if erreur := self.lancer("gerer.yml", {"nom": nom, "action": action, "demandeur": "le tableau de bord"}):
             return erreur
         print(f"{self.email()} demande : {action} {nom}", flush=True)
         try:  # GitHub garde la trace ; le serveur l'applique sans attendre l'enregistrement
@@ -311,16 +366,46 @@ class Tableau(SimpleHTTPRequestHandler):
         return self.json(202, {"ok": True})
 
     def deployer(self, demande):  # même chemin que le bouton « Déployer » de GitHub
-        depot, acces = demande.get("depot"), demande.get("acces")
+        depot = demande.get("depot")
         if isinstance(depot, str) and "/" not in depot:
             depot = f"claude-murgat/{depot}"
-        if not isinstance(depot, str) or not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*", depot) \
-                or acces not in ("keycloak", "reseau", "public"):
-            return self.json(400, {"erreur": "dépôt ou accès invalide (attendu : propriétaire/nom, keycloak, reseau ou public)"})
-        if erreur := self.lancer("deployer.yml", {"depot": depot, "acces": acces}):
+        if not isinstance(depot, str) or not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*", depot):
+            return self.json(400, {"erreur": "dépôt invalide (attendu : propriétaire/nom)"})
+        if erreur := self.lancer("deployer.yml", {"depot": depot}):
             return erreur
-        print(f"{self.email()} déploie {depot} ({acces})", flush=True)
+        print(f"{self.email()} déploie {depot}", flush=True)
+        # Nouvelle app : qui la déploie la gère. Nom attendu : celui du dépôt (CONSIGNE.md) ; si deploy.json
+        # en donne un autre, l'app n'a pas de gestionnaire et un administrateur le désigne dans le tableau.
+        nom = re.sub(r"[^a-z0-9-]", "-", depot.split("/")[1].lower()).strip("-")[:41]
+        if nom and self.email() and not trouver(nom):
+            try:
+                self.deposer({"nom": nom, "action": "acces", "gestionnaire": self.email()})
+            except OSError as e:
+                print(f"gestionnaire de {nom} non enregistré : {e}", flush=True)
         return self.json(202, {"ok": True, "depot": depot, "depuis": int(time.time())})
+
+    def acces(self, app, demande):
+        """Qui peut ouvrir l'app : les comptes Keycloak listés, ou tous (liste vide). Un administrateur
+        désigne aussi son gestionnaire ("" : aucun, les administrateurs seulement)."""
+        emails = demande.get("acces")
+        if not isinstance(emails, list) or len(emails) > 200 or not all(isinstance(e, str) and EMAIL.fullmatch(e) for e in emails):
+            return self.json(400, {"erreur": "liste de comptes invalide (200 au plus)"})
+        changement = {"acces": emails}
+        if "gestionnaire" in demande:
+            if not self.admin():
+                return self.json(403, {"erreur": "seul un administrateur du tableau désigne qui gère une app"})
+            gestionnaire = demande["gestionnaire"]
+            if gestionnaire != "" and not (isinstance(gestionnaire, str) and EMAIL.fullmatch(gestionnaire)):
+                return self.json(400, {"erreur": "gestionnaire invalide"})
+            changement["gestionnaire"] = gestionnaire
+        try:
+            self.deposer({"nom": app["nom"], "action": "acces", **changement})
+        except OSError as e:
+            print(f"accès impossible à enregistrer pour {app['nom']} : {e}", flush=True)
+            return self.json(500, {"erreur": "le serveur n'a pas pu enregistrer ce choix"})
+        print(f"{self.email()} change qui peut ouvrir {app['nom']} : {len(emails) or 'tous les'} comptes"
+              + (f", gestionnaire {changement['gestionnaire'] or 'aucun'}" if "gestionnaire" in changement else ""), flush=True)
+        return self.json(202, {"ok": True})
 
     def secret(self, app, demande):
         # Clés et réglages d'une app : gardés sur le serveur seulement, jamais renvoyés au navigateur.

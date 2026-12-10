@@ -65,7 +65,7 @@ n'en a pas besoin, et pas le droit.
 - Déconnexion : un lien vers `/oauth2/sign_out` (ferme la session de la plateforme et de Keycloak).
 - Une écriture (POST, PUT, PATCH, DELETE) ou une WebSocket lancée depuis la page d'un autre site
   ou d'une autre app est refusée par la plateforme (403) ; un appel de serveur (webhook) passe.
-- En local, et pour une app publique ou réservée au bureau et au VPN, rien de tout cela n'existe : la personne est traitée comme
+- En local, rien de tout cela n'existe : la personne est traitée comme
   non connectée. Pour essayer en local : `curl -H 'X-Auth-Request-Email: moi@exemple.fr' …`.
 - Le README de l'app le dit dans une section « Connexion », pour qu'une prochaine modification
   ne recode pas de connexion.
@@ -323,14 +323,14 @@ reste celui qui tourne :
    (rien à lancer). Le premier déploiement d'une nouvelle app est lancé par un administrateur : le
    compte `claude-murgat` n'a que la lecture sur `Murgat-Ingenierie/deployer` (l'écriture y
    donnerait la main sur le serveur). Un compte administrateur peut le lancer ainsi :
-   `gh workflow run deployer.yml -R Murgat-Ingenierie/deployer -f depot=claude-murgat/<nom> -f acces=keycloak`,
+   `gh workflow run deployer.yml -R Murgat-Ingenierie/deployer -f depot=claude-murgat/<nom>`,
    puis suis-le (`gh run list -R Murgat-Ingenierie/deployer --workflow deployer.yml`,
    `gh run watch <id> -R Murgat-Ingenierie/deployer`) ; son résumé dit la base repérée, ce que
    Claude a fait, et l'erreur exacte en cas d'échec. Sinon, un administrateur du tableau de bord
    passe par https://tableau.apps.charlesmurgat.com/#/deployer, ou ouvre
    https://github.com/Murgat-Ingenierie/deployer/actions/workflows/deployer.yml et clique
-   « Run workflow ». Accès : `keycloak` (les salariés, après connexion), `reseau` (le bureau et
-   le VPN, sans connexion) ou `public` (tout Internet, sans connexion). L'app est en ligne en
+   « Run workflow ». L'app s'ouvre après connexion Keycloak, pour tous les comptes ou ceux que
+   choisit, dans le tableau, la personne qui la gère. L'app est en ligne en
    5 à 10 minutes, avec sa base créée et remplie par `base_initiale`.
 2. **Renseigner les réglages**, s'il y en a (rien pour Keycloak : connexion, rôles et annuaire
    sont fournis) : un administrateur du tableau de bord colle les

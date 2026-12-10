@@ -202,6 +202,10 @@ for chemin in sorted(glob.glob(os.path.join(RACINE, "catalogue", "*.json"))):
         app["renseignees"] = sorted({l.split("=", 1)[0] for l in open(f"/etc/deployer/secrets/apps/{nom}.env").read().splitlines() if "=" in l})
     except OSError:
         app["renseignees"] = []
+    try:  # qui peut l'ouvrir (« acces », vide : tous les comptes Keycloak) et qui la gère, choisis dans le tableau
+        app.update({k: v for k, v in json.load(open(f"/var/lib/deployer/acces/{nom}.json")).items() if k in ("acces", "gestionnaire")})
+    except (OSError, ValueError, AttributeError):
+        pass
     try:  # nouvelle version repérée sur GitHub, en cours de déploiement (surveiller.py)
         suivi = json.load(open(f"/var/lib/deployer/auto/{nom}.json"))
         if suivi.get("commit") != fiche.get("commit") and not suivi.get("preparation"):

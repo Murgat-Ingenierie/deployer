@@ -234,7 +234,7 @@
     .deploiement { view-transition-name: deploiement; }
     ::view-transition-group(deploiement) { animation-duration: .38s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
     .vague + .panneau { margin-top: 24px; }
-    .formulaire > input {
+    .formulaire > input, .formulaire select {
       font: inherit; padding: 10px 14px; border-radius: 10px;
       border: 2px solid var(--trait); background: var(--galet); color: var(--encre);
     }
@@ -245,6 +245,11 @@
     .choix:has(input:checked) { border-color: var(--encre); }
     .choix input { margin-top: 5px; accent-color: var(--encre); }
     .choix > span { display: grid; }
+    .formulaire [hidden] { display: none; }
+    .comptes { max-height: 24rem; overflow: auto; }
+    .compte { display: flex; gap: 10px; align-items: baseline; cursor: pointer; }
+    .compte input { accent-color: var(--encre); }
+    .champ { display: grid; gap: 6px; margin-top: 8px; }
     .deploiements { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
     .deploiements li { display: flex; gap: 6px 12px; align-items: baseline; flex-wrap: wrap; }
     .panneau > p:first-child { margin-top: 0; }
@@ -383,8 +388,6 @@
     supprimer: { bouton: 'Supprimer', demande: 'Suppression demandée', titre: n => `Supprimer ${n} ?`,
                  texte: "L'app est retirée de la plateforme et son adresse ne répond plus. Ses données restent sur le serveur. Pour la retrouver, il faudra la redéployer avec « Déployer une app »." },
   };
-  const POUR = { auto: 'pour les salariés connectés', reseau: 'pour le bureau et le VPN, sans connexion', publique: 'pour tout le monde, sans connexion' };
-  const QUI_PEUT = { auto: 'Les salariés, après connexion Keycloak', reseau: 'Le bureau et le VPN, sans connexion', publique: 'Tout le monde, sans connexion' };
   const SERVICES = { traefik: 'Aiguillage des adresses (Traefik)', 'oauth2-proxy': 'Connexion des salariés (oauth2-proxy)',
  'deployer-redis': 'Sessions de connexion (Redis)',
                      'deployer-tableau': 'Ce tableau de bord' };
@@ -472,7 +475,7 @@
   }
   function resumeApp(app) {
     const simple = technoSimple(app.techno);
-    const texte = `${simple ? simple + ', ' : ''}${POUR[app.voie] || ''}.`;
+    const texte = `${simple ? simple + ', ' : ''}${app.restreinte ? 'réservée à quelques comptes' : 'pour les salariés connectés'}.`;
     return texte.charAt(0).toUpperCase() + texte.slice(1);
   }
   function memoireApp(app) {
@@ -574,8 +577,8 @@
       app.active && mem ? el('p', { class: 'ligne petit' }, `Mémoire : ${taille(mem.usage)} sur ${taille(mem.limite)}`,
         el('span', { class: 'mini-jauge', role: 'img', 'aria-label': `${Math.round(mem.part)} % de la mémoire autorisée` }, el('span', { style: `width:${mem.part.toFixed(1)}%` }))) : null);
     const boutons = el('div', { class: 'app__boutons' },
-      etatApp !== 'pause' && app.sante !== 'absente' ? lienExterne(app.url, 'Ouvrir', { class: 'bouton bouton--plein', dataset: { cle: `ouvrir-${app.nom}` } }) : null,
-      el('a', { class: 'bouton', href: lienPage, dataset: { cle: `gerer-${app.nom}` } }, 'Gérer'));
+      etatApp !== 'pause' && app.sante !== 'absente' && app.peut_ouvrir ? lienExterne(app.url, 'Ouvrir', { class: 'bouton bouton--plein', dataset: { cle: `ouvrir-${app.nom}` } }) : null,
+      app.peut_gerer ? el('a', { class: 'bouton', href: lienPage, dataset: { cle: `gerer-${app.nom}` } }, 'Gérer') : null);
     const attributs = { class: 'app', dataset: { etat: etatApp } };
     if (demande) attributs.dataset.attente = '1';
     return el('li', attributs, texte, boutons);
@@ -596,14 +599,14 @@
       r && r.jours <= 30 ? el('p', { class: 'avertissement' }, phraseRevue(r)) : '',
       manquantes(app).length ? el('p', { class: 'avertissement' }, phraseManque(manquantes(app))) : '',
       nouvelle(app) ? el('p', { class: 'avertissement' }, phraseNouvelle(app)) : '');
-    if (etatApp !== 'pause' && app.sante !== 'absente') {
+    if (etatApp !== 'pause' && app.sante !== 'absente' && app.peut_ouvrir) {
       tete.append(el('div', { class: 'actions-haut' }, lienExterne(app.url, "Ouvrir l'app", { class: 'bouton bouton--plein', dataset: { cle: 'ouvrir' } })));
     }
 
     const gerer = panneau();
     if (app.forcage === 'supprimer') {
       gerer.append(el('p', { class: 'note' }, "Suppression en cours : l'app est déjà arrêtée."));
-    } else if (etat.moi && etat.moi.admin) {
+    } else if (app.peut_gerer) {
       gerer.append(el('p', { class: 'note' }, app.active
         ? "La pause arrête l'app sans rien effacer. La suppression la retire de la plateforme ; ses données restent sur le serveur."
         : "L'app est en pause. Elle peut être remise en ligne, ou supprimée ; ses données restent sur le serveur."));
@@ -616,7 +619,7 @@
         "Le tableau n'est pas encore relié à GitHub : ces boutons expliquent comment faire la demande sur GitHub. Pour qu'ils agissent directement, voir ",
         el('a', { href: '#/reglages' }, 'Réglages'), '.'));
     } else {
-      gerer.append(el('p', { class: 'note' }, `Seuls les administrateurs du tableau peuvent mettre une app en pause ou la supprimer. ${devenirAdmin()}`));
+      gerer.append(el('p', { class: 'note' }, `Seuls ${app.gestionnaire ? `${app.gestionnaire}, qui la gère, et ` : ''}les administrateurs du tableau peuvent mettre cette app en pause, la supprimer ou choisir qui peut l'ouvrir. ${devenirAdmin()}`));
     }
 
     const cpu = parseFloat(app.cpu) || 0;
@@ -630,18 +633,20 @@
 
     const fiche = panneau(faits([
       ['Adresse', lienExterne(app.url, app.url.replace('https://', ''))],
-      ["Qui peut l'ouvrir", QUI_PEUT[app.voie] || app.voie],
+      ["Qui peut l'ouvrir", !app.restreinte ? 'Tous les comptes Keycloak, après connexion'
+        : app.acces ? pluriel(app.acces.length, 'compte choisi', 'comptes choisis') : `Quelques comptes choisis${app.peut_ouvrir ? ', dont le tien' : ''}`],
       app.techno ? ['Techno', app.techno] : null,
       app.latence_ms !== undefined && app.latence_ms !== null ? ['Temps de réponse', `${app.latence_ms} ms`] : null,
       app.etat === 'running' && app.depuis ? ['En ligne depuis', duree(depuis(app.depuis)) + (app.redemarrages ? `, ${pluriel(app.redemarrages, 'redémarrage')}` : '')] : null,
       app.cree ? ['Version mise en ligne le', dateHeure.format(new Date(app.cree))] : null,
-      app.proprietaire ? ['Propriétaire', app.proprietaire] : null,
+      ['Gérée par', app.gestionnaire || 'les administrateurs du tableau'],
       app.depot ? ['Code', lienExterne(`https://github.com/${app.depot}/commit/${app.commit}`, `${app.depot}, version ${(app.commit || '').slice(0, 7)}`)] : (app.image ? ['Image', app.image] : null),
       r ? ['À revoir avant le', r.date] : null,
     ]));
 
     return [retour, tete, ...bandeaux(), vague(),
       el('h2', {}, 'Gérer cette app'), gerer,
+      ...(app.peut_gerer ? [el('h2', {}, "Qui peut l'ouvrir"), accesApp(app)] : []),
       el('h2', {}, 'Clés et réglages'), reglagesApp(app),
       el('h2', {}, 'Base de données'), baseApp(app),
       el('h2', {}, 'Consommation'), conso,
@@ -662,7 +667,7 @@
   const famille = moteur => moteur.startsWith('sqlite:') ? 'sqlite' : moteur;
   const nomMoteur = moteur => moteur.startsWith('sqlite:') ? `SQLite (${moteur.slice(7)})` : NOMS_MOTEURS[moteur] || moteur;
   function baseApp(app) {
-    const moi = etat.moi || {}, bases = app.bases || [];
+    const bases = app.bases || [];
     if (!bases.length) return panneau(el('p', { class: 'note' }, "Cette app n'a pas de base de données déclarée. Au déploiement, Claude en déclare une dès que l'app en utilise "
       + '(MariaDB, MySQL, PostgreSQL, MongoDB, Redis, CouchDB ou SQLite) : la plateforme fait tourner le serveur et ce bouton permet d\'y charger des données.'));
     const blocs = bases.map(b => el('p', {}, el('strong', {}, nomMoteur(b.moteur)), b.taille ? `, ${taille(b.taille)}` : '',
@@ -671,7 +676,7 @@
     if (i && i.etat && !(chargement && chargement.nom === app.nom)) blocs.push(el('p', { class: 'note' },
       `Dernier chargement : ${i.fichier}${i.moteur ? ` dans ${nomMoteur(i.moteur)}` : ''}, ${{ reussi: 'réussi', echec: 'en échec', 'en-cours': 'en cours' }[i.etat] || i.etat} le ${dateHeure.format(new Date(i.debut * 1000))}.`,
       i.etat === 'echec' && i.message ? ` ${i.message}` : ''));
-    if (!moi.admin) return panneau(...blocs);
+    if (!app.peut_gerer) return panneau(...blocs);
     const chargeables = bases.map(b => b.moteur).filter(m => FORMATS[famille(m)]);
     const c = chargement && chargement.nom === app.nom ? chargement : null;
     const choisir = el('input', { type: 'file', class: 'cache', onchange: e => {
@@ -774,10 +779,10 @@
     const declarees = app.variables || [], renseignees = app.renseignees || [];
     const toutes = [...declarees, ...renseignees.filter(n => !declarees.some(v => v.nom === n)).map(nom => ({ nom, secret: true }))];
     if (!toutes.length) return panneau(el('p', { class: 'note' }, "Cette app n'a besoin d'aucune clé ni d'aucun réglage."));
-    const admin = etat.moi && etat.moi.admin;
+    const admin = app.peut_gerer;
     const bloc = panneau(el('p', { class: 'note' }, admin
       ? "Les valeurs restent sur le serveur : elles ne sont jamais réaffichées ni envoyées sur GitHub. Après un enregistrement, l'app redémarre avec la nouvelle valeur en quelques secondes."
-      : 'Seul un administrateur du tableau peut renseigner ces valeurs.'));
+      : "Seuls la personne qui gère cette app et les administrateurs du tableau peuvent renseigner ces valeurs."));
     for (const v of toutes) {
       const posee = renseignees.includes(v.nom), cle = `${app.nom}/${v.nom}`;
       const statut = posee ? el('span', { class: 'statut', dataset: { ton: 'vif' } }, 'Renseignée')
@@ -814,6 +819,82 @@
     rendre();
   }
 
+  // Qui peut ouvrir l'app : tous les comptes Keycloak, ou ceux cochés (la plateforme refuse les autres
+  // après la connexion). Un administrateur désigne aussi qui la gère. Les choix restent en brouillon
+  // jusqu'à ce que le serveur dise pareil (une minute au plus après l'envoi).
+  let comptes = null, comptesDemandes = false, erreurComptes = '';
+  const choixAcces = {};
+  const memeListe = (a, b) => [...a].sort().join() === [...b].sort().join();
+  function chargerComptes() {
+    comptesDemandes = true;
+    fetch('/comptes', { cache: 'no-store', redirect: 'manual' })
+      .then(async rep => {
+        const corps = await rep.json().catch(() => ({}));
+        if (!rep.ok) throw new Error(corps.erreur || `erreur ${rep.status}`);
+        comptes = corps;
+      })
+      .catch(e => { erreurComptes = e.message; })
+      .finally(() => rendre());
+  }
+  function accesApp(app) {
+    if (!comptesDemandes) chargerComptes();
+    if (!comptes) return panneau(el('p', { class: 'note' }, erreurComptes
+      ? `La liste des comptes Keycloak n'a pas pu être lue (${erreurComptes}). Recharger la page pour réessayer.` : 'Lecture des comptes Keycloak…'));
+    const serveur = app.acces || [];
+    let b = choixAcces[app.nom];
+    if (b && b.envoi && ((memeListe(b.tous ? [] : b.acces, serveur) && b.gestionnaire === (app.gestionnaire || '')) || Date.now() - b.envoi > 60000)) {
+      delete choixAcces[app.nom];
+      b = null;
+    }
+    if (!b) b = { tous: !serveur.length, acces: new Set(serveur), gestionnaire: app.gestionnaire || '' };
+    const garder = () => { delete b.envoi; choixAcces[app.nom] = b; };
+    const connus = new Set(comptes.map(c => c.email));
+    const absents = [...b.acces].filter(e => !connus.has(e)).map(email => ({ email, nom: 'compte absent de Keycloak' }));
+    const liste = el('fieldset', { class: 'comptes', hidden: b.tous ? 'hidden' : null },
+      el('legend', { class: 'cache' }, "Comptes qui peuvent l'ouvrir"),
+      [...comptes, ...absents].map(c => el('label', { class: 'compte' },
+        el('input', { type: 'checkbox', checked: b.acces.has(c.email) ? 'checked' : null,
+                      onchange: e => { b.acces[e.target.checked ? 'add' : 'delete'](c.email); garder(); } }),
+        el('span', {}, c.nom || c.email, ' ', el('span', { class: 'petit' }, c.email)))));
+    const choix = (tous, titre, texte) => el('label', { class: 'choix' },
+      el('input', { type: 'radio', name: `acces-${app.nom}`, checked: b.tous === tous ? 'checked' : null,
+                    onchange: () => { b.tous = tous; garder(); liste.hidden = tous; } }),
+      el('span', {}, el('strong', {}, titre), el('span', { class: 'petit' }, texte)));
+    const gestion = etat.moi.admin ? el('label', { class: 'champ' }, el('strong', {}, 'Qui la gère'),
+      el('span', { class: 'petit' }, "Cette personne et les administrateurs du tableau la mettent en pause, la suppriment, renseignent ses réglages et choisissent qui l'ouvre."),
+      el('select', { onchange: e => { b.gestionnaire = e.target.value; garder(); } },
+        el('option', { value: '' }, 'Personne en particulier (les administrateurs du tableau)'),
+        [...comptes, ...(b.gestionnaire && !connus.has(b.gestionnaire) ? [{ email: b.gestionnaire, nom: 'compte absent de Keycloak' }] : [])]
+          .map(c => el('option', { value: c.email, selected: c.email === b.gestionnaire ? 'selected' : null }, `${c.nom || c.email} (${c.email})`)))) : null;
+    return el('form', { class: 'panneau formulaire', onsubmit: e => { e.preventDefault(); enregistrerAcces(app, b); } },
+      el('fieldset', {}, el('legend', { class: 'cache' }, "Qui peut ouvrir l'app"),
+        choix(true, 'Tous les comptes Keycloak', 'après connexion, depuis Internet, sans VPN'),
+        choix(false, 'Seulement les comptes cochés', "les autres sont refusés après la connexion (« Forbidden »)")),
+      liste, gestion,
+      el('div', { class: 'gerer' }, el('button', { type: 'submit', class: 'bouton bouton--plein', dataset: { cle: `acces-${app.nom}` } }, 'Enregistrer')));
+  }
+  async function enregistrerAcces(app, b) {
+    if (!b.tous && !b.acces.size) {
+      message = { ton: 'alerte', texte: "Cocher au moins un compte, ou choisir « Tous les comptes Keycloak »." };
+      return rendre();
+    }
+    try {
+      const corps = { nom: app.nom, acces: b.tous ? [] : [...b.acces] };
+      if (etat.moi.admin) corps.gestionnaire = b.gestionnaire;
+      const rep = await fetch('/acces', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Tableau': '1' }, body: JSON.stringify(corps) });
+      const reponse = await rep.json().catch(() => ({}));
+      if (!rep.ok) throw new Error(reponse.erreur || `erreur ${rep.status}`);
+      choixAcces[app.nom] = { ...b, envoi: Date.now() };
+      rapideJusqua = Date.now() + 60000;
+      message = { ton: 'vif', texte: b.tous ? `${app.nom} s'ouvrira pour tous les comptes Keycloak dans quelques secondes.`
+        : `${app.nom} ne s'ouvrira plus que pour ${pluriel(b.acces.size, 'compte coché', 'comptes cochés')}, dans quelques secondes.` };
+    } catch (e) {
+      message = { ton: 'alerte', texte: `Le choix pour ${app.nom} n'est pas enregistré (${e.message}).` };
+    }
+    document.activeElement && document.activeElement.blur();
+    rendre();
+  }
+
   // Page « Déployer une app » : le bouton « Déployer » sans passer par GitHub.
   function devenirAdmin() {
     const role = (etat && etat.moi && etat.moi.role_admin) || 'admin-apps';
@@ -836,21 +917,15 @@
     const champ = el('input', { id: 'depot', required: 'required', list: 'depots', autocomplete: 'off', spellcheck: 'false',
       placeholder: 'claude-murgat/mon-app', dataset: { cle: 'depot' }, oninput: e => { brouillons.depot = e.target.value; } });
     champ.value = brouillons.depot || '';
-    const acces = brouillons.acces || 'keycloak';
-    const choix = (valeur, titre, texte) => el('label', { class: 'choix' },
-      el('input', { type: 'radio', name: 'acces', value: valeur, checked: acces === valeur ? 'checked' : null, onchange: () => { brouillons.acces = valeur; } }),
-      el('span', {}, el('strong', {}, titre), el('span', { class: 'petit' }, texte)));
     if (erreurFormulaire) { champ.setAttribute('aria-invalid', 'true'); champ.setAttribute('aria-describedby', 'erreur-depot'); }
-    return el('form', { class: 'panneau formulaire deploiement', onsubmit: e => { e.preventDefault(); deployer(champ.value.trim(), brouillons.acces || 'keycloak'); } },
+    return el('form', { class: 'panneau formulaire deploiement', onsubmit: e => { e.preventDefault(); deployer(champ.value.trim()); } },
       el('label', { for: 'depot' }, el('strong', {}, "Dépôt GitHub de l'app")),
       el('p', { class: 'note' }, "Son nom donne l'adresse de l'app : claude-murgat/mon-app sera sur https://mon-app.apps.charlesmurgat.com. Une app déjà en ligne est simplement mise à jour."),
       champ,
       erreurFormulaire ? el('p', { class: 'erreur-champ', id: 'erreur-depot', role: 'alert' }, erreurFormulaire) : null,
       el('datalist', { id: 'depots' }, (etat.depots || []).map(d => el('option', { value: d }, deployes.has(d) ? 'déjà en ligne' : ''))),
-      el('fieldset', {}, el('legend', {}, el('strong', {}, "Qui pourra l'ouvrir")),
-        choix('keycloak', 'Les salariés', 'après connexion Keycloak, depuis Internet, sans VPN'),
-        choix('reseau', 'Le bureau et le VPN', "sans connexion, seulement depuis le réseau de l'entreprise ou le VPN"),
-        choix('public', 'Tout le monde', 'sans connexion, depuis Internet')),
+      el('p', { class: 'note' }, "L'app s'ouvre après connexion Keycloak, pour tous les comptes. Qui la déploie la gère : dans sa page (« Gérer »), "
+        + "choisir qui peut l'ouvrir, la mettre en pause, la supprimer."),
       el('div', { class: 'gerer' }, el('button', { type: 'submit', class: 'bouton bouton--plein', dataset: { cle: 'lancer' } }, 'Déployer')));
   }
   function listeDeploiements() {
@@ -867,7 +942,7 @@
   }
   // Au clic : le suivi s'affiche tout de suite (la demande part en arrière-plan) ; un refus ramène
   // le formulaire avec l'explication sous le champ.
-  async function deployer(depot, acces) {
+  async function deployer(depot) {
     if (envoi) return;
     depot = depot.includes('/') ? depot : `claude-murgat/${depot}`;
     if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(depot)) {
@@ -880,13 +955,13 @@
     envoi = true;
     erreurFormulaire = message = null;
     document.activeElement && document.activeElement.blur(); // sinon rendre() attend la fin de la saisie
-    suivi = { depot, acces, depuis: Math.floor(Date.now() / 1000), debut: Date.now() };
+    suivi = { depot, depuis: Math.floor(Date.now() / 1000), debut: Date.now() };
     suiviEl = null;
     await avecTransition(() => rendre());
     const titre = suiviEl && suiviEl.querySelector('.suivi__titre');
     if (titre) { titre.focus({ preventScroll: true }); suiviEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
     try {
-      const rep = await fetch('/deployer', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Tableau': '1' }, body: JSON.stringify({ depot, acces }) });
+      const rep = await fetch('/deployer', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Tableau': '1' }, body: JSON.stringify({ depot }) });
       const corps = await rep.json().catch(() => ({}));
       if (!rep.ok) throw new Error(corps.erreur || `erreur ${rep.status}`);
       delete brouillons.depot;
@@ -962,7 +1037,7 @@
     suiviEl.dataset.issue = issue;
     suiviEl.querySelector('.suivi__titre').textContent = { 'en-cours': `Déploiement de ${nom} en cours`, reussi: `${nom} est en ligne.`,
       echec: `Le déploiement de ${nom} a échoué.`, annule: `Le déploiement de ${nom} a été annulé.` }[issue];
-    suiviEl.querySelector('.suivi__sous-titre').textContent = `${suivi.depot}, ${{ public: 'ouverte à tout le monde', reseau: 'réservée au bureau et au VPN' }[suivi.acces] || 'pour les salariés connectés'}. Lancé à ${heure.format(new Date(suivi.debut))}.`;
+    suiviEl.querySelector('.suivi__sous-titre').textContent = `${suivi.depot}. Lancé à ${heure.format(new Date(suivi.debut))}.`;
     for (const li of suiviEl.querySelectorAll('.etape')) {
       const etatLi = etatEtape(li.dataset.nom, d), e = ((d && d.etapes) || []).find(x => x.nom === li.dataset.nom);
       li.dataset.etat = etatLi;
@@ -980,7 +1055,7 @@
     actions.dataset.cle = cleActions;
     const domaine = (etat && etat.reglages && etat.reglages.domaine_interne) || 'apps.charlesmurgat.com';
     const autre = el('button', { type: 'button', class: 'bouton', onclick: () => { suivi = null; suiviEl = null; garderSuivi(); avecTransition(() => rendre()); } }, 'Déployer une autre app');
-    const relancer = el('button', { type: 'button', class: 'bouton bouton--plein', onclick: () => deployer(suivi.depot, suivi.acces) }, 'Relancer');
+    const relancer = el('button', { type: 'button', class: 'bouton bouton--plein', onclick: () => deployer(suivi.depot) }, 'Relancer');
     const detail = d && d.url ? lienExterne(d.url, issue === 'en-cours' ? 'Suivre sur GitHub' : 'Voir le détail', { class: 'bouton' }) : null;
     actions.replaceChildren(...{
       'en-cours': [detail],

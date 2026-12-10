@@ -1,9 +1,9 @@
-# Bouton « Déployer » : Actions → « Déployer une app » → Run workflow → dépôt de l'app et accès.
+# Bouton « Déployer » : Actions → « Déployer une app » → Run workflow → dépôt de l'app.
 # Recherche de secrets, préparation par Claude (preparer.sh), verifier.sh tranche, la préparation
 # est enregistrée dans le dépôt de l'app, puis sa fiche (dépôt + commit figé) entre au catalogue :
 # la VM construit l'image et publie l'app à sa synchronisation suivante (5 minutes au plus).
 name: Déployer une app
-run-name: Déployer ${{ inputs.depot }} (${{ inputs.acces }})
+run-name: Déployer ${{ inputs.depot }}
 
 on:
   workflow_dispatch:
@@ -12,11 +12,6 @@ on:
         description: "Dépôt GitHub de l'app (exemple : claude-murgat/heure-beaufort)"
         required: true
         type: string
-      acces:
-        description: "Qui peut ouvrir l'app : keycloak = les salariés, après connexion ; reseau = le bureau et le VPN, sans connexion ; public = tout Internet, sans connexion"
-        type: choice
-        options: [keycloak, reseau, public]
-        default: keycloak
 
 permissions:
   contents: write # fiche de l'app ajoutée au catalogue de ce dépôt
@@ -27,7 +22,6 @@ jobs:
     timeout-minutes: 45
     env:
       DEPOT: ${{ inputs.depot }}
-      ACCES: ${{ inputs.acces }}
     steps:
       - name: Récupérer la plateforme
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -112,7 +106,7 @@ jobs:
           commit=$("${git_app[@]}" rev-parse HEAD)
 
           # 2. Fiche du catalogue : dépôt et commit figés, publiée sans relecture. Adresse
-          #    <nom>.<domaine> pour toutes : derrière Keycloak, ou publique.
+          #    <nom>.<domaine> pour toutes, derrière Keycloak (qui peut l'ouvrir : choisi dans le tableau).
           python3 - "$APP/deploy.json" "$commit" >"$RUNNER_TEMP/fiche.txt" <<'PY'
           import datetime, json, os, re, sys
           d, commit, depot = json.load(open(sys.argv[1])), sys.argv[2], os.environ["DEPOT"]
@@ -126,12 +120,11 @@ jobs:
               with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as s:
                   s.write(f"## {message}\n")
               sys.exit(f"::error::{message}")
-          voie = {"public": "publique", "reseau": "reseau"}.get(os.environ["ACCES"], "auto")
           fiche = {
               "nom": nom,
               "depot": depot,
               "commit": commit,
-              "voie": voie,
+              "voie": "auto",
               "donnees": d["donnees"],
               "proprietaire": ancienne.get("proprietaire") if ancienne.get("depot") else os.environ["GITHUB_ACTOR"],
               # Noms et descriptions des réglages attendus ; les valeurs se posent dans le tableau de bord.
@@ -147,9 +140,9 @@ jobs:
           with open(chemin, "w") as f:
               json.dump(fiche, f, ensure_ascii=False, indent=2)
               f.write("\n")
-          print(nom, voie, ",".join(v["nom"] for v in d["variables"] if v.get("obligatoire")))
+          print(nom, ",".join(v["nom"] for v in d["variables"] if v.get("obligatoire")))
           PY
-          read -r nom _ a_poser <"$RUNNER_TEMP/fiche.txt"
+          read -r nom a_poser <"$RUNNER_TEMP/fiche.txt"
 
           # 3. Envoi : l'app d'abord (la VM y récupère ce commit), puis le catalogue.
           if ! envoi=$("${git_app[@]}" -c "$(auth "$JETON_APP")" push -q origin HEAD 2>&1); then

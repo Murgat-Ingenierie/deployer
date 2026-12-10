@@ -18,14 +18,14 @@ Chaque app est lancée exactement ainsi :
 
 HTTPS, nom de domaine, connexion des utilisateurs et routage sont gérés par la plateforme. N'ajoute ni certificat, ni écran de connexion, ni étiquette `traefik`.
 
-Sauf pour une app publique ou réservée au réseau de l'entreprise (sans connexion l'une et l'autre), la personne est déjà connectée par Keycloak quand elle atteint l'app. Chaque requête porte ces en-têtes, posés par la plateforme et impossibles à imiter (absents pour une app publique ou réservée au réseau) :
+La personne est déjà connectée par Keycloak quand elle atteint l'app. Chaque requête porte ces en-têtes, posés par la plateforme et impossibles à imiter :
 
 - `X-Auth-Request-Email` : son e-mail ;
 - `X-Auth-Request-Groups` : ses rôles Keycloak, `role:<rôle>` pour un rôle du realm et `role:<client>:<rôle>` pour un rôle de client (ex. `role:compta`). L'en-tête peut être répété ou réunir plusieurs valeurs séparées par des virgules : lis toutes ses valeurs et découpe-les sur les virgules.
 
 Dans le navigateur, `fetch('/oauth2/userinfo')` renvoie `{"email": …, "groups": […]}` pour la même personne. Un lien vers `/oauth2/sign_out` la déconnecte de la plateforme et de Keycloak.
 
-Une app qui lit les comptes Keycloak (API d'administration) utilise exactement les variables `KEYCLOAK_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID` et `KEYCLOAK_CLIENT_SECRET`, déclarées avec la description « fourni par la plateforme » : la plateforme les remplit avec un compte de service en lecture seule, sauf pour une app publique, une fois qu'un administrateur a ajouté l'app à `ANNUAIRE_APPS` (`plateforme/config.env`) : signale-le dans ton résumé.
+Une app qui lit les comptes Keycloak (API d'administration) utilise exactement les variables `KEYCLOAK_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID` et `KEYCLOAK_CLIENT_SECRET`, déclarées avec la description « fourni par la plateforme » : la plateforme les remplit avec un compte de service en lecture seule, une fois qu'un administrateur a ajouté l'app à `ANNUAIRE_APPS` (`plateforme/config.env`) : signale-le dans ton résumé.
 
 ## Base de données repérée dans ce projet
 

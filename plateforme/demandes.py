@@ -3,13 +3,17 @@
 #   catalogue dise la même chose (GitHub y enregistre la demande en parallèle), 15 minutes au plus ;
 # - clé ou réglage d'une app (« secret ») : écrit dans /etc/deployer/secrets/apps/<nom>.env, jamais sur GitHub ;
 # - base à charger (« importer ») : le fichier envoyé par le tableau est importé par base.py, à part
-#   (systemd-run : un import par app à la fois, sans bloquer les autres demandes).
+#   (systemd-run : un import par app à la fois, sans bloquer les autres demandes) ;
+# - qui peut ouvrir l'app et qui la gère (« acces ») : dans /var/lib/deployer/acces/<nom>.json, jamais sur
+#   GitHub (dépôt public) ; synchro.sh en tire la route de l'app.
 # Lancé par deployer-demandes.path, en root. Le tableau (sans droits) ne fait que déposer des
 # fichiers JSON dans /var/lib/deployer/demandes ; tout est revérifié ici.
 import glob, json, os, re, subprocess, time
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEMANDES, FORCAGES, SECRETS = "/var/lib/deployer/demandes", "/var/lib/deployer/forcages", "/etc/deployer/secrets"
+ACCES = "/var/lib/deployer/acces"
+EMAIL = re.compile(r"[a-z0-9._+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+")  # e-mail d'un compte Keycloak (en minuscules)
 
 
 def poser_secret(nom, fiche, variable, valeur):
@@ -28,6 +32,26 @@ def poser_secret(nom, fiche, variable, valeur):
     os.replace(f"{chemin}.tmp", chemin)
 
 
+def poser_acces(nom, demande):
+    """Liste « acces » : les e-mails des comptes Keycloak qui peuvent ouvrir l'app (vide : tous) ;
+    « gestionnaire » : qui la gère dans le tableau ("" : les administrateurs seulement)."""
+    chemin = f"{ACCES}/{nom}.json"
+    acces = json.load(open(chemin)) if os.path.exists(chemin) else {}
+    if "acces" in demande:
+        if not isinstance(demande["acces"], list) or len(demande["acces"]) > 200 \
+                or not all(isinstance(e, str) and EMAIL.fullmatch(e) for e in demande["acces"]):
+            raise ValueError("liste de comptes invalide")
+        acces["acces"] = sorted(set(demande["acces"]))
+    if "gestionnaire" in demande:
+        if demande["gestionnaire"] != "" and not (isinstance(demande["gestionnaire"], str) and EMAIL.fullmatch(demande["gestionnaire"])):
+            raise ValueError("gestionnaire invalide")
+        acces["gestionnaire"] = demande["gestionnaire"]
+    os.makedirs(ACCES, mode=0o755, exist_ok=True)
+    with open(f"{chemin}.tmp", "w") as f:
+        json.dump(acces, f)
+    os.replace(f"{chemin}.tmp", chemin)
+
+
 os.makedirs(FORCAGES, mode=0o755, exist_ok=True)
 appliquees = 0
 for chemin in glob.glob(f"{DEMANDES}/*.json"):
@@ -38,7 +62,9 @@ for chemin in glob.glob(f"{DEMANDES}/*.json"):
             demande = json.load(f)
         nom, action = demande.get("nom"), demande.get("action")
         fiche = f"{RACINE}/catalogue/{nom}.json"
-        if not isinstance(nom, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", nom) or not os.path.isfile(fiche):
+        # « acces » vaut aussi pour une app pas encore au catalogue : son gestionnaire, posé au déploiement.
+        if not isinstance(nom, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", nom) \
+                or not (os.path.isfile(fiche) or action == "acces"):
             raise ValueError("app inconnue")
         if action == "secret":
             poser_secret(nom, fiche, demande.get("variable"), demande.get("valeur"))
@@ -48,6 +74,9 @@ for chemin in glob.glob(f"{DEMANDES}/*.json"):
                 json.dump({"action": action, "quand": time.time()}, f)
             os.replace(f"{FORCAGES}/{nom}.tmp", f"{FORCAGES}/{nom}.json")
             print(f"{nom} : {action}, appliqué tout de suite", flush=True)
+        elif action == "acces":
+            poser_acces(nom, demande)
+            print(f"{nom} : accès ou gestionnaire changés", flush=True)
         elif action == "importer":
             fichier = demande.get("fichier")
             if not isinstance(fichier, str) or not re.fullmatch(r"[0-9a-f]{32}\.donnees", fichier) \

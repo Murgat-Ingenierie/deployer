@@ -14,7 +14,7 @@ entryPoints:
       respondingTimeouts:
         readTimeout: 1h
     # X-Forwarded-For n'est cru que venant du relais (machine « app » du bureau, 172.16.1.186 ; voir
-    # RELAIS dans config.env) : la voie « reseau » lit l'adresse réelle du visiteur.
+    # RELAIS dans config.env) : les apps y lisent l'adresse réelle du visiteur.
     forwardedHeaders:
       trustedIPs: ["172.16.1.186/32"]
     http:

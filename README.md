@@ -16,13 +16,9 @@ Stratégie : [document partagé](https://claude.ai/artifact/5SdrWhAVJyC9ZmNaBusm
 1. L'app est dans un dépôt GitHub, par exemple `claude-murgat/heure-beaufort`.
 2. Dans le [tableau de bord](https://tableau.apps.charlesmurgat.com/#/deployer), bouton **Déployer une app**
    (administrateurs), ou sur GitHub [Actions → Déployer une app](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/deployer.yml),
-   **Run workflow** : saisir le nom du dépôt, choisir l'accès, valider :
-   - `keycloak` (par défaut) : `https://<nom du dépôt>.apps.charlesmurgat.com`, pour les salariés
-     après connexion, depuis Internet sans VPN ;
-   - `reseau` : la même adresse, sans connexion, mais seulement depuis le réseau de l'entreprise ou
-     le VPN (adresses publiques du bureau, `IP_ENTREPRISE` dans `plateforme/config.env`,
-     ou adresse privée) ; ailleurs, la page répond « Forbidden ». Le VPN compte s'il sort par le bureau ;
-   - `public` : la même adresse, ouverte à tout Internet sans connexion.
+   **Run workflow** : saisir le nom du dépôt, valider. L'app est sur
+   `https://<nom du dépôt>.apps.charlesmurgat.com`, toujours derrière Keycloak (depuis Internet, sans
+   VPN) : pour tous les comptes, ou ceux que choisit la personne qui la gère (voir Tableau de bord).
 3. Le code est d'abord passé à gitleaks (un secret écrit dans le code bloque le déploiement).
    Claude prépare ensuite l'app, `verifier.sh` la teste, la VM la construit et la publie : elle est
    en ligne 5 à 10 minutes plus tard, sans demande à valider.
@@ -102,13 +98,13 @@ la nouvelle version est en ligne 5 à 10 minutes après l'envoi. Le bouton reste
 
 Une app n'a rien à configurer dans Keycloak : la plateforme connecte les salariés et transmet l'e-mail
 de la personne dans l'en-tête `X-Auth-Request-Email` et ses rôles dans `X-Auth-Request-Groups`
-(`role:<rôle>`, `role:<client>:<rôle>`), retirés des requêtes venues d'Internet et absents pour une
-app publique ou réservée au réseau. Sur l'adresse de chaque app protégée, `/oauth2/userinfo` donne la même identité au
+(`role:<rôle>`, `role:<client>:<rôle>`), retirés des requêtes venues d'Internet. Sur l'adresse de chaque app,
+`/oauth2/userinfo` donne la même identité au
 navigateur et `/oauth2/sign_out` déconnecte de toutes les apps (tableau compris) et de Keycloak. Le cookie de
 session (`_deployer`) n'est jamais transmis au code de l'app : une app pourrait sinon le rejouer
 ailleurs au nom de la personne. Une écriture (POST, PUT, PATCH, DELETE) ou une WebSocket lancée
 depuis une autre page que celles de l'app (une autre app du domaine, par exemple) est refusée (403),
-sauf pour une app publique ; un serveur (webhook) passe (extension Traefik `plateforme/traefik-plugins`,
+un serveur (webhook) passe (extension Traefik `plateforme/traefik-plugins`,
 contrôle : `sudo bash essais/sans_cookie.sh` sur la VM). La session est revérifiée auprès de Keycloak dès qu'elle a plus de 10 secondes :
 rôles à jour, et une déconnexion faite ailleurs (console Keycloak, compte désactivé) coupe l'accès
 en quelques secondes ; le tableau (Réglages) montre les rôles reçus. La plateforme fournit
@@ -116,7 +112,7 @@ aussi `APP_URL` (adresse publique de l'app). Au déploiement, Claude fait accept
 une app qui a sa propre connexion et documente la section « Connexion » de son README ; le
 vérificateur refuse une app qui, avec ces en-têtes, renvoie encore vers une connexion, ou qui
 embarque keycloak-js (ou équivalent). `GUIDE-CLAUDE.md` le dit à l'IA de la personne dès la
-création de l'app, avec des exemples de code. Une app protégée (pas publique), listée par un administrateur dans
+création de l'app, avec des exemples de code. Une app listée par un administrateur dans
 `ANNUAIRE_APPS` (`plateforme/config.env`), qui lit l'annuaire Keycloak reçoit `KEYCLOAK_URL`,
 `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID` et `KEYCLOAK_CLIENT_SECRET` d'un compte de service en lecture
 seule (client `keycloak-users` du realm charlesmurgat, rôle `view-users`, rangé dans
@@ -184,17 +180,23 @@ tableau de bord (page de l'app, « Clés et réglages ») et le serveur les gard
 ## Tableau de bord
 
 https://tableau.apps.charlesmurgat.com (salariés connectés) : chaque app avec sa santé (`/healthz`),
-sa techno, sa consommation (CPU, mémoire, données), son accès, son propriétaire et son code ; l'état
+sa techno, sa consommation (CPU, mémoire, données), qui peut l'ouvrir, qui la gère et son code ; l'état
 de la plateforme et les derniers événements de publication. L'état est relevé chaque minute par
 `plateforme/etat.py` (minuteur `deployer-etat`). Le tableau s'installe comme une application
 (PWA) : « Installer » dans la barre d'adresse sur ordinateur, « Ajouter à l'écran d'accueil » sur
 téléphone ; hors connexion, il affiche le dernier état connu. « Se déconnecter » (en haut à droite)
 ferme les sessions de toutes les apps et celle de Keycloak.
 
-Les administrateurs du tableau peuvent désactiver, réactiver ou supprimer une app : le tableau lance
-le workflow [Gérer une app](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/gerer.yml)
-(aussi utilisable à la main), qui modifie le catalogue ; la VM applique en 5 minutes au plus et garde
-les données. Est administrateur du tableau (déployer, mettre en pause, supprimer, renseigner les clés)
+Chaque app a un gestionnaire : qui l'a déployée depuis le tableau, ou la personne qu'un administrateur
+désigne dans la page de l'app. Lui et les administrateurs du tableau (eux seuls voient « Gérer »)
+désactivent, réactivent ou suppriment l'app (le tableau lance le workflow
+[Gérer une app](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/gerer.yml), aussi
+utilisable à la main, qui modifie le catalogue ; la VM applique tout de suite et garde les données),
+renseignent ses clés, chargent sa base et choisissent qui peut l'ouvrir : tous les comptes Keycloak
+(par défaut) ou ceux cochés dans la liste des comptes du realm (lue avec le compte de service de
+l'annuaire). Ce choix reste sur la VM (`/var/lib/deployer/acces/<app>.json`, jamais dans ce dépôt
+public) : après la connexion, oauth2-proxy refuse les autres comptes (« Forbidden »), en quelques
+secondes. Est administrateur du tableau (déployer, gérer toutes les apps, désigner les gestionnaires)
 toute personne qui a le **rôle Keycloak `admin-apps`** (rôle du realm charlesmurgat) : l'ajouter ou
 le retirer dans Keycloak suffit, effet en 10 secondes. Réglages dans `/etc/deployer/secrets/tableau.env`
 sur la VM : `ADMINS` (e-mails toujours administrateurs, en secours, séparés par des espaces),

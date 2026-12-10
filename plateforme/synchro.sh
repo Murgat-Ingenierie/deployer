@@ -11,6 +11,7 @@ flock -n 9 || { echo "synchro déjà en cours"; exit 0; }
 RACINE=$(cd "$(dirname "$0")/.." && pwd)
 ROUTES=/var/lib/deployer/traefik
 FORCAGES=/var/lib/deployer/forcages # demandes du tableau appliquées avant que GitHub les enregistre
+ACCES=/var/lib/deployer/acces # qui peut ouvrir chaque app, choisi dans le tableau (demandes.py)
 SECRETS=/etc/deployer/secrets
 # Secrets des apps à part : une app ne peut pas porter le nom d'un fichier de la plateforme (traefik-ovh…).
 SECRETS_APPS=$SECRETS/apps
@@ -66,22 +67,26 @@ $(tls "$DOMAINE_INTERNE")
 EOF
 }
 
-route() { # $1 nom, $2 voie
-  local hote="Host(\`$1.$DOMAINE_INTERNE\`)" relais="${RELAIS%% *}"
+route() { # $1 nom ; toutes les apps passent par Keycloak
+  local hote="Host(\`$1.$DOMAINE_INTERNE\`)" comptes=""
+  # Comptes choisis dans le tableau (vide : tous) : après la connexion, oauth2-proxy refuse les autres
+  # (403). Fichier illisible : personne plutôt que tout le monde.
+  [ -f "$ACCES/$1.json" ] && comptes=$(python3 -I -c 'import json, sys, urllib.parse
+print(",".join(urllib.parse.quote(e, safe="@") for e in json.load(open(sys.argv[1])).get("acces") or []))' "$ACCES/$1.json" 2>/dev/null || echo personne)
   echo "http:"
   echo "  routers:"
-  case "$2" in
-    publique) routeur "app-$1" "$hote" "app-$1" "securite, sans-cookie" ;; # même adresse, sans Keycloak
-    reseau) # bureau ou VPN, sans Keycloak : via le relais, l'adresse du bureau ; en direct, une adresse privée
-      routeur "app-$1" "$hote && ClientIP(\`$relais\`)" "app-$1" "securite, meme-origine, reseau, sans-cookie"
-      # Adresses privées, sauf les réseaux Docker de la VM (daemon.json) : pas les autres apps.
-      routeur "app-$1-direct" "$hote && !ClientIP(\`$relais\`) && !ClientIP(\`10.212.0.0/15\`)" "app-$1" "securite, meme-origine, reseau-direct, sans-cookie" ;;
-    # sans-cookie après l'authentification : l'app ne reçoit pas le cookie de session (rejouable ailleurs).
-    *) routeur "app-$1" "$hote" "app-$1" "securite, meme-origine, prive, sans-cookie" ;;
-  esac
+  # sans-cookie après l'authentification : l'app ne reçoit pas le cookie de session (rejouable ailleurs).
+  routeur "app-$1" "$hote" "app-$1" "securite, meme-origine, prive${comptes:+, comptes-$1}, sans-cookie"
   # /oauth2/ sur l'adresse de l'app : /oauth2/userinfo, et /oauth2/sign_out qui ferme la session de
   # la plateforme et celle de Keycloak. Priorité haute : passe avant les règles de l'app.
-  [ "$2" != publique ] && [ "$2" != reseau ] && [ "$mode_prive" = keycloak ] && routeur "app-$1-oauth2" "$hote && PathPrefix(\`/oauth2/\`)" oauth2-proxy securite 1000
+  [ "$mode_prive" = keycloak ] && routeur "app-$1-oauth2" "$hote && PathPrefix(\`/oauth2/\`)" oauth2-proxy securite 1000
+  [ -n "$comptes" ] && cat <<EOF
+  middlewares:
+    comptes-$1:
+      forwardAuth:
+        address: "http://oauth2-proxy:4180/oauth2/auth?allowed_emails=$comptes"
+        trustForwardHeader: false
+EOF
   cat <<EOF
   services:
     app-$1:
@@ -179,9 +184,9 @@ def refus(raison):
     sys.exit(f"{nom or fiche} : {raison}")
 if not isinstance(nom, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", nom) or nom in ("auth", "relue", "tableau"):
     refus("nom invalide")
-if f.get("voie") not in ("auto", "relue", "publique", "reseau"):
-    refus("voie invalide (auto, publique ou reseau)")
-voie = "auto" if f["voie"] == "relue" else f["voie"]  # ancienne zone *.relue, fusionnée dans les apps protégées
+if f.get("voie") not in ("auto", "relue"):  # relue : ancienne zone *.relue, fusionnée dans les apps protégées
+    refus("voie invalide : auto (toutes les apps passent par Keycloak)")
+voie = "auto"
 depot, commit, image = f.get("depot", ""), f.get("commit", ""), f.get("image", "")
 if depot:
     # App publiée depuis son code source : image construite sur la VM à ce commit précis.
@@ -203,8 +208,6 @@ if depot:
         refus(f"nom déjà pris par {titulaire} : un administrateur le libère en effaçant {registre} sur la VM")
 elif not isinstance(image, str) or not image:
     refus("image ou depot manquant")
-elif voie == "publique" and "sha256:" not in image:
-    refus("app publique : image figée par empreinte sha256 ou commit obligatoire")
 if not isinstance(f.get("donnees"), bool):
     refus("donnees doit valoir true ou false")
 memoire = f.get("memoire", 512)
@@ -247,6 +250,8 @@ PY
   eval "$vars"
   [ -n "$actif" ] || return 0 # en pause (ou suppression demandée) : retirée, fiche et données gardées
   voulues+="$nom "
+  # Route d'abord : un retrait d'accès s'applique même quand la nouvelle version ne se construit pas.
+  route "$nom" | ecrire "$ROUTES/app-$nom.yml"
   if [ -n "$depot" ]; then construire "$nom" "$depot" "$commit" "$image" || return 1; fi
 
   case "$image" in
@@ -263,10 +268,10 @@ PY
   fi
 
   secrets="$SECRETS_APPS/$nom.env"
-  # Annuaire Keycloak (compte de service en lecture seule) : rempli pour une app protégée (pas
-  # publique) qui le déclare et qu'un administrateur a listée (ANNUAIRE_APPS, config.env) ; une
-  # valeur posée dans le tableau reste prioritaire.
-  if [ "$voie" != publique ] && [[ " $ANNUAIRE_APPS " == *" $nom "* ]] && [ -f "$SECRETS/keycloak-annuaire.env" ] &&
+  # Annuaire Keycloak (compte de service en lecture seule) : rempli pour une app qui le déclare et
+  # qu'un administrateur a listée (ANNUAIRE_APPS, config.env) ; une valeur posée dans le tableau
+  # reste prioritaire.
+  if [[ " $ANNUAIRE_APPS " == *" $nom "* ]] && [ -f "$SECRETS/keycloak-annuaire.env" ] &&
     grep -q '"nom": "KEYCLOAK_CLIENT_SECRET"' "$1"; then
     while IFS= read -r ligne; do
       if [[ "$ligne" =~ ^[A-Z_][A-Z0-9_]*= ]] && ! grep -q "^${ligne%%=*}=" "$secrets" 2>/dev/null; then
@@ -307,7 +312,6 @@ PY
     docker run -d "${args[@]}" "$image" >/dev/null || { journal "$nom : le conteneur ne démarre pas"; return 1; }
     journal "$nom : publiée (voie $voie)"
   fi
-  route "$nom" "$voie" | ecrire "$ROUTES/app-$nom.yml"
 }
 
 # 1. Dépôt à jour, dès que /srv/deployer est un clone du dépôt GitHub.
@@ -319,24 +323,8 @@ fi
 
 # 2. Traefik, oauth2-proxy et réglages d'accès.
 mkdir -p "$ROUTES"
-rm -f "$ROUTES/acces.yml" "$ROUTES/auth.yml" # anciens noms
+rm -f "$ROUTES/acces.yml" "$ROUTES/auth.yml" "$ROUTES/reseau.yml" # anciens noms ; plus de voie « reseau »
 acces prive oauth2-proxy "$DOMAINE_INTERNE" "$mode_prive" | ecrire "$ROUTES/prive.yml"
-# Voie « reseau » : seulement depuis le réseau de l'entreprise. Via le relais, l'adresse réelle du
-# visiteur (X-Forwarded-For, cru seulement venant du relais : traefik.yml ; relais lui-même sauté)
-# doit être une adresse publique du bureau (IP_ENTREPRISE) ; en direct (DNS interne, VPN), l'adresse
-# de la connexion doit être privée. route() choisit l'un ou l'autre selon la provenance.
-ecrire "$ROUTES/reseau.yml" <<EOF
-http:
-  middlewares:
-    reseau:
-      ipAllowList:
-        sourceRange: [$(printf '"%s", ' $IP_ENTREPRISE | sed 's/, $//')]
-        ipStrategy:
-          excludedIPs: [$(printf '"%s", ' $RELAIS | sed 's/, $//')]
-    reseau-direct:
-      ipAllowList:
-        sourceRange: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
-EOF
 # Ancienne zone des apps à données personnelles (*.relue.<domaine>), fusionnée le 2026-11-26 : ses
 # adresses mènent à la nouvelle (même chemin), pour que les anciens liens marchent encore.
 rm -f "$ROUTES/prive-relue.yml" "$ROUTES/deconnexion.yml"
@@ -395,8 +383,7 @@ http:
         sanscookie:
           prefixe: "_deployer="
     # Écriture (POST…) ou WebSocket lancée depuis une autre page que celles de l'app (une autre app du
-    # domaine, par exemple) : refusée avant l'authentification. Pas pour une app publique, qui peut
-    # recevoir un formulaire d'un autre site et n'a pas de session de la plateforme.
+    # domaine, par exemple) : refusée avant l'authentification.
     meme-origine:
       plugin:
         sanscookie:

@@ -65,10 +65,9 @@ for chemin in sorted(glob.glob(f"{RACINE}/catalogue/*.json")):
             with open(suivi, "w") as f:
                 json.dump({"commit": commit, "quand": deja.get("quand", 0), "preparation": True}, f)
             continue
-        acces = {"publique": "public", "reseau": "reseau"}.get(fiche.get("voie"), "keycloak")  # mise à jour : même accès
         requete = urllib.request.Request(
             "https://api.github.com/repos/Murgat-Ingenierie/deployer/actions/workflows/deployer.yml/dispatches",
-            method="POST", data=json.dumps({"ref": "main", "inputs": {"depot": depot, "acces": acces}}).encode(),
+            method="POST", data=json.dumps({"ref": "main", "inputs": {"depot": depot}}).encode(),
             headers={"Authorization": f"Bearer {jeton}", "Accept": "application/vnd.github+json",
                      "X-GitHub-Api-Version": "2022-11-28"})
         urllib.request.urlopen(requete, timeout=15).close()
