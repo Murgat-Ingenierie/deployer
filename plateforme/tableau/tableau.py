@@ -40,17 +40,15 @@ REFUS = string.Template("""<!doctype html>
 <title>Accès réservé · $nom</title>
 <link rel="icon" href="data:,">
 <style>
-  :root { color-scheme: light dark; --encre: #141A19; --galet: #EEF1EF; --ecume: #FFFFFF; --sur-encre: #EEF1EF; }
-  @media (prefers-color-scheme: dark) { :root { --encre: #E9F0EE; --galet: #0F1514; --ecume: #172120; --sur-encre: #0F1514; } }
+  :root { color-scheme: light dark; --encre: #141A19; --galet: #EEF1EF; --ecume: #FFFFFF; }
+  @media (prefers-color-scheme: dark) { :root { --encre: #E9F0EE; --galet: #0F1514; --ecume: #172120; } }
   body { margin: 0; min-height: 100vh; box-sizing: border-box; display: grid; place-items: center; padding: 20px;
          background: var(--galet); color: var(--encre); font: 17px/1.5 system-ui, sans-serif; }
   main { background: var(--ecume); border-radius: 16px; padding: 28px; max-width: 34rem; }
   h1 { font-size: 26px; line-height: 1.2; margin: 0 0 14px; }
   p { margin: 0 0 10px; }
   a { color: inherit; }
-  .boutons { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin: 22px 0 0; }
-  .bouton { font-weight: 700; font-size: 15px; border-radius: 999px; padding: 9px 18px; border: 2px solid var(--encre); text-decoration: none; }
-  .plein { background: var(--encre); color: var(--sur-encre); }
+  .suite { margin: 22px 0 0; }
 </style>
 </head>
 <body>
@@ -58,7 +56,7 @@ REFUS = string.Template("""<!doctype html>
 <h1>Accès réservé</h1>
 <p><strong>$nom</strong> n'est ouverte qu'à quelques comptes, et pas à <strong>$moi</strong>.</p>
 <p>$demande</p>
-<p class="boutons">$bouton<a class="bouton" href="/oauth2/sign_out">Changer de compte</a><a href="$tableau">Tableau de bord des apps</a></p>
+<p class="suite"><a href="$tableau">Tableau de bord des apps</a></p>
 </main>
 </body>
 </html>
@@ -229,15 +227,9 @@ class Tableau(SimpleHTTPRequestHandler):
         nom = nom if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", nom) else "cette app"
         print(f"{moi or 'aucun compte'} : {nom} refusée", flush=True)
         gest, h = (trouver(nom) or {}).get("gestionnaire"), html.escape
-        demande, bouton = "Pour y avoir accès, demande-le à un administrateur du tableau de bord.", ""
-        if gest:
-            corps = (f"Bonjour,\n\nPeux-tu ouvrir {nom} à mon compte, {moi} ? Ça se règle dans sa page du tableau de bord, "
-                     f"« Qui peut l'ouvrir » : https://tableau.{DOMAINE}/#/apps/{nom}\n\nMerci")
-            lien = (f"mailto:{urllib.parse.quote(gest, safe='@')}?subject={urllib.parse.quote(f'Accès à {nom}')}"
-                    f"&body={urllib.parse.quote(corps)}")
-            demande = f"Pour y avoir accès, demande-le à <strong>{h(gest)}</strong>, qui gère cette app."
-            bouton = f'<a class="bouton plein" href="{h(lien)}">Demander l\'accès</a>'
-        page = REFUS.substitute(nom=h(nom), moi=h(moi or "ce compte"), demande=demande, bouton=bouton,
+        demande = (f"Pour y avoir accès, demande-le à <strong>{h(gest)}</strong>, qui gère cette app." if gest
+                   else "Pour y avoir accès, demande-le à un administrateur du tableau de bord.")
+        page = REFUS.substitute(nom=h(nom), moi=h(moi or "ce compte"), demande=demande,
                                 tableau=h(f"https://tableau.{DOMAINE}/")).encode()
         self.send_response(403)
         self.send_header("Content-Type", "text/html; charset=utf-8")

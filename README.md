@@ -197,7 +197,7 @@ renseignent ses clés, chargent sa base et choisissent qui peut l'ouvrir : tous 
 (par défaut) ou ceux cochés dans la liste des comptes du realm (lue avec le compte de service de
 l'annuaire). Ce choix reste sur la VM (`/var/lib/deployer/acces/<app>.json`, jamais dans ce dépôt
 public) : après la connexion, les autres comptes voient une page « Accès réservé » (le tableau, que
-Traefik consulte à chaque requête) qui dit à qui demander l'accès et permet de changer de compte, en quelques
+Traefik consulte à chaque requête) qui dit à qui demander l'accès, en quelques
 secondes. Est administrateur du tableau (gérer toutes les apps, désigner les gestionnaires)
 toute personne qui a le **rôle Keycloak `admin-apps`** (rôle du realm charlesmurgat) : l'ajouter ou
 le retirer dans Keycloak suffit, effet en 10 secondes. Réglages dans `/etc/deployer/secrets/tableau.env`
