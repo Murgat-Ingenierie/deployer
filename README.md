@@ -15,7 +15,7 @@ Stratégie : [document partagé](https://claude.ai/artifact/5SdrWhAVJyC9ZmNaBusm
 
 1. L'app est dans un dépôt GitHub, par exemple `claude-murgat/heure-beaufort`.
 2. Dans le [tableau de bord](https://tableau.apps.charlesmurgat.com/#/deployer), bouton **Déployer une app**
-   (administrateurs), ou sur GitHub [Actions → Déployer une app](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/deployer.yml),
+   (tout compte Keycloak), ou sur GitHub [Actions → Déployer une app](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/deployer.yml),
    **Run workflow** : saisir le nom du dépôt, valider. L'app est sur
    `https://<nom du dépôt>.apps.charlesmurgat.com`, toujours derrière Keycloak (depuis Internet, sans
    VPN) : pour tous les comptes, ou ceux que choisit la personne qui la gère (voir Tableau de bord).
@@ -187,7 +187,8 @@ de la plateforme et les derniers événements de publication. L'état est relev�
 téléphone ; hors connexion, il affiche le dernier état connu. « Se déconnecter » (en haut à droite)
 ferme les sessions de toutes les apps et celle de Keycloak.
 
-Chaque app a un gestionnaire : qui l'a déployée depuis le tableau, ou la personne qu'un administrateur
+Chaque app a un gestionnaire : qui l'a déployée depuis le tableau quand elle était nouvelle (tout compte
+Keycloak peut déployer), ou la personne qu'un administrateur
 désigne dans la page de l'app. Lui et les administrateurs du tableau (eux seuls voient « Gérer »)
 désactivent, réactivent ou suppriment l'app (le tableau lance le workflow
 [Gérer une app](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/gerer.yml), aussi
@@ -196,7 +197,7 @@ renseignent ses clés, chargent sa base et choisissent qui peut l'ouvrir : tous 
 (par défaut) ou ceux cochés dans la liste des comptes du realm (lue avec le compte de service de
 l'annuaire). Ce choix reste sur la VM (`/var/lib/deployer/acces/<app>.json`, jamais dans ce dépôt
 public) : après la connexion, oauth2-proxy refuse les autres comptes (« Forbidden »), en quelques
-secondes. Est administrateur du tableau (déployer, gérer toutes les apps, désigner les gestionnaires)
+secondes. Est administrateur du tableau (gérer toutes les apps, désigner les gestionnaires)
 toute personne qui a le **rôle Keycloak `admin-apps`** (rôle du realm charlesmurgat) : l'ajouter ou
 le retirer dans Keycloak suffit, effet en 10 secondes. Réglages dans `/etc/deployer/secrets/tableau.env`
 sur la VM : `ADMINS` (e-mails toujours administrateurs, en secours, séparés par des espaces),

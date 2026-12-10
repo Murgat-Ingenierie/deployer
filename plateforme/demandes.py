@@ -5,14 +5,16 @@
 # - base à charger (« importer ») : le fichier envoyé par le tableau est importé par base.py, à part
 #   (systemd-run : un import par app à la fois, sans bloquer les autres demandes) ;
 # - qui peut ouvrir l'app et qui la gère (« acces ») : dans /var/lib/deployer/acces/<nom>.json, jamais sur
-#   GitHub (dépôt public) ; synchro.sh en tire la route de l'app.
+#   GitHub (dépôt public) ; synchro.sh en tire la route de l'app ;
+# - qui lance le déploiement d'un nouveau dépôt (« deployeur ») : /var/lib/deployer/deployeurs.json ;
+#   etat.py en fait le gestionnaire de l'app, faute d'un autre désigné.
 # Lancé par deployer-demandes.path, en root. Le tableau (sans droits) ne fait que déposer des
 # fichiers JSON dans /var/lib/deployer/demandes ; tout est revérifié ici.
 import glob, json, os, re, subprocess, time
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEMANDES, FORCAGES, SECRETS = "/var/lib/deployer/demandes", "/var/lib/deployer/forcages", "/etc/deployer/secrets"
-ACCES = "/var/lib/deployer/acces"
+ACCES, DEPLOYEURS = "/var/lib/deployer/acces", "/var/lib/deployer/deployeurs.json"
 EMAIL = re.compile(r"[a-z0-9._+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+")  # e-mail d'un compte Keycloak (en minuscules)
 
 
@@ -52,6 +54,17 @@ def poser_acces(nom, demande):
     os.replace(f"{chemin}.tmp", chemin)
 
 
+def poser_deployeur(depot, email):
+    if not isinstance(depot, str) or not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", depot) \
+            or not isinstance(email, str) or not EMAIL.fullmatch(email):
+        raise ValueError("déploiement invalide")
+    table = json.load(open(DEPLOYEURS)) if os.path.exists(DEPLOYEURS) else {}
+    table[depot.lower()] = email
+    with open(f"{DEPLOYEURS}.tmp", "w") as f:
+        json.dump(table, f)
+    os.replace(f"{DEPLOYEURS}.tmp", DEPLOYEURS)
+
+
 os.makedirs(FORCAGES, mode=0o755, exist_ok=True)
 appliquees = 0
 for chemin in glob.glob(f"{DEMANDES}/*.json"):
@@ -62,11 +75,12 @@ for chemin in glob.glob(f"{DEMANDES}/*.json"):
             demande = json.load(f)
         nom, action = demande.get("nom"), demande.get("action")
         fiche = f"{RACINE}/catalogue/{nom}.json"
-        # « acces » vaut aussi pour une app pas encore au catalogue : son gestionnaire, posé au déploiement.
-        if not isinstance(nom, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", nom) \
-                or not (os.path.isfile(fiche) or action == "acces"):
+        if action == "deployeur":  # pas encore d'app : seulement son dépôt
+            poser_deployeur(demande.get("depot"), demande.get("email"))
+            print(f"{demande['depot']} : déploiement lancé depuis le tableau, qui l'a lancé gérera l'app", flush=True)
+        elif not isinstance(nom, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", nom) or not os.path.isfile(fiche):
             raise ValueError("app inconnue")
-        if action == "secret":
+        elif action == "secret":
             poser_secret(nom, fiche, demande.get("variable"), demande.get("valeur"))
             print(f"{nom} : {demande['variable']} renseignée (valeur masquée)", flush=True)
         elif action in ("desactiver", "reactiver", "supprimer"):

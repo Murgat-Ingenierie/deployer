@@ -172,6 +172,10 @@ for ligne in docker("stats", "--no-stream", "--format", "{{json .}}").splitlines
         pass
 
 apps = []
+try:  # dépôt -> qui a lancé son premier déploiement depuis le tableau (demandes.py)
+    deployeurs = json.load(open("/var/lib/deployer/deployeurs.json"))
+except (OSError, ValueError):
+    deployeurs = {}
 for chemin in sorted(glob.glob(os.path.join(RACINE, "catalogue", "*.json"))):
     try:
         fiche = json.load(open(chemin))
@@ -206,6 +210,8 @@ for chemin in sorted(glob.glob(os.path.join(RACINE, "catalogue", "*.json"))):
         app.update({k: v for k, v in json.load(open(f"/var/lib/deployer/acces/{nom}.json")).items() if k in ("acces", "gestionnaire")})
     except (OSError, ValueError, AttributeError):
         pass
+    if "gestionnaire" not in app:  # par défaut : qui l'a déployée depuis le tableau quand elle était nouvelle
+        app["gestionnaire"] = deployeurs.get(str(fiche.get("depot") or "").lower())
     try:  # nouvelle version repérée sur GitHub, en cours de déploiement (surveiller.py)
         suivi = json.load(open(f"/var/lib/deployer/auto/{nom}.json"))
         if suivi.get("commit") != fiche.get("commit") and not suivi.get("preparation"):

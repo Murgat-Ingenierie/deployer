@@ -193,8 +193,8 @@ déploiement reprend les fichiers que le projet chargeait lui-même (dossier mon
   corrige et change de nouveau la valeur pour réessayer. Ne le change que si la personne le veut.
 - Sans changement de `recharger_base`, les fichiers ne sont chargés qu'à la création de la base :
   une nouvelle version du schéma passe par l'app (ses migrations).
-- Données personnelles sensibles (RH, santé…) : pas sur GitHub ; un administrateur les charge par
-  le tableau (ci-dessous).
+- Données personnelles sensibles (RH, santé…) : pas sur GitHub ; la personne qui gère l'app (ou
+  un administrateur) les charge par le tableau (ci-dessous).
 
 ### Créer le reste au démarrage
 
@@ -208,10 +208,10 @@ du déploiement. Au démarrage, l'app crée ce qui manque, sans rien écraser :
 
 `/healthz` répond 200 dès que l'app est prête, même base vide.
 
-### Par le tableau de bord (administrateurs)
+### Par le tableau de bord (la personne qui gère l'app, ou un administrateur)
 
 Pour ce qui ne doit pas aller sur GitHub (données personnelles sensibles), ou un chargement
-ponctuel, un administrateur peut aussi passer par le tableau de bord. Dans tous les cas, n'écris
+ponctuel, la personne qui gère l'app (ou un administrateur) peut aussi passer par le tableau de bord. Dans tous les cas, n'écris
 ni écran d'import, ni script de chargement, ni conversion de collations, et ne demande pas de
 volume : la plateforme s'en charge.
 
@@ -223,7 +223,7 @@ volume : la plateforme s'en charge.
    - MongoDB : `mongodump --db <base> --archive=export.archive --gzip`.
    - Redis : le fichier `dump.rdb` (après `redis-cli save`).
    - SQLite : le fichier de la base, app arrêtée.
-2. Un administrateur du tableau de bord (la personne elle-même si elle l'est) ouvre
+2. La personne qui gère l'app (celle qui l'a déployée, ou un administrateur du tableau de bord) ouvre
    https://tableau.apps.charlesmurgat.com/#/apps/<nom>, section « Base de données », clique
    « Charger une base » (« Charger dans <moteur> » si l'app en a plusieurs), choisit le fichier
    et confirme. L'envoi montre sa progression, l'app est arrêtée pendant le chargement puis
@@ -320,25 +320,26 @@ reste celui qui tourne :
 ## 6. Dire à la personne ce qui reste à faire
 
 1. **Déployer** : une app déjà en ligne se redéploie à chaque push sur son dépôt, base comprise
-   (rien à lancer). Le premier déploiement d'une nouvelle app est lancé par un administrateur : le
-   compte `claude-murgat` n'a que la lecture sur `Murgat-Ingenierie/deployer` (l'écriture y
-   donnerait la main sur le serveur). Un compte administrateur peut le lancer ainsi :
+   (rien à lancer). Le premier déploiement d'une nouvelle app se lance dans le tableau de bord,
+   https://tableau.apps.charlesmurgat.com/#/deployer, par la personne, connectée avec son compte
+   Keycloak (tout compte peut déployer) : elle gère ensuite l'app (qui peut l'ouvrir, pause,
+   suppression, réglages). Le compte `claude-murgat` n'a que la lecture sur
+   `Murgat-Ingenierie/deployer` (l'écriture y donnerait la main sur le serveur) : il ne lance rien.
+   Un compte GitHub administrateur peut aussi le lancer :
    `gh workflow run deployer.yml -R Murgat-Ingenierie/deployer -f depot=claude-murgat/<nom>`,
-   puis suis-le (`gh run list -R Murgat-Ingenierie/deployer --workflow deployer.yml`,
+   puis le suivre (`gh run list -R Murgat-Ingenierie/deployer --workflow deployer.yml`,
    `gh run watch <id> -R Murgat-Ingenierie/deployer`) ; son résumé dit la base repérée, ce que
-   Claude a fait, et l'erreur exacte en cas d'échec. Sinon, un administrateur du tableau de bord
-   passe par https://tableau.apps.charlesmurgat.com/#/deployer, ou ouvre
-   https://github.com/Murgat-Ingenierie/deployer/actions/workflows/deployer.yml et clique
-   « Run workflow ». L'app s'ouvre après connexion Keycloak, pour tous les comptes ou ceux que
-   choisit, dans le tableau, la personne qui la gère. L'app est en ligne en
+   Claude a fait, et l'erreur exacte en cas d'échec (l'app n'a alors pas de gestionnaire : un
+   administrateur du tableau le désigne). L'app s'ouvre après connexion Keycloak, pour tous les
+   comptes ou ceux que choisit, dans le tableau, la personne qui la gère. L'app est en ligne en
    5 à 10 minutes, avec sa base créée et remplie par `base_initiale`.
 2. **Renseigner les réglages**, s'il y en a (rien pour Keycloak : connexion, rôles et annuaire
-   sont fournis) : un administrateur du tableau de bord colle les
+   sont fournis) : la personne qui gère l'app (ou un administrateur du tableau de bord) colle les
    valeurs dans la page de l'app, section « Clés et réglages » :
    https://tableau.apps.charlesmurgat.com/#/apps/<nom>. Donne-lui la liste exacte (nom, à quoi ça
    sert, où l'obtenir). Les valeurs restent sur le serveur : elles ne vont jamais sur GitHub.
 3. **Les données** : elles sont dans `base_initiale`, chargées au déploiement ; pour les
    remplacer plus tard, change `recharger_base` et pousse (partie 3). Seules des données
-   personnelles sensibles passent par un administrateur et le tableau.
+   personnelles sensibles passent par le tableau (la personne qui gère l'app, ou un administrateur).
 4. **Mettre à jour** plus tard : pousser les changements sur le même dépôt, c'est tout. La
    plateforme repère le nouveau commit et redéploie l'app d'elle-même en 5 à 10 minutes.

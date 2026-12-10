@@ -77,7 +77,7 @@ Repérée automatiquement avant toi (indices à confirmer en lisant le code ; un
      Le serveur MariaDB est fourni par la plateforme : ne l'installe pas dans l'app (ni dans le Dockerfile, ni au démarrage, ni dans un docker-compose).
      - L'app s'y connecte avec `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` et `DB_PASSWORD`, fournies par la plateforme (base `nemo`).
      - À sa création, la base reçoit les fichiers de `base_initiale` (deploy.json), une seule fois ; ensuite l'app la fait évoluer elle-même.
-     - Données existantes : un export (`mysqldump --single-transaction nemo | gzip > export.sql.gz`), chargé par un administrateur depuis https://tableau.apps.charlesmurgat.com/#/apps/nemo (bouton « Charger une base ») ; jamais dans le dépôt.
+     - Données existantes : un export (`mysqldump --single-transaction nemo | gzip > export.sql.gz`), chargé par la personne qui gère l'app (ou un administrateur) depuis https://tableau.apps.charlesmurgat.com/#/apps/nemo (bouton « Charger une base ») ; jamais dans le dépôt.
      - Détails : partie 3 de `GUIDE-CLAUDE.md`, dépôt `Murgat-Ingenierie/deployer`.
      ```
    - `CLAUDE.md` (lu d'office par le Claude de la personne qui reprendra l'app) : crée-le s'il manque ; s'il existe, ajoute seulement cette section si elle n'y est pas, adaptée à l'app (la ligne sur la base seulement si elle en a une), et corrige ce qui la contredit (une base décrite comme lancée dans le conteneur, une connexion à coder…) :

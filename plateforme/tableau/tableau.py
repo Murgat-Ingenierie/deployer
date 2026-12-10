@@ -3,9 +3,9 @@
 # de Keycloak : Traefik efface les en-têtes X-Auth-Request-Email et X-Auth-Request-Groups venus du
 # navigateur, puis les pose d'après oauth2-proxy.
 # Administrateur : le rôle Keycloak ROLE_ADMIN (rôle du realm, relu toutes les 10 s), ou un e-mail
-# de la liste de secours ADMINS. Une app se gère (pause, suppression, réglages, base, qui peut
-# l'ouvrir) par son gestionnaire (qui l'a déployée, ou désigné par un administrateur) et par les
-# administrateurs.
+# de la liste de secours ADMINS. Tout compte Keycloak déploie une app ; elle se gère (pause,
+# suppression, réglages, base, qui peut l'ouvrir) par son gestionnaire (qui l'a déployée depuis le
+# tableau quand elle était nouvelle, ou désigné par un administrateur) et par les administrateurs.
 import datetime, hmac, json, os, re, shutil, time, urllib.error, urllib.parse, urllib.request, uuid
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
@@ -273,8 +273,8 @@ class Tableau(SimpleHTTPRequestHandler):
         return self.json(202, {"ok": True})
 
     def suivi(self):  # déploiement lancé depuis la page, suivi en direct
-        if not self.admin():
-            return self.json(403, {"erreur": "réservé aux administrateurs du tableau de bord"})
+        if not self.email():
+            return self.json(403, {"erreur": "connexion Keycloak requise"})
         q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
         depot, depuis = q.get("depot", [""])[0], q.get("depuis", [""])[0]
         if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*", depot) or not depuis.isdigit() \
@@ -338,9 +338,9 @@ class Tableau(SimpleHTTPRequestHandler):
             assert isinstance(demande, dict)
         except (ValueError, TypeError, AssertionError):
             return self.json(400, {"erreur": "demande illisible"})
-        if self.path == "/deployer":
-            if not self.admin():
-                return self.json(403, {"erreur": "réservé aux administrateurs du tableau de bord"})
+        if self.path == "/deployer":  # tout compte Keycloak
+            if not self.email():
+                return self.json(403, {"erreur": "connexion Keycloak requise"})
             return self.deployer(demande)
         nom = demande.get("nom")
         app = trouver(nom) if isinstance(nom, str) else None
@@ -374,14 +374,12 @@ class Tableau(SimpleHTTPRequestHandler):
         if erreur := self.lancer("deployer.yml", {"depot": depot}):
             return erreur
         print(f"{self.email()} déploie {depot}", flush=True)
-        # Nouvelle app : qui la déploie la gère. Nom attendu : celui du dépôt (CONSIGNE.md) ; si deploy.json
-        # en donne un autre, l'app n'a pas de gestionnaire et un administrateur le désigne dans le tableau.
-        nom = re.sub(r"[^a-z0-9-]", "-", depot.split("/")[1].lower()).strip("-")[:41]
-        if nom and self.email() and not trouver(nom):
+        # Nouvelle app (dépôt pas encore en ligne) : qui la déploie la gère (etat.py, d'après le dépôt de sa fiche).
+        if not any((a.get("depot") or "").lower() == depot.lower() for a in lire_etat()["apps"]):
             try:
-                self.deposer({"nom": nom, "action": "acces", "gestionnaire": self.email()})
+                self.deposer({"action": "deployeur", "depot": depot, "email": self.email()})
             except OSError as e:
-                print(f"gestionnaire de {nom} non enregistré : {e}", flush=True)
+                print(f"gestionnaire de {depot} non enregistré : {e}", flush=True)
         return self.json(202, {"ok": True, "depot": depot, "depuis": int(time.time())})
 
     def acces(self, app, demande):
