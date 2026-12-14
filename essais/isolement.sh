@@ -85,6 +85,29 @@ if timeout 120 setpriv --regid "$GID_CONSTRUCTION" --clear-groups docker build -
   resultats+=$'\n'"ok     jeton de registre sur le réseau local refusé au client de construction"
 else resultats+=$'\n'"ÉCHEC  jeton de registre sur le réseau local pas refusé au client de construction"; fi
 
+# Comptes de la VM autres que root (sessions SSH, Claude…) : ni réseau des conteneurs, ni données des
+# apps, ni accès à leurs processus (/proc : environnement, fichiers), ni ptrace hors de leurs descendants.
+tableau_ip=$(ip_de deployer-tableau)
+if setpriv --reuid 65534 --regid 65534 --clear-groups timeout 5 bash -c "exec 3<>/dev/tcp/$tableau_ip/8080" 2>/dev/null; then
+  resultats+=$'\n== ÉCHEC  un compte non root de la VM joint un conteneur ('"$tableau_ip"':8080)'
+else resultats+=$'\n== ok     conteneurs fermés aux comptes non root de la VM'; fi
+if [ "$(stat -c '%a %U' /srv/apps 2>/dev/null)" = "700 root" ]; then resultats+=$'\n== ok     /srv/apps lisible par root seulement'
+else resultats+=$'\n== ÉCHEC  /srv/apps ouvert à d\'autres comptes que root'; fi
+if [ "$(cat /proc/sys/kernel/yama/ptrace_scope 2>/dev/null || echo 0)" -ge 1 ]; then resultats+=$'\n== ok     ptrace restreint (ptrace_scope)'
+else resultats+=$'\n== ÉCHEC  ptrace_scope à 0 : un compte lit la mémoire de ses autres processus'; fi
+# Un processus d'app au même UID ET au même groupe qu'un compte de la VM lui est ouvert par /proc.
+for c in $(docker ps -q --filter label=deployer.app) $(docker ps -q --filter label=deployer.base); do
+  id=$(docker inspect -f '{{.Id}}' "$c") nom=$(docker inspect -f '{{.Name}}' "$c")
+  # Tous les processus du conteneur (cgroup v2), à défaut son processus principal.
+  for p in $(cat "/sys/fs/cgroup/system.slice/docker-$id.scope/cgroup.procs" 2>/dev/null || docker inspect -f '{{.State.Pid}}' "$c"); do
+    read -r _ uid _ < <(grep '^Uid:' "/proc/$p/status" 2>/dev/null) || continue
+    read -r _ gid _ < <(grep '^Gid:' "/proc/$p/status")
+    if compte=$(getent passwd "$uid") && [ "$(cut -d: -f4 <<<"$compte")" = "$gid" ]; then
+      resultats+=$'\n'"== ÉCHEC  ${nom#/} tourne sous l'UID et le groupe du compte ${compte%%:*} de la VM"
+    fi
+  done
+done
+
 if iptables -C FORWARD -j DOCKER-USER 2>/dev/null; then resultats+=$'\n== ok     FORWARD passe par DOCKER-USER'
 else resultats+=$'\n== ÉCHEC  FORWARD ne passe pas par DOCKER-USER'; fi
 if iptables -t nat -S DEPLOYER-DNS | grep -q DNAT; then resultats+=$'\n== ok     DNS du routeur redirigé'

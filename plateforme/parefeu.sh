@@ -9,6 +9,10 @@
 #   Dockerfile demande (ADD <url>, FROM, dépôt git), et pour le client « docker build » (jetons des
 #   registres) : seul le DNS du routeur leur reste ouvert, et un refus immédiat (REJECT) fait
 #   échouer la construction aussitôt plutôt qu'au bout de 2 minutes ;
+# - comptes de la VM autres que root (sessions SSH, Claude…) : aucune connexion directe aux
+#   conteneurs (ponts docker0 et br-*), qui leur permettrait de forger les en-têtes d'identité
+#   (X-Auth-Request-*) ou de joindre Redis ; les ports publiés (Traefik, 80 et 443) restent ouverts,
+#   Traefik efface ces en-têtes ;
 # - exceptions par app : /srv/deployer/parefeu-exceptions, « app ip port » (TCP) par ligne. Une app
 #   listée ne joint plus rien d'autre que ses lignes, sauf « app internet port » : une app qui touche
 #   au réseau local ne peut pas servir de pont avec Internet. Le DNS n'en dépend pas : le résolveur
@@ -47,14 +51,26 @@ if [ "${1:-}" != avant ]; then
   done < <(grep -vE '^[[:space:]]*(#|$)' "$RACINE/parefeu-exceptions" 2>/dev/null || true)
 fi
 
+# Comptes de la VM autres que root : refus de toute connexion qu'ils ouvrent vers un conteneur, sauf
+# vers un port publié (DNAT : Traefik). Les paquets sans processus (réponses du noyau) ne sont pas
+# concernés (--socket-exists).
+comptes() {
+  echo "-A DEPLOYER-COMPTES -m conntrack --ctstate ESTABLISHED,RELATED,DNAT -j RETURN"
+  for pont in docker0 br-+; do
+    echo "-A DEPLOYER-COMPTES -o $pont -m owner --socket-exists ! --uid-owner 0 -j REJECT"
+  done
+}
+
 regles=$(
   echo "*filter"
   echo ":DOCKER-USER - [0:0]"
   echo ":DEPLOYER-HOTE - [0:0]"
   echo ":DEPLOYER-DEMONS - [0:0]"
+  echo ":DEPLOYER-COMPTES - [0:0]"
   echo "-A DEPLOYER-HOTE -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN"
   echo "-A DEPLOYER-HOTE -i docker0 -j DROP"
   echo "-A DEPLOYER-HOTE -i br-+ -j DROP"
+  comptes
   echo "-A DOCKER-USER -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN"
   printf '%s' "$locales"
   for reseau in $interdits; do
@@ -91,10 +107,12 @@ regles6=$(
   echo "*filter"
   echo ":DEPLOYER-HOTE - [0:0]"
   echo ":DEPLOYER-DEMONS - [0:0]"
+  echo ":DEPLOYER-COMPTES - [0:0]"
   # Les ponts des conteneurs ont une adresse fe80:: : la VM ne doit pas y répondre non plus.
   echo "-A DEPLOYER-HOTE -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN"
   echo "-A DEPLOYER-HOTE -i docker0 -j DROP"
   echo "-A DEPLOYER-HOTE -i br-+ -j DROP"
+  comptes
   for m in "${demons[@]}"; do
     echo "-A DEPLOYER-DEMONS $m -o ens18 -d fe80::/10 -j REJECT"
     echo "-A DEPLOYER-DEMONS $m -o ens18 -d fc00::/7 -j REJECT"
@@ -111,4 +129,6 @@ iptables -w -C INPUT -j DEPLOYER-HOTE 2>/dev/null || iptables -w -I INPUT -j DEP
 ip6tables -w -C INPUT -j DEPLOYER-HOTE 2>/dev/null || ip6tables -w -I INPUT -j DEPLOYER-HOTE
 iptables -w -C OUTPUT -j DEPLOYER-DEMONS 2>/dev/null || iptables -w -I OUTPUT -j DEPLOYER-DEMONS
 ip6tables -w -C OUTPUT -j DEPLOYER-DEMONS 2>/dev/null || ip6tables -w -I OUTPUT -j DEPLOYER-DEMONS
+iptables -w -C OUTPUT -j DEPLOYER-COMPTES 2>/dev/null || iptables -w -I OUTPUT -j DEPLOYER-COMPTES
+ip6tables -w -C OUTPUT -j DEPLOYER-COMPTES 2>/dev/null || ip6tables -w -I OUTPUT -j DEPLOYER-COMPTES
 iptables -w -t nat -C PREROUTING -j DEPLOYER-DNS 2>/dev/null || iptables -w -t nat -I PREROUTING -j DEPLOYER-DNS

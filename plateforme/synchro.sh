@@ -17,7 +17,7 @@ SECRETS=/etc/deployer/secrets
 SECRETS_APPS=$SECRETS/apps
 DONNEES=/srv/apps
 # shellcheck source=config.env
-. "$RACINE/plateforme/config.env" # DOMAINE_INTERNE, KEYCLOAK_ISSUER, HEARTBEAT_URL, GID_CONSTRUCTION
+. "$RACINE/plateforme/config.env" # DOMAINE_INTERNE, KEYCLOAK_ISSUER, HEARTBEAT_URL, GID_CONSTRUCTION, GID_APPS
 
 erreurs=0
 voulues=" "
@@ -167,7 +167,7 @@ construire() { # $1 nom, $2 dépôt GitHub, $3 commit, $4 image à produire
 }
 
 publier() { # $1 fiche du catalogue
-  local vars nom image voie donnees memoire bases depot commit actif revue sortie ligne envbase=() id utilisateur uid empreinte secrets args dns=()
+  local vars nom image voie donnees memoire bases depot commit actif revue sortie ligne envbase=() id utilisateur uid groupe empreinte secrets args dns=() lance_par=()
   vars=$(python3 -I - "$1" "$FORCAGES" 2>&1 <<'PY'
 import datetime, json, os, re, shlex, subprocess, sys, time
 fiche, forcages = sys.argv[1], sys.argv[2]
@@ -270,6 +270,15 @@ PY
   utilisateur=$(docker image inspect -f '{{.Config.User}}' "$image")
   uid=${utilisateur%%:*}
   [[ "$uid" =~ ^[1-9][0-9]*$ ]] || { journal "$nom : l'image doit déclarer un UID numérique non root"; return 1; }
+  # UID d'un compte de la VM (murgat : 1000, celui de beaucoup d'images) : l'app tourne sous le groupe
+  # GID_APPS, qu'aucun compte n'a. Un compte de même UID et de même groupe lirait par /proc
+  # l'environnement de l'app (ses secrets) et ses fichiers. Son groupe d'origine, s'il est déclaré,
+  # reste en groupe supplémentaire (accès aux fichiers de l'image) ; essais/isolement.sh le vérifie.
+  if getent passwd "$uid" >/dev/null; then
+    lance_par=(--user "$uid:$GID_APPS")
+    groupe=${utilisateur#*:}
+    [ "$groupe" = "$utilisateur" ] || ! [[ "$groupe" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || lance_par+=(--group-add "$groupe")
+  fi
   if docker image inspect -f '{{json .Config.Labels}}' "$image" | grep -qi traefik; then
     journal "$nom : étiquette traefik interdite dans l'image"
     return 1
@@ -293,7 +302,8 @@ PY
   # shortcut: les conteneurs de base de l'app gardent le DNS ; à couvrir (base.py) si une telle app déclare une base.
   awk -v a="$nom" '$1 == a {e = 1} $1 == a && $2 == "internet" && $3 ~ /^[0-9]+$/ {i = 1} END {exit !(e && !i)}' \
     "$RACINE/parefeu-exceptions" 2>/dev/null && dns=(--dns 127.0.0.1)
-  empreinte=$({ echo "$id"; cat "$1"; [ -f "$secrets" ] && sha256sum <"$secrets"; [ -z "${dns[*]}" ] || echo "${dns[*]}"; } | sha256sum | cut -c1-16)
+  empreinte=$({ echo "$id"; cat "$1"; [ -f "$secrets" ] && sha256sum <"$secrets"; [ -z "${dns[*]}" ] || echo "${dns[*]}"
+    [ -z "${lance_par[*]}" ] || echo "${lance_par[*]}"; } | sha256sum | cut -c1-16)
   # Nouveau réseau : ses exceptions de pare-feu (parefeu-exceptions) avant le premier démarrage.
   docker network inspect "app-$nom" >/dev/null 2>&1 || { docker network create "app-$nom" >/dev/null && "$RACINE/plateforme/parefeu.sh"; }
   docker network connect "app-$nom" traefik 2>/dev/null || true
@@ -309,7 +319,7 @@ PY
     args=(--name "app-$nom" --network "app-$nom" --restart unless-stopped
       --read-only --tmpfs /tmp:rw,size=64m --cap-drop ALL --security-opt no-new-privileges
       --memory "${memoire}m" --cpus 1 --pids-limit 256 -e PORT=8080
-      --label "deployer.app=$nom" --label "deployer.empreinte=$empreinte" "${dns[@]}")
+      --label "deployer.app=$nom" --label "deployer.empreinte=$empreinte" "${dns[@]}" "${lance_par[@]}")
     [ -f "$secrets" ] && args+=(--env-file "$secrets")
     # Adresse publique de l'app ; -e l'emporte sur une valeur posée dans le tableau.
     args+=(-e "APP_URL=https://$nom.$DOMAINE_INTERNE" "${envbase[@]}")
@@ -328,6 +338,14 @@ if [ -d "$RACINE/.git" ]; then
 fi
 # Pare-feu des conteneurs à jour (parefeu-exceptions a pu changer) ; en cas d'échec, l'ancien reste.
 "$RACINE/plateforme/parefeu.sh" || { journal "pare-feu des conteneurs non mis à jour"; erreurs=1; }
+# Comptes de la VM autres que root (sessions SSH, Claude…) tenus à l'écart des apps : leurs données
+# illisibles, et pas de ptrace vers un processus qui n'est pas leur descendant (le réseau des
+# conteneurs leur est fermé par parefeu.sh, leur accès aux processus des apps par GID_APPS, plus bas).
+mkdir -p "$DONNEES" && chmod 700 "$DONNEES"
+[ -f /etc/sysctl.d/60-deployer.conf ] || echo "kernel.yama.ptrace_scope = 1" >/etc/sysctl.d/60-deployer.conf
+if [ "$(cat /proc/sys/kernel/yama/ptrace_scope 2>/dev/null || echo 0)" -lt 1 ]; then
+  sysctl -q -w kernel.yama.ptrace_scope=1 || { journal "ptrace_scope non posé"; erreurs=1; }
+fi
 
 # 2. Traefik, oauth2-proxy et réglages d'accès.
 mkdir -p "$ROUTES"
