@@ -94,6 +94,35 @@ Liste des comptes Keycloak (annuaire), pour une app qui en a besoin : variables 
 (compte de service en lecture seule de l'API d'administration de Keycloak), une fois qu'un
 administrateur a ajouté l'app à `ANNUAIRE_APPS` dans `plateforme/config.env` du dépôt deployer.
 
+Message privé dans le chat (MurgaChat), pour prévenir une personne (une facture à valider…) :
+variable `CHAT_RELAIS_URL`, fournie par la plateforme une fois qu'un administrateur a ajouté l'app à
+`CHAT_APPS` dans `plateforme/config.env` du dépôt deployer. Sans elle, l'app n'envoie rien. Ne code
+aucun autre accès au chat et ne demande aucune clé du chat. Côté serveur seulement, et jamais sur le
+chemin d'une action de l'utilisateur : un envoi raté ne doit ni la faire échouer ni arrêter l'app.
+
+```js
+async function prevenir(email, texte, lien) {  // email : un salarié ; lien : une page de l'app elle-même
+  if (!process.env.CHAT_RELAIS_URL) return 'non configuré';
+  try {
+    const r = await fetch(`${process.env.CHAT_RELAIS_URL}/message`, { method: 'POST', signal: AbortSignal.timeout(15000),
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, texte, lien }) });
+    if (r.ok) return 'envoyé';
+    const { erreur } = await r.json().catch(() => ({}));
+    console.warn(`chat : ${r.status} ${erreur || ''}`);
+    return [429, 502, 503].includes(r.status) ? 'à réessayer' : 'refusé';  // 400 : corriger le message ; 404 : pas de compte
+  } catch (e) {
+    console.warn(`chat : ${e.message}`);
+    return 'à réessayer';  // relais momentanément injoignable
+  }
+}
+// prevenir(valideur, `Facture ${numero} à valider`, `${process.env.APP_URL}/factures/${id}`);  // sans await
+```
+
+Texte court (500 caractères), sans adresse web ni HTML, sans pièce jointe ni donnée sensible : la
+personne ouvre le lien, protégé par Keycloak. Regroupe les messages (20 par heure vers une même
+personne, 100 par app, 8 envois à la fois au plus). Ce qui est « à réessayer » se réessaie plus tard
+(une file en base, par exemple), pas en boucle.
+
 Le déploiement refuse une app qui renvoie encore vers sa propre connexion, ou qui embarque une
 connexion Keycloak dans le navigateur.
 

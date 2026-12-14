@@ -154,6 +154,60 @@ un pare-feu des conteneurs en défaut (`essais/isolement.sh`, chaque jour à 6 h
 chaque démarrage, résultat dans `/var/lib/deployer/isolement.txt`). Il passe par `POST /support/deploy` du chat, avec le même secret que les alertes
 de disque du serveur TSE, rangé dans `/etc/deployer/secrets/chat.env` (`CHAT_URL`, `CHAT_TOKEN`).
 
+## Messages privés dans le chat (relais)
+
+Une app qu'un administrateur a listée dans `CHAT_APPS` (`plateforme/config.env`) peut envoyer un
+message privé à un salarié dans MurgaChat, par exemple pour lui signaler une facture à valider. Elle
+ne parle jamais au chat elle-même et n'a aucun secret : elle appelle le relais de la plateforme
+(`plateforme/relais-chat`, conteneur `deployer-relais-chat`) à l'adresse `CHAT_RELAIS_URL` que la
+plateforme lui fournit.
+
+```
+POST $CHAT_RELAIS_URL/message
+{"email": "prenom.nom@charlesmurgat.com", "texte": "Facture Dupont, 1 240 €, à valider", "lien": "https://factures.apps.charlesmurgat.com/factures/123"}
+```
+
+- **Qui écrit.** Le relais reconnaît l'app au réseau Docker par lequel elle arrive : `synchro.sh` ne
+  le branche que sur le réseau des apps de `CHAT_APPS` (alias `relais-chat`) et lui écrit la table
+  sous-réseau → app (`/var/lib/deployer/relais-chat/apps.json`). Partagent aussi ce réseau : Traefik
+  (aucune route n'y mène) et les serveurs de base de l'app.
+- **Ce qu'il refuse.** Un destinataire hors de `CHAT_DOMAINES_EMAIL` ; un texte vide ou de plus de
+  500 caractères, avec un caractère invisible ou de contrôle (catégories Unicode Cc, Cf…), ou avec ce
+  qui ressemble à une adresse web ou à du HTML ; un lien qui ne mène pas à l'app elle-même
+  (`https://<app>.<DOMAINE_INTERNE>/…`, caractères d'URL seulement, pas vers `/oauth2/`). Aucune pièce
+  jointe n'est prévue. Ce filtre est une seconde barrière : l'app peut toujours rediriger ailleurs, et
+  c'est l'affichage du chat qui doit rester sûr (plus bas).
+- **Plafonds.** Par app : 100 messages par heure, 20 par heure vers un même destinataire (une personne
+  peut donc en recevoir 20 de chaque app listée), 8 connexions à la fois (au-delà, la connexion est
+  fermée sans réponse). Un envoi que le chat n'a pas pu recevoir (502, 503, 429) ne compte pas.
+- **Réponses à l'app.** 200 envoyé ; 400 message refusé, par le relais ou le chat (raison dans
+  `erreur`) ; 403 app non listée ; 404 destinataire inconnu du chat, ou mauvaise route ; 411 ou 413
+  corps sans `Content-Length` ou de plus de 4 Ko ; 429 trop de messages (`Retry-After`) ; 502 ou 503
+  chat en erreur ou injoignable, à réessayer plus tard.
+- **Seul le relais joint le chat.** Son réseau (`deployer-relais`, pont `br-relais-chat`) ne sort que
+  vers `RELAIS_CHAT_IP:RELAIS_CHAT_PORT` (`parefeu.sh`, règle posée même avant le démarrage de
+  Docker), sans Internet ni DNS ; contrôlé chaque jour par `essais/isolement.sh`. Son journal
+  (`docker logs deployer-relais-chat`) dit quelle app écrit à qui, jamais le texte.
+- **Mise en service.** Le chat crée un jeton pour la route ci-dessous ; un administrateur le pose dans
+  `/etc/deployer/secrets/relais-chat.env` (`RELAIS_CHAT_TOKEN=…`, 600, root). La synchro suivante
+  démarre le relais (profil compose `chat`) et donne `CHAT_RELAIS_URL` aux apps listées, ce qui
+  redémarre leur conteneur. Retirer ce fichier arrête le relais.
+
+Côté chat (dépôt murgatchat), la route à créer, réservée à ce jeton (distinct de celui de
+`support-dev`) :
+
+```
+POST /relais/message
+Authorization: Bearer <RELAIS_CHAT_TOKEN>
+{"app": "factures", "email": "prenom.nom@charlesmurgat.com", "texte": "…", "lien": "https://factures.apps.charlesmurgat.com/…"}
+```
+
+Elle envoie un message privé au compte du chat qui a exactement cet e-mail (comparaison exacte, pas
+de `LIKE`), avec l'app (`app`) comme expéditeur. Le texte est affiché tel quel : HTML échappé, ni
+Markdown, ni lien automatique. Le lien est affiché en bouton, après avoir vérifié à nouveau qu'il
+commence par `https://<app>.<domaine des apps>/`. Réponses attendues : 2xx envoyé, 404 e-mail
+inconnu, 400 message refusé, 401 jeton refusé.
+
 ## Faire publier une app par Claude
 
 `GUIDE-CLAUDE.md` est la consigne à donner au Claude de la personne qui a fait l'app : il prépare

@@ -31,6 +31,11 @@ mode_prive=ip profils=""
 if [[ "$KEYCLOAK_ISSUER" != *A_RENSEIGNER* ]]; then
   [ -f "$SECRETS/oauth2-proxy.env" ] && mode_prive=keycloak profils+="auth,"
 fi
+# Relais vers le chat (plateforme/relais-chat) : démarré quand son jeton est posé (profil ajouté à
+# l'étape 2, une fois son réseau assuré).
+relais_chat=""
+[ -f "$SECRETS/relais-chat.env" ] && relais_chat=1
+TABLE_RELAIS=/var/lib/deployer/relais-chat/apps.json
 export COMPOSE_PROFILES=${profils%,}
 # Certificats Let's Encrypt dès que les identifiants OVH sont posés ; sinon certificat auto-signé.
 resolveur=""
@@ -38,9 +43,39 @@ resolveur=""
 
 ecrire() { # $1 fichier ; contenu sur l'entrée standard ; n'écrit que s'il change (Traefik recharge à chaque écriture)
   local tmp
-  tmp=$(mktemp "$ROUTES/.tmp.XXXXXX")
+  tmp=$(mktemp "$(dirname "$1")/.tmp.XXXXXX")
   cat >"$tmp"
   if cmp -s "$tmp" "$1"; then rm -f "$tmp"; else chmod 644 "$tmp" && mv "$tmp" "$1"; fi
+}
+
+# Relais vers le chat : branché sur le réseau des apps de CHAT_APPS, et d'elles seules (alias
+# relais-chat), débranché des autres. Il reconnaît l'app qui lui écrit à son sous-réseau, d'après la
+# table écrite ici (il n'a pas accès à Docker), avant tout branchement : un réseau n'y est jamais
+# rattaché à une app qu'il ne sert plus. Appelé juste après compose, qui le recrée sans branchement,
+# et après le retrait des apps (étape 4 bis).
+relais_branchements() {
+  local branches reseau nom sous_reseau table="" brancher=() debrancher=()
+  docker inspect deployer-relais-chat >/dev/null 2>&1 || return 0
+  branches=" $(docker inspect -f '{{range $r, $v := .NetworkSettings.Networks}}{{$r}} {{end}}' deployer-relais-chat) "
+  for reseau in $(docker network ls --format '{{.Name}}'); do
+    [[ "$reseau" == app-* ]] || continue
+    nom=${reseau#app-}
+    if [[ " ${CHAT_APPS:-} " == *" $nom "* ]]; then
+      for sous_reseau in $(docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' "$reseau"); do
+        table+="${table:+,}\"$sous_reseau\": \"$nom\""
+      done
+      [[ "$branches" == *" $reseau "* ]] || brancher+=("$reseau")
+    elif [[ "$branches" == *" $reseau "* ]]; then
+      debrancher+=("$reseau")
+    fi
+  done
+  echo "{$table}" | ecrire "$TABLE_RELAIS"
+  for reseau in "${debrancher[@]}"; do
+    docker network disconnect "$reseau" deployer-relais-chat >/dev/null || { journal "${reseau#app-} : relais vers le chat non débranché"; erreurs=1; }
+  done
+  for reseau in "${brancher[@]}"; do
+    docker network connect --alias relais-chat "$reseau" deployer-relais-chat >/dev/null || { journal "${reseau#app-} : relais vers le chat non branché"; erreurs=1; }
+  done
 }
 
 tls() { # $1 zone couverte par un certificat générique
@@ -169,7 +204,7 @@ construire() { # $1 nom, $2 dépôt GitHub, $3 commit, $4 image à produire
 }
 
 publier() { # $1 fiche du catalogue
-  local vars nom image voie donnees memoire bases depot commit actif revue sortie ligne envbase=() id utilisateur uid groupe groupes empreinte secrets args dns=() lance_par=()
+  local vars nom image voie donnees memoire bases depot commit actif revue sortie ligne envbase=() id utilisateur uid groupe groupes empreinte secrets args dns=() lance_par=() chat=()
   vars=$(python3 -I - "$1" "$FORCAGES" 2>&1 <<'PY'
 import datetime, json, os, re, shlex, subprocess, sys, time
 fiche, forcages = sys.argv[1], sys.argv[2]
@@ -305,8 +340,12 @@ PY
   # shortcut: les conteneurs de base de l'app gardent le DNS ; à couvrir (base.py) si une telle app déclare une base.
   awk -v a="$nom" '$1 == a {e = 1} $1 == a && $2 == "internet" && $3 ~ /^[0-9]+$/ {i = 1} END {exit !(e && !i)}' \
     "$RACINE/parefeu-exceptions" 2>/dev/null && dns=(--dns 127.0.0.1)
+  # Relais vers le chat : son adresse pour une app qu'un administrateur a listée (CHAT_APPS), une fois
+  # le relais en service ; il est branché sur le réseau de l'app plus bas (étape 4 bis).
+  chat=()
+  [ -n "$relais_chat" ] && [[ " ${CHAT_APPS:-} " == *" $nom "* ]] && chat=(-e "CHAT_RELAIS_URL=http://relais-chat:8080")
   empreinte=$({ echo "$id"; cat "$1"; [ -f "$secrets" ] && sha256sum <"$secrets"; [ -z "${dns[*]}" ] || echo "${dns[*]}"
-    [ -z "${lance_par[*]}" ] || echo "${lance_par[*]}"; } | sha256sum | cut -c1-16)
+    [ -z "${lance_par[*]}" ] || echo "${lance_par[*]}"; [ -z "${chat[*]}" ] || echo "${chat[*]}"; } | sha256sum | cut -c1-16)
   # Nouveau réseau : ses exceptions de pare-feu (parefeu-exceptions) avant le premier démarrage.
   docker network inspect "app-$nom" >/dev/null 2>&1 || { docker network create "app-$nom" >/dev/null && "$RACINE/plateforme/parefeu.sh"; }
   docker network connect "app-$nom" traefik 2>/dev/null || true
@@ -325,7 +364,7 @@ PY
       --label "deployer.app=$nom" --label "deployer.empreinte=$empreinte" "${dns[@]}" "${lance_par[@]}")
     [ -f "$secrets" ] && args+=(--env-file "$secrets")
     # Adresse publique de l'app ; -e l'emporte sur une valeur posée dans le tableau.
-    args+=(-e "APP_URL=https://$nom.$DOMAINE_INTERNE" "${envbase[@]}")
+    args+=(-e "APP_URL=https://$nom.$DOMAINE_INTERNE" "${envbase[@]}" "${chat[@]}")
     if [ -n "$donnees" ]; then
       args+=(-v "$DONNEES/$nom/data:/data")
     fi
@@ -457,11 +496,25 @@ $sortie_tableau
         servers:
           - url: "http://deployer-tableau:8080"
 EOF
-# Empreinte du code du tableau : quand un pull le change, compose recrée le conteneur, qui le relit
-# (python ne relit pas tableau.py tout seul ; index.html, lui, est relu à chaque requête).
+# Réseau du relais vers le chat, créé ici (compose le déclare externe) avec un pont nommé :
+# parefeu.sh lui ferme tout sauf le chat sans avoir à demander son identifiant à Docker. Sans lui,
+# pas de profil « chat » : compose refuserait de démarrer tous les services de la plateforme.
+mkdir -p /var/lib/deployer/relais-chat && chmod 755 /var/lib/deployer/relais-chat
+if [ -n "$relais_chat" ]; then
+  if docker network inspect deployer-relais >/dev/null 2>&1 ||
+    docker network create -o com.docker.network.bridge.name=br-relais-chat deployer-relais >/dev/null; then
+    COMPOSE_PROFILES+="${COMPOSE_PROFILES:+,}chat"
+  else
+    journal "réseau du relais vers le chat non créé : relais arrêté"; erreurs=1; relais_chat=""
+  fi
+fi
+# Empreinte du code du tableau et du relais : quand un pull le change, compose recrée le conteneur,
+# qui le relit (python ne relit pas son code tout seul ; index.html, lui, est relu à chaque requête).
 TABLEAU_CODE=$(cat "$RACINE"/plateforme/tableau/*.py | sha256sum | cut -c1-16) \
+RELAIS_CODE=$(cat "$RACINE"/plateforme/relais-chat/*.py | sha256sum | cut -c1-16) \
   docker compose --env-file "$RACINE/plateforme/config.env" -f "$RACINE/plateforme/compose.yml" up -d --quiet-pull --remove-orphans >/dev/null 2>&1 ||
-  { journal "Traefik ou oauth2-proxy ne démarre pas"; erreurs=1; }
+  { journal "un service de la plateforme (Traefik, oauth2-proxy, tableau, relais) ne démarre pas"; erreurs=1; }
+[ -z "$relais_chat" ] || relais_branchements
 
 # 3. Chaque app du catalogue ; une app en erreur ne bloque pas les autres.
 for fiche in "$RACINE"/catalogue/*.json; do
@@ -478,6 +531,7 @@ for nom in $(docker ps -a --filter label=deployer.app --format '{{.Label "deploy
   case "$voulues" in *" $nom "*) continue ;; esac
   docker rm -f "app-$nom" >/dev/null
   docker network disconnect "app-$nom" traefik 2>/dev/null
+  docker network disconnect "app-$nom" deployer-relais-chat 2>/dev/null
   docker network rm "app-$nom" >/dev/null 2>&1
   journal "$nom : retirée (données gardées dans $DONNEES/$nom)"
 done
@@ -489,6 +543,15 @@ for f in "$ROUTES"/app-*.yml; do
   nom=$(basename "$f" .yml)
   case "$voulues" in *" ${nom#app-} "*) ;; *) rm -f "$f" ;; esac
 done
+
+# 4 bis. Relais vers le chat : rebranché sans les apps retirées. Jeton retiré : compose n'arrête pas
+#    un service dont le profil est éteint, on l'arrête ici, et sa table est vidée.
+if [ -n "$relais_chat" ]; then
+  relais_branchements
+elif docker inspect deployer-relais-chat >/dev/null 2>&1; then
+  docker rm -f deployer-relais-chat >/dev/null && journal "relais vers le chat arrêté (jeton retiré ou réseau absent)"
+fi
+[ -n "$relais_chat" ] || echo "{}" | ecrire "$TABLE_RELAIS"
 
 # 5. Nouvelles versions : un nouveau commit sur le dépôt d'une app est signalé au tableau, où qui la
 #    gère la met en ligne d'un clic (rien ne part tout seul).
