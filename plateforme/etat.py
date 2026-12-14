@@ -349,6 +349,18 @@ def depots():  # dépôts que le serveur peut déployer (jeton de lecture), relu
     return liste
 
 
+def depots_retires():  # dépôts des apps supprimées (registre des noms de synchro.sh) : leurs données restent sur le serveur
+    liste = set()
+    for chemin in glob.glob("/var/lib/deployer/noms/*"):
+        nom = os.path.basename(chemin)
+        if not os.path.exists(os.path.join(RACINE, "catalogue", f"{nom}.json")):
+            try:
+                liste.add(open(chemin).read().strip())
+            except OSError:
+                pass
+    return sorted(d for d in liste if d)
+
+
 # Publication arrêtée : ce relevé tourne sur son propre minuteur, il voit donc la synchronisation
 # ne plus finir de passage (minuteur arrêté, script cassé…) et prévient support-dev, puis la reprise.
 def surveiller_publication():
@@ -383,6 +395,7 @@ with open(temporaire, "w") as f:
     json.dump({"genere": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
                "apps": apps, "plateforme": plateforme, "evenements": evenements[::-1],
                "serveur": serveur, "reglages": reglages,
-               "deploiements": deploiements(), "depots": depots()}, f, ensure_ascii=False)
+               "deploiements": deploiements(), "depots": depots(),
+               "depots_retires": depots_retires()}, f, ensure_ascii=False)
 os.chmod(temporaire, 0o644)
 os.replace(temporaire, SORTIE)

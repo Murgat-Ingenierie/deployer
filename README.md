@@ -15,7 +15,8 @@ Stratégie : [document partagé](https://claude.ai/artifact/5SdrWhAVJyC9ZmNaBusm
 
 1. L'app est dans un dépôt GitHub, par exemple `claude-murgat/heure-beaufort`.
 2. Dans le [tableau de bord](https://tableau.apps.charlesmurgat.com/#/deployer), bouton **Déployer une app**
-   (tout compte Keycloak), ou sur GitHub [Actions → Déployer une app](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/deployer.yml),
+   (tout compte Keycloak pour une nouvelle app d'un dépôt `claude-murgat/…` ; une app déjà publiée, seulement
+   son gestionnaire et les administrateurs), ou sur GitHub [Actions → Déployer une app](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/deployer.yml),
    **Run workflow** : saisir le nom du dépôt, valider. L'app est sur
    `https://<nom du dépôt>.apps.charlesmurgat.com`, toujours derrière Keycloak (depuis Internet, sans
    VPN) : pour tous les comptes, ou ceux que choisit la personne qui la gère (voir Tableau de bord).
