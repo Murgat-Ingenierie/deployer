@@ -483,7 +483,8 @@ for f in "$ROUTES"/app-*.yml; do
   case "$voulues" in *" ${nom#app-} "*) ;; *) rm -f "$f" ;; esac
 done
 
-# 5. Mises à jour automatiques : un nouveau commit sur le dépôt d'une app relance son déploiement.
+# 5. Nouvelles versions : un nouveau commit sur le dépôt d'une app est signalé au tableau, où qui la
+#    gère la met en ligne d'un clic (rien ne part tout seul).
 python3 -I "$RACINE/plateforme/surveiller.py" || erreurs=1
 # Annonces dans le salon support-dev du chat : app en ligne, échec.
 python3 -I "$RACINE/plateforme/alertes.py" || erreurs=1

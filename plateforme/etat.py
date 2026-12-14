@@ -219,9 +219,11 @@ for chemin in sorted(glob.glob(os.path.join(RACINE, "catalogue", "*.json"))):
         pass
     if "gestionnaire" not in app:  # par défaut : qui l'a déployée depuis le tableau quand elle était nouvelle
         app["gestionnaire"] = deployeurs.get(str(fiche.get("depot") or "").lower())
-    try:  # nouvelle version repérée sur GitHub, en cours de déploiement (surveiller.py)
+    try:  # nouvelle version repérée sur GitHub, à mettre en ligne d'un clic (surveiller.py)
         suivi = json.load(open(f"/var/lib/deployer/auto/{nom}.json"))
-        if suivi.get("commit") != fiche.get("commit") and not suivi.get("preparation"):
+        # Commit de préparation du bouton : sa fiche arrive dans les minutes qui suivent ; au-delà
+        # de 30 minutes, le déploiement s'est arrêté en route et la version reste à mettre en ligne.
+        if suivi.get("commit") != fiche.get("commit") and (not suivi.get("preparation") or time.time() - suivi.get("quand", 0) > 1800):
             app["nouvelle_version"] = {"commit": suivi["commit"], "quand": suivi["quand"]}
     except (OSError, ValueError, KeyError):
         pass

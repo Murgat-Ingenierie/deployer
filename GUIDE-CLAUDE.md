@@ -315,15 +315,17 @@ reste celui qui tourne :
 - Avec Claude Code, connecté au compte claude-murgat :
   `gh repo create claude-murgat/<nom> --private --source . --push`.
 - Messages de commit courts et clairs, en français.
-- Pour une mise à jour : pousser sur le même dépôt ; la plateforme redéploie d'elle-même.
+- Pour une mise à jour : pousser sur le même dépôt, puis la personne qui gère l'app la met en
+  ligne d'un clic dans le tableau de bord (rien ne part tout seul).
 
 ## 6. Dire à la personne ce qui reste à faire
 
-1. **Déployer** : une app déjà en ligne se redéploie à chaque push sur son dépôt, base comprise
-   (rien à lancer). Le premier déploiement d'une nouvelle app se lance dans le tableau de bord,
+1. **Déployer** : le premier déploiement d'une nouvelle app se lance dans le tableau de bord,
    https://tableau.apps.charlesmurgat.com/#/deployer, par la personne, connectée avec son compte
-   Keycloak (tout compte peut déployer) : elle gère ensuite l'app (qui peut l'ouvrir, pause,
-   suppression, réglages). Le compte `claude-murgat` n'a que la lecture sur
+   Keycloak (tout compte peut déployer une nouvelle app d'un dépôt `claude-murgat/…`) : elle gère
+   ensuite l'app (mises à jour, qui peut l'ouvrir, pause, suppression, réglages). Une app déjà en
+   ligne ne se redéploie pas toute seule : après un push, la personne qui la gère clique « Mettre
+   en ligne la nouvelle version » dans sa page du tableau (base comprise). Le compte `claude-murgat` n'a que la lecture sur
    `Murgat-Ingenierie/deployer` (l'écriture y donnerait la main sur le serveur) : il ne lance rien.
    Un compte GitHub administrateur peut aussi le lancer :
    `gh workflow run deployer.yml -R Murgat-Ingenierie/deployer -f depot=claude-murgat/<nom>`,
@@ -341,5 +343,7 @@ reste celui qui tourne :
 3. **Les données** : elles sont dans `base_initiale`, chargées au déploiement ; pour les
    remplacer plus tard, change `recharger_base` et pousse (partie 3). Seules des données
    personnelles sensibles passent par le tableau (la personne qui gère l'app, ou un administrateur).
-4. **Mettre à jour** plus tard : pousser les changements sur le même dépôt, c'est tout. La
-   plateforme repère le nouveau commit et redéploie l'app d'elle-même en 5 à 10 minutes.
+4. **Mettre à jour** plus tard : pousser les changements sur le même dépôt. La plateforme repère
+   le nouveau commit et l'affiche dans le tableau ; la personne qui gère l'app clique « Mettre en
+   ligne la nouvelle version » dans sa page : en ligne 5 à 10 minutes plus tard. Dis-le-lui : sans
+   ce clic, l'ancienne version reste en ligne.

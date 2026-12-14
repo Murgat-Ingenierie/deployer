@@ -466,7 +466,7 @@
   function phraseEtat(app) {
     if (app.forcage === 'supprimer') return ['Supprimée', "Arrêtée tout de suite ; elle quitte la liste dès que GitHub a enregistré la suppression."];
     if (!app.active) return ['En pause', app.revue_depassee
-      ? "Sa date de revue est passée : la plateforme l'a mise en pause. Une mise à jour (« Déployer une app ») la remet en ligne pour 6 mois. Rien n'est effacé."
+      ? "Sa date de revue est passée : la plateforme l'a mise en pause. « Remettre en ligne pour 6 mois », dans sa page, la redéploie. Rien n'est effacé."
       : "Mise en pause depuis le tableau de bord. Rien n'est effacé."];
     if (app.sante === 'ok') return ['En ligne', ''];
     if (app.sante === 'absente') return ['Pas démarrée', "Le serveur n'a pas pu la lancer : la raison est dans l'historique."];
@@ -491,14 +491,16 @@
   }
   const manquantes = app => (app.variables || []).filter(v => v.obligatoire && !(app.renseignees || []).includes(v.nom)).map(v => v.nom);
   const phraseManque = noms => `À renseigner : ${noms.join(', ')}. Sans ${noms.length > 1 ? 'ces réglages' : 'ce réglage'}, l'app ne peut pas fonctionner (page de l'app, « Clés et réglages »).`;
-  // Nouvelle version poussée sur GitHub et redéployée toute seule : affichée pendant une heure au plus.
-  // Effacée par surveiller.py dès que la version est en ligne : encore là après 20 minutes, c'est un échec.
+  // Nouvelle version poussée sur GitHub (surveiller.py) : rien ne part tout seul, qui gère l'app la met
+  // en ligne d'un clic, dans sa page. Effacée dès que cette version est en ligne.
   const nouvelle = app => Boolean(app.nouvelle_version);
-  const phraseNouvelle = app => {
-    const age = Date.now() / 1000 - app.nouvelle_version.quand;
-    return age < 1200 ? `Nouvelle version repérée sur GitHub il y a ${duree(age)} : déploiement automatique en cours (5 à 10 minutes).`
-      : `Nouvelle version repérée sur GitHub il y a ${duree(age)}, pas encore en ligne : le déploiement automatique n'a pas abouti (détail dans « Déployer une app », Déploiements récents, et dans le salon support-dev).`;
-  };
+  const phraseNouvelle = app => `Nouvelle version sur GitHub depuis ${duree(Date.now() / 1000 - app.nouvelle_version.quand)}, pas encore en ligne`
+    + (app.peut_gerer ? " : bouton « Mettre en ligne la nouvelle version » dans la page de l'app." : ` : ${app.gestionnaire ? `${app.gestionnaire}, qui la gère,` : 'un administrateur'} la met en ligne depuis le tableau.`);
+  // Mise à jour d'une app depuis sa page : le bouton « Déployer », suivi en direct dans « Déployer une app ».
+  function mettreEnLigne(app) {
+    location.hash = '#/deployer';
+    deployer(app.depot);
+  }
   const phraseDemande = d => `${VERBES[d.action].demande} il y a ${duree(depuis(d.quand))}. Le serveur l'applique dans quelques secondes.`;
   const phraseRevue = r => `À revoir avant le ${r.date} (dans ${pluriel(Math.max(r.jours, 0), 'jour')}) : sans mise à jour d'ici là, l'app sera mise en pause.`;
 
@@ -613,6 +615,16 @@
         ? "La pause arrête l'app sans rien effacer ; elle tient même si l'app est mise à jour. La suppression la retire de la plateforme ; ses données restent sur le serveur."
         : app.revue_depassee ? "L'app est en pause : sa date de revue est passée. Une mise à jour la remet en ligne ; la suppression la retire, ses données restent sur le serveur."
         : "L'app est en pause. Elle peut être remise en ligne, ou supprimée ; ses données restent sur le serveur."));
+      if (app.depot && etat.moi.actions_directes) {
+        const neuve = nouvelle(app);
+        gerer.append(el('p', { class: 'note' }, neuve
+          ? `La version poussée sur GitHub n'est pas en ligne : elle passe d'abord la recherche de secrets et la vérification, en 5 à 10 minutes.${app.active ? '' : " L'app reste en pause."}`
+          : "Le code en ligne est le dernier de GitHub. Redéployer le reprend tel quel (après un échec, par exemple)."),
+          el('div', { class: 'gerer' },
+            el('button', { type: 'button', class: neuve || app.revue_depassee ? 'bouton bouton--plein' : 'bouton', dataset: { cle: 'mettre-en-ligne' }, onclick: () => mettreEnLigne(app) },
+              neuve ? 'Mettre en ligne la nouvelle version' : app.revue_depassee ? 'Remettre en ligne pour 6 mois' : 'Redéployer'),
+            neuve && app.commit ? lienExterne(`https://github.com/${app.depot}/compare/${app.commit}...${app.nouvelle_version.commit}`, 'Voir les changements', { class: 'bouton' }) : null));
+      }
       if (demande) gerer.append(el('p', { class: 'avertissement' }, 'Une demande est déjà en cours pour cette app.'));
       else gerer.append(el('div', { class: 'gerer' },
         app.revue_depassee ? null : el('button', { type: 'button', class: 'bouton', dataset: { cle: 'pause' }, onclick: () => confirmer(app, app.active ? 'desactiver' : 'reactiver') },
@@ -1255,9 +1267,9 @@
           el('li', {}, 'Resource owner : Murgat-Ingenierie ; Repository access : seulement le dépôt deployer.'),
           el('li', {}, 'Permissions : Actions, en lecture et écriture. Expiration : 1 an.'),
           el('li', {}, 'Le transmettre à un référent, qui le pose sur le serveur (fichier /etc/deployer/secrets/tableau.env).'))],
-      [r.mises_a_jour_auto, 'Mises à jour automatiques', r.mises_a_jour_auto
-        ? "Un envoi sur le dépôt d'une app la redéploie toute seule en 5 à 10 minutes, sans rien à valider."
-        : "Pas branchées : sans le jeton du tableau, chaque mise à jour se fait avec le bouton « Déployer »."],
+      [r.mises_a_jour_auto, 'Mises à jour des apps', r.mises_a_jour_auto
+        ? "Un envoi sur le dépôt d'une app est signalé dans le tableau ; rien ne part tout seul : qui la gère la met en ligne d'un clic, dans sa page."
+        : "Pas branchées : sans le jeton du tableau, une nouvelle version est signalée, mais se met en ligne par GitHub (Actions, « Déployer une app »)."],
       [r.chat === 'ok', 'Alertes dans le chat (salon support-dev)', chat[r.chat]
         || (r.chat ? `Le chat répond par une erreur (${r.chat}).` : "Pas branchées : il manque l'adresse et le secret du chat (/etc/deployer/secrets/chat.env).")],
       [!manquent.length, 'Clés des apps', manquent.length

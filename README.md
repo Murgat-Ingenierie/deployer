@@ -90,10 +90,12 @@ l'hyperviseur, type de processeur de la VM sur `host`, puis redémarrage de la V
 
 ## Mettre à jour une app
 
-Pousser les changements sur le dépôt de l'app (branche principale) suffit : toutes les 5 minutes,
-le serveur regarde si le dépôt de chaque app a un nouveau commit et relance alors le bouton
-« Déployer » pour elle (`plateforme/surveiller.py`). Le tableau affiche « Nouvelle version repérée » ;
-la nouvelle version est en ligne 5 à 10 minutes après l'envoi. Le bouton reste utilisable à la main.
+Pousser les changements sur le dépôt de l'app (branche principale), puis la mettre en ligne d'un
+clic : toutes les 5 minutes, le serveur regarde si le dépôt de chaque app a un nouveau commit
+(`plateforme/surveiller.py`) et le tableau affiche « Nouvelle version sur GitHub ». Rien ne part
+tout seul : dans la page de l'app, son gestionnaire (ou un administrateur) clique « Mettre en ligne
+la nouvelle version » (lien « Voir les changements » à côté), ce qui relance le bouton « Déployer » ;
+elle est en ligne 5 à 10 minutes plus tard. Une app en pause le reste après une mise à jour.
 
 ## Connexion Keycloak dans une app
 
