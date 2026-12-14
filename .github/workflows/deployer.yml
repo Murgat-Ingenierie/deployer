@@ -46,17 +46,9 @@ jobs:
           echo "APP=$app" >>"$GITHUB_ENV"
 
       - name: Chercher des secrets dans le code
-        run: |
-          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tgz" https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
-          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c --quiet
-          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
-          # Avant Claude : ce qu'il écrit ensuite ne peut pas désactiver la recherche.
-          if ! "$RUNNER_TEMP/gitleaks" dir "$APP" --redact --no-banner --verbose --report-format json --report-path "$RUNNER_TEMP/fuites.json"; then
-            fuites=$(jq -r --arg app "$APP/" '[.[] | "\(.RuleID) dans \(.File | ltrimstr($app)), ligne \(.StartLine)"] | "\(length) trouvé(s) : " + (.[:3] | join(" ; "))' "$RUNNER_TEMP/fuites.json" 2>/dev/null || echo "détail dans le journal")
-            echo "::error::Secret écrit dans le code, ${fuites//%/%25}. Le retirer du code (et le changer chez son fournisseur), puis le coller dans le tableau."
-            echo "## Un secret (mot de passe, clé d'API…) semble écrit dans le code : le détail, masqué, est dans le journal de cette étape. Retire-le du code et demande à un référent de le poser sur la VM, puis relance." >>"$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
+        # Avant Claude : ce qu'il écrit ensuite ne peut pas désactiver la recherche. Règles de la
+        # plateforme seulement (gitleaks.toml) : rien dans l'app ne peut la faire taire.
+        run: ./chercher_secrets.sh "$APP" avant
 
       - name: Claude prépare l'app
         env:
@@ -80,6 +72,8 @@ jobs:
 
       - name: Vérification indépendante
         run: |
+          # Ce que Claude a écrit passe à son tour la recherche de secrets (clé d'API recopiée…).
+          ./chercher_secrets.sh "$APP" apres
           set -o pipefail # sans lui, le code de sortie serait celui de tee et un échec passerait
           if ! ./verifier.sh "$APP" 2>&1 | tee "$RUNNER_TEMP/verif.txt"; then
             raison=$(tail -n 1 "$RUNNER_TEMP/verif.txt")

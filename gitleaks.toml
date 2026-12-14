@@ -1,0 +1,7 @@
+# Règles de gitleaks imposées par la plateforme (deployer.yml, --config) : celles de gitleaks, sans
+# exception. Sans --config, un .gitleaks.toml posé dans le dépôt de l'app remplaçait ces règles et
+# pouvait tout exclure. Une fausse alerte se règle ici, par un administrateur, jamais dans l'app.
+title = "deployer"
+
+[extend]
+useDefault = true
