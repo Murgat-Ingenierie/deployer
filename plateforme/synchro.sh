@@ -167,7 +167,7 @@ construire() { # $1 nom, $2 dépôt GitHub, $3 commit, $4 image à produire
 }
 
 publier() { # $1 fiche du catalogue
-  local vars nom image voie donnees memoire bases depot commit actif sortie ligne envbase=() id utilisateur uid empreinte secrets args dns=()
+  local vars nom image voie donnees memoire bases depot commit actif revue sortie ligne envbase=() id utilisateur uid empreinte secrets args dns=()
   vars=$(python3 -I - "$1" "$FORCAGES" 2>&1 <<'PY'
 import datetime, json, os, re, shlex, subprocess, sys, time
 fiche, forcages = sys.argv[1], sys.argv[2]
@@ -227,8 +227,9 @@ try:
     revue = datetime.date.fromisoformat(f.get("revue_avant", ""))
 except ValueError:
     refus("revue_avant doit être une date AAAA-MM-JJ")
-if revue < datetime.date.today():
-    refus(f"date de revue dépassée ({revue})")
+# Date de revue dépassée : l'app passe en pause (fiche et données gardées) ; un redéploiement la
+# remet en ligne pour 6 mois. Une demande « Remettre en ligne » du tableau n'y suffit pas.
+revue_depassee = revue < datetime.date.today()
 actif = f.get("active") is not False
 # Pause, remise en ligne ou suppression demandée au tableau : appliquée tout de suite, jusqu'à ce que
 # le catalogue dise la même chose (GitHub l'enregistre en parallèle) ; 15 minutes au plus, au cas où.
@@ -244,11 +245,17 @@ try:
         actif = voulu
 except (OSError, ValueError, KeyError, AttributeError, TypeError):
     pass
+if revue_depassee:
+    actif = False
 print(f"nom={nom} voie={voie} donnees={'1' if f['donnees'] else ''} memoire={memoire} bases={shlex.quote(' '.join(bases))} image={shlex.quote(image)} depot={shlex.quote(depot)} commit={shlex.quote(commit)}"
-      f" actif={'1' if actif else ''}")
+      f" actif={'1' if actif else ''} revue={shlex.quote(revue.isoformat() if revue_depassee else '')}")
 PY
   ) || { journal "refusée : $vars"; return 1; }
   eval "$vars"
+  # Annoncé une fois, au passage qui l'arrête (alertes.py) ; l'étape 4 retire le conteneur.
+  if [ -n "$revue" ] && docker inspect "app-$nom" >/dev/null 2>&1; then
+    journal "$nom : en pause, date de revue dépassée ($revue) : un redéploiement la remet en ligne"
+  fi
   [ -n "$actif" ] || return 0 # en pause (ou suppression demandée) : retirée, fiche et données gardées
   voulues+="$nom "
   # Route d'abord : un retrait d'accès s'applique même quand la nouvelle version ne se construit pas.

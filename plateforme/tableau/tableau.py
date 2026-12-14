@@ -110,7 +110,8 @@ def statut_app(a):
     fiche = {"app": a["nom"], "url": a.get("url"),
              "version": image.rsplit(":", 1)[1] if image.startswith(f"local/{a['nom']}:") else None}
     if not a.get("active"):
-        return {**fiche, "statut": "pause", "message": "En pause, depuis le tableau de bord"}
+        return {**fiche, "statut": "pause", "message": "En pause : date de revue dépassée, à redéployer" if a.get("revue_depassee")
+                else "En pause, depuis le tableau de bord"}
     if a.get("etat") != "running":
         return {**fiche, "statut": "panne", "message": f"Arrêtée (conteneur {a.get('etat') or 'absent'})"}
     arretees = [f"{b['moteur']} ({b['etat']})" for b in a.get("bases") or [] if b.get("etat") not in (None, "running")]

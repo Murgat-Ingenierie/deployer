@@ -194,7 +194,14 @@ for chemin in sorted(glob.glob(os.path.join(RACINE, "catalogue", "*.json"))):
             forcage, actif = demande.get("action"), voulu
     except (OSError, ValueError, KeyError, AttributeError, TypeError):
         pass
-    app = {"nom": nom, "url": f"https://{hote}", "voie": voie, "active": actif, "forcage": forcage,
+    # Même règle que synchro.sh : date de revue dépassée, l'app est en pause jusqu'à un redéploiement.
+    try:
+        revue_depassee = datetime.date.fromisoformat(fiche.get("revue_avant") or "") < datetime.date.today()
+    except (TypeError, ValueError):
+        revue_depassee = False
+    if revue_depassee:
+        actif = False
+    app = {"nom": nom, "url": f"https://{hote}", "voie": voie, "active": actif, "forcage": forcage, "revue_depassee": revue_depassee,
            "proprietaire": fiche.get("proprietaire"), "depot": fiche.get("depot"), "commit": fiche.get("commit"),
            "revue_avant": fiche.get("revue_avant"), "donnees": fiche.get("donnees"), "base": fiche.get("base")}
     # Réglages attendus (fiche) et ceux déjà posés sur le serveur : les noms seulement, jamais les valeurs.

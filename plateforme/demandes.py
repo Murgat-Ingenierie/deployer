@@ -122,7 +122,11 @@ for chemin in glob.glob(f"{DEMANDES}/*.json"):
 
 if appliquees:
     # Une publication déjà en cours a pu passer l'app avant la demande : on en relance une derrière.
-    if subprocess.run(["systemctl", "is-active", "--quiet", "deployer-synchro.service"]).returncode == 0:
+    # Service « oneshot » : pendant un passage il est « activating » (is-active répond non), et un
+    # « start » s'y rattache puis rend la main à sa fin ; le second en lance un nouveau.
+    etat = subprocess.run(["systemctl", "show", "-P", "ActiveState", "deployer-synchro.service"],
+                          capture_output=True, text=True).stdout.strip()
+    if etat in ("activating", "active", "reloading", "deactivating"):
         subprocess.run(["systemctl", "start", "deployer-synchro.service"])
     subprocess.run(["systemctl", "start", "deployer-synchro.service"])
     subprocess.run(["systemctl", "start", "deployer-etat.service"])

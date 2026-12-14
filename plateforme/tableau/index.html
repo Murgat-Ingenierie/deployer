@@ -465,7 +465,9 @@
   const classer = app => (!app.active ? 'pause' : app.sante === 'ok' ? 'ok' : 'panne');
   function phraseEtat(app) {
     if (app.forcage === 'supprimer') return ['Supprimée', "Arrêtée tout de suite ; elle quitte la liste dès que GitHub a enregistré la suppression."];
-    if (!app.active) return ['En pause', "Mise en pause depuis le tableau de bord. Rien n'est effacé."];
+    if (!app.active) return ['En pause', app.revue_depassee
+      ? "Sa date de revue est passée : la plateforme l'a mise en pause. Une mise à jour (« Déployer une app ») la remet en ligne pour 6 mois. Rien n'est effacé."
+      : "Mise en pause depuis le tableau de bord. Rien n'est effacé."];
     if (app.sante === 'ok') return ['En ligne', ''];
     if (app.sante === 'absente') return ['Pas démarrée', "Le serveur n'a pas pu la lancer : la raison est dans l'historique."];
     if (app.sante === 'ne répond pas') return ['En panne', "L'app ne répond plus."];
@@ -498,7 +500,7 @@
       : `Nouvelle version repérée sur GitHub il y a ${duree(age)}, pas encore en ligne : le déploiement automatique n'a pas abouti (détail dans « Déployer une app », Déploiements récents, et dans le salon support-dev).`;
   };
   const phraseDemande = d => `${VERBES[d.action].demande} il y a ${duree(depuis(d.quand))}. Le serveur l'applique dans quelques secondes.`;
-  const phraseRevue = r => `À revoir avant le ${r.date} (dans ${pluriel(Math.max(r.jours, 0), 'jour')}) : sans redéploiement, l'app sera retirée.`;
+  const phraseRevue = r => `À revoir avant le ${r.date} (dans ${pluriel(Math.max(r.jours, 0), 'jour')}) : sans mise à jour d'ici là, l'app sera mise en pause.`;
 
   // Morceaux communs à toutes les sections.
   function phrase(titre, detail, ton = '') {
@@ -571,7 +573,7 @@
       el('p', { class: 'app__nom' }, el('a', { href: lienPage, dataset: { cle: `nom-${app.nom}` } }, app.nom)),
       el('p', { class: 'ligne' }, el('span', { class: 'etat' }, `${mot}.`), ' ', explication || resumeApp(app)),
       demande ? el('p', { class: 'ligne avertissement' }, phraseDemande(demande)) : null,
-      r && r.jours <= 30 ? el('p', { class: 'ligne avertissement' }, phraseRevue(r)) : null,
+      r && r.jours <= 30 && !app.revue_depassee ? el('p', { class: 'ligne avertissement' }, phraseRevue(r)) : null,
       manquantes(app).length ? el('p', { class: 'ligne avertissement' }, phraseManque(manquantes(app))) : null,
       nouvelle(app) ? el('p', { class: 'ligne avertissement' }, phraseNouvelle(app)) : null,
       app.active && mem ? el('p', { class: 'ligne petit' }, `Mémoire : ${taille(mem.usage)} sur ${taille(mem.limite)}`,
@@ -596,7 +598,7 @@
     tete.dataset.etat = etatApp;
     tete.append(el('p', {}, el('span', { class: 'etat' }, `${mot}.`), ' ', explication || resumeApp(app)),
       demande ? el('p', { class: 'avertissement' }, phraseDemande(demande)) : '',
-      r && r.jours <= 30 ? el('p', { class: 'avertissement' }, phraseRevue(r)) : '',
+      r && r.jours <= 30 && !app.revue_depassee ? el('p', { class: 'avertissement' }, phraseRevue(r)) : '',
       manquantes(app).length ? el('p', { class: 'avertissement' }, phraseManque(manquantes(app))) : '',
       nouvelle(app) ? el('p', { class: 'avertissement' }, phraseNouvelle(app)) : '');
     if (etatApp !== 'pause' && app.sante !== 'absente' && app.peut_ouvrir) {
@@ -608,11 +610,12 @@
       gerer.append(el('p', { class: 'note' }, "Suppression en cours : l'app est déjà arrêtée."));
     } else if (app.peut_gerer) {
       gerer.append(el('p', { class: 'note' }, app.active
-        ? "La pause arrête l'app sans rien effacer. La suppression la retire de la plateforme ; ses données restent sur le serveur."
+        ? "La pause arrête l'app sans rien effacer ; elle tient même si l'app est mise à jour. La suppression la retire de la plateforme ; ses données restent sur le serveur."
+        : app.revue_depassee ? "L'app est en pause : sa date de revue est passée. Une mise à jour la remet en ligne ; la suppression la retire, ses données restent sur le serveur."
         : "L'app est en pause. Elle peut être remise en ligne, ou supprimée ; ses données restent sur le serveur."));
       if (demande) gerer.append(el('p', { class: 'avertissement' }, 'Une demande est déjà en cours pour cette app.'));
       else gerer.append(el('div', { class: 'gerer' },
-        el('button', { type: 'button', class: 'bouton', dataset: { cle: 'pause' }, onclick: () => confirmer(app, app.active ? 'desactiver' : 'reactiver') },
+        app.revue_depassee ? null : el('button', { type: 'button', class: 'bouton', dataset: { cle: 'pause' }, onclick: () => confirmer(app, app.active ? 'desactiver' : 'reactiver') },
           VERBES[app.active ? 'desactiver' : 'reactiver'].bouton),
         el('button', { type: 'button', class: 'bouton bouton--danger', dataset: { cle: 'supprimer' }, onclick: () => confirmer(app, 'supprimer') }, 'Supprimer')));
       if (!etat.moi.actions_directes) gerer.append(el('p', { class: 'note' },

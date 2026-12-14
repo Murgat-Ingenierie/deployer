@@ -131,6 +131,8 @@ jobs:
               "recharger_base": d.get("recharger_base"),  # nouvelle valeur : base_initiale remplace les données en service
               "revue_avant": (datetime.date.today() + datetime.timedelta(days=182)).isoformat(),
           }
+          if ancienne.get("active") is False:  # une pause survit au redéploiement : « Remettre en ligne » seule la lève
+              fiche["active"] = False
           with open(chemin, "w") as f:
               json.dump(fiche, f, ensure_ascii=False, indent=2)
               f.write("\n")
