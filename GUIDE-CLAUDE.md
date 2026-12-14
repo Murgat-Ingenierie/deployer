@@ -268,8 +268,8 @@ reste celui qui tourne :
 3. les fichiers que le script chargeait dans la base (schéma, données de départ) vont dans
    `base_initiale` ; ce qu'il y faisait autrement (autres bases, requêtes écrites dans le
    script), l'app le fait au démarrage (voir « Créer le reste au démarrage ») ;
-4. déclare `base` (et `base_initiale`) dans `deploy.json`, pousse : la plateforme redéploie
-   d'elle-même ;
+4. déclare `base` (et `base_initiale`) dans `deploy.json`, pousse, puis la personne qui gère
+   l'app clique « Mettre en ligne la nouvelle version » dans sa page du tableau de bord ;
 5. les données de l'ancien serveur ne suivent pas seules : exporte-les et mets l'export dans
    `base_initiale` (coupé s'il le faut) ; si la base existe déjà sur la plateforme, change aussi
    `recharger_base` (voir « La base fournie par le projet »).

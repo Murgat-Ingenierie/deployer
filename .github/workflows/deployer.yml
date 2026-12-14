@@ -12,6 +12,15 @@ on:
         description: "Dépôt GitHub de l'app (exemple : claude-murgat/heure-beaufort)"
         required: true
         type: string
+      commit:
+        description: "Commit attendu (facultatif) : celui que le tableau a montré ; refus si le dépôt a avancé depuis"
+        required: false
+        type: string
+
+# Un déploiement à la fois par dépôt : un second clic attend le premier (puis s'arrête sur le commit épinglé).
+concurrency:
+  group: deployer-${{ inputs.depot }}
+  cancel-in-progress: false
 
 permissions:
   contents: write # fiche de l'app ajoutée au catalogue de ce dépôt
@@ -22,6 +31,7 @@ jobs:
     timeout-minutes: 45
     env:
       DEPOT: ${{ inputs.depot }}
+      ATTENDU: ${{ inputs.commit }}
     steps:
       - name: Récupérer la plateforme
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,13 +51,23 @@ jobs:
             clone -q "https://github.com/$DEPOT.git" "$app" ||
             { echo "::error::Dépôt introuvable ou inaccessible : $DEPOT (dépôt privé hors de claude-murgat ?)"
               echo "## Dépôt introuvable ou inaccessible : $DEPOT" >>"$GITHUB_STEP_SUMMARY"; exit 1; }
+          # Commit épinglé par le tableau : on déploie ce qui a été montré (et relu), pas un commit
+          # arrivé entre le clic et ce clone.
+          if [ -n "$ATTENDU" ]; then
+            [[ "$ATTENDU" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Commit attendu invalide : « $ATTENDU »"; exit 1; }
+            tete=$(git -C "$app" rev-parse HEAD)
+            if [ "$tete" != "$ATTENDU" ]; then
+              raison="Le dépôt $DEPOT a reçu une version plus récente (${tete:0:12}) que celle montrée par le tableau (${ATTENDU:0:12}) : la regarder dans le tableau (« Voir les changements »), puis relancer."
+              echo "::error::$raison"; echo "## $raison" >>"$GITHUB_STEP_SUMMARY"; exit 1
+            fi
+          fi
           # Historique git hors de portée de Claude (crochets, réglages) jusqu'à l'enregistrement.
           mv "$app/.git" "$RUNNER_TEMP/app.git"
           echo "APP=$app" >>"$GITHUB_ENV"
 
       - name: Chercher des secrets dans le code
         # Avant Claude : ce qu'il écrit ensuite ne peut pas désactiver la recherche. Règles de la
-        # plateforme seulement (gitleaks.toml) : rien dans l'app ne peut la faire taire.
+        # plateforme seulement (gitleaks.toml) : rien dans l'app ne peut les régler.
         run: ./chercher_secrets.sh "$APP" avant
 
       - name: Claude prépare l'app
@@ -136,9 +156,10 @@ jobs:
           with open(chemin, "w") as f:
               json.dump(fiche, f, ensure_ascii=False, indent=2)
               f.write("\n")
-          print(nom, ",".join(v["nom"] for v in d["variables"] if v.get("obligatoire")))
+          print(nom, "pause" if fiche.get("active") is False else "en-ligne",
+                ",".join(v["nom"] for v in d["variables"] if v.get("obligatoire")))
           PY
-          read -r nom a_poser <"$RUNNER_TEMP/fiche.txt"
+          read -r nom pause a_poser <"$RUNNER_TEMP/fiche.txt"
 
           # 3. Envoi : l'app d'abord (la VM y récupère ce commit), puis le catalogue.
           if ! envoi=$("${git_app[@]}" -c "$(auth "$JETON_APP")" push -q origin HEAD 2>&1); then
@@ -146,7 +167,7 @@ jobs:
             # haut n'est plus le dernier. Pas de rebase ici, il mettrait en ligne du code que
             # gitleaks et verifier.sh n'ont pas vu.
             case $envoi in
-              *rejected*) raison="Un commit est arrivé sur $DEPOT pendant le déploiement : le code vérifié ici n'est plus le dernier. Relance le déploiement, il repartira du dernier commit." ;;
+              *rejected*) raison="Un commit est arrivé sur $DEPOT pendant le déploiement : le code vérifié ici n'est plus le dernier. Relance depuis le tableau une fois la nouvelle version affichée (5 minutes au plus)." ;;
               *) raison="Échec de l'envoi vers $DEPOT : $(echo "$envoi" | tail -n 1)" ;;
             esac
             echo "::error::${raison//%/%25}"
@@ -157,13 +178,16 @@ jobs:
           git diff --cached --quiet || git commit -q -m "Déploie $nom ($DEPOT@${commit:0:12})"
           git -c "$(auth "$JETON_DEPLOYER")" pull -q --rebase origin main
           git -c "$(auth "$JETON_DEPLOYER")" push -q origin HEAD
-          echo "APP_URL=https://$nom.$DOMAINE_INTERNE" >>"$GITHUB_ENV"
+          # En pause (depuis le tableau) : la pause tient, l'étape d'attente est sautée.
+          [ "$pause" = pause ] || echo "APP_URL=https://$nom.$DOMAINE_INTERNE" >>"$GITHUB_ENV"
           echo "SANTE_URL=https://tableau.$DOMAINE_INTERNE/api/sante/$nom" >>"$GITHUB_ENV"
           echo "VERSION=${commit:0:12}" >>"$GITHUB_ENV"
           if [ -n "$a_poser" ]; then
             echo "## À renseigner avant que l'app fonctionne : ${a_poser//,/, }" >>"$GITHUB_STEP_SUMMARY"
             echo "Un administrateur colle les valeurs dans le tableau de bord, page de l'app : https://tableau.$DOMAINE_INTERNE/#/apps/$nom (elles restent sur le serveur, jamais sur GitHub)." >>"$GITHUB_STEP_SUMMARY"
           fi
+          [ "$pause" != pause ] ||
+            echo "## Version ${commit:0:12} enregistrée. L'app reste en pause : « Remettre en ligne » dans sa page du tableau : https://tableau.$DOMAINE_INTERNE/#/apps/$nom" >>"$GITHUB_STEP_SUMMARY"
 
       - name: Attendre la mise en ligne
         if: env.APP_URL != ''

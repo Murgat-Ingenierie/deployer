@@ -77,10 +77,16 @@ docker build -t "$image" "$dir" >"$journal" 2>&1 || { tail -40 "$journal"; echec
 utilisateur=$(docker image inspect -f '{{.Config.User}}' "$image")
 [[ "${utilisateur%%:*}" =~ ^[1-9][0-9]*$ ]] || echec "l'image doit déclarer USER avec un UID numérique non nul (exemple : USER 1000), pas « ${utilisateur:-root} »"
 docker image inspect -f '{{json .Config.Labels}}' "$image" | grep -qi traefik && echec "étiquette traefik interdite dans l'image"
+# Groupes du serveur (plateforme/groupe.sh) : principal GID_APPS, ceux de l'image en plus. La VM les
+# applique quand l'UID est celui d'un de ses comptes ; ici toujours, le cas le plus strict.
+. "$racine/plateforme/config.env"
+. "$racine/plateforme/groupe.sh"
+groupes=$(groupes_origine "$image" "$utilisateur") || echec "groupes de l'image illisibles (USER « $utilisateur »)"
 
 # Mêmes contraintes que sur le serveur.
-args=(--read-only --tmpfs /tmp:rw,size=64m --cap-drop ALL --security-opt no-new-privileges
+args=(--read-only --tmpfs /tmp:rw,size=64m --cap-drop ALL --security-opt no-new-privileges --user "${utilisateur%%:*}:$GID_APPS"
       --memory "${memoire}m" --cpus 1 -e PORT=8080 -e APP_URL=https://verification.apps.exemple.invalid -p 127.0.0.1::8080)
+for groupe in $groupes; do args+=(--group-add "$groupe"); done
 [ -n "$donnees" ] && args+=(-v "$data:/data")
 for e in "${envs[@]}"; do args+=(-e "$e=valeur-de-test"); done
 

@@ -91,6 +91,9 @@ services:
     environment:
       DOMAINE: ${DOMAINE_INTERNE} # liens de la page « Accès réservé »
     command: ["python3", "-I", "/tableau/tableau.py"]
+    labels:
+      # Empreinte de tableau.py posée par synchro.sh : un code changé recrée le conteneur, qui le relit.
+      deployer.code: "${TABLEAU_CODE:-}"
     volumes:
       - ./tableau:/tableau:ro
       - /var/lib/deployer/etat:/etat:ro

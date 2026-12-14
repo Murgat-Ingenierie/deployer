@@ -202,6 +202,7 @@ for chemin in sorted(glob.glob(os.path.join(RACINE, "catalogue", "*.json"))):
     if revue_depassee:
         actif = False
     app = {"nom": nom, "url": f"https://{hote}", "voie": voie, "active": actif, "forcage": forcage, "revue_depassee": revue_depassee,
+           "pause_fiche": fiche.get("active") is False,  # mise en pause depuis le tableau (elle survit au redéploiement)
            "proprietaire": fiche.get("proprietaire"), "depot": fiche.get("depot"), "commit": fiche.get("commit"),
            "revue_avant": fiche.get("revue_avant"), "donnees": fiche.get("donnees"), "base": fiche.get("base")}
     # Réglages attendus (fiche) et ceux déjà posés sur le serveur : les noms seulement, jamais les valeurs.
@@ -218,14 +219,13 @@ for chemin in sorted(glob.glob(os.path.join(RACINE, "catalogue", "*.json"))):
     except (OSError, ValueError, AttributeError):
         pass
     if "gestionnaire" not in app:  # par défaut : qui l'a déployée depuis le tableau quand elle était nouvelle
-        app["gestionnaire"] = deployeurs.get(str(fiche.get("depot") or "").lower())
+        qui = deployeurs.get(str(fiche.get("depot") or "").lower())
+        app["gestionnaire"] = qui.get("email") if isinstance(qui, dict) else qui  # ancien format : l'e-mail seul
     try:  # nouvelle version repérée sur GitHub, à mettre en ligne d'un clic (surveiller.py)
         suivi = json.load(open(f"/var/lib/deployer/auto/{nom}.json"))
-        # Commit de préparation du bouton : sa fiche arrive dans les minutes qui suivent ; au-delà
-        # de 30 minutes, le déploiement s'est arrêté en route et la version reste à mettre en ligne.
-        if suivi.get("commit") != fiche.get("commit") and (not suivi.get("preparation") or time.time() - suivi.get("quand", 0) > 1800):
+        if suivi.get("commit") != fiche.get("commit"):
             app["nouvelle_version"] = {"commit": suivi["commit"], "quand": suivi["quand"]}
-    except (OSError, ValueError, KeyError):
+    except (OSError, ValueError, KeyError, AttributeError):
         pass
     app.update(conteneur(f"app-{nom}", stats))
     image = docker("inspect", "-f", "{{.Config.Image}}", f"app-{nom}").strip()
@@ -363,11 +363,11 @@ def depots_retires():  # dépôts des apps supprimées (registre des noms de syn
     for chemin in glob.glob("/var/lib/deployer/noms/*"):
         nom = os.path.basename(chemin)
         if not os.path.exists(os.path.join(RACINE, "catalogue", f"{nom}.json")):
-            try:
-                liste.add(open(chemin).read().strip())
-            except OSError:
+            try:  # fichiers parfois annotés à la main : ni l'encodage ni le texte libre ne doivent arrêter le relevé
+                liste.add(open(chemin, errors="replace").read().strip())
+            except (OSError, ValueError):
                 pass
-    return sorted(d for d in liste if d)
+    return sorted(d for d in liste if re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", d))
 
 
 # Publication arrêtée : ce relevé tourne sur son propre minuteur, il voit donc la synchronisation
@@ -398,13 +398,19 @@ def surveiller_publication():
 
 
 surveiller_publication()
+passages = deploiements()
+for app in apps:  # déploiement de ce dépôt en file ou en cours : sa version arrive, pas de second clic
+    titre = f"Déployer {app.get('depot') or ''}".lower()
+    if app.get("depot") and any(str(p.get("titre") or "").lower() == titre and p.get("statut") != "completed" for p in passages):
+        app["deploiement_en_cours"] = True
+        app.pop("nouvelle_version", None)
 os.makedirs(os.path.dirname(SORTIE), mode=0o755, exist_ok=True)
 temporaire = SORTIE + ".tmp"
 with open(temporaire, "w") as f:
     json.dump({"genere": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
                "apps": apps, "plateforme": plateforme, "evenements": evenements[::-1],
                "serveur": serveur, "reglages": reglages,
-               "deploiements": deploiements(), "depots": depots(),
+               "deploiements": passages, "depots": depots(),
                "depots_retires": depots_retires()}, f, ensure_ascii=False)
 os.chmod(temporaire, 0o644)
 os.replace(temporaire, SORTIE)

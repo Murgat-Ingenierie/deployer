@@ -225,6 +225,12 @@ Actions en écriture).
   posé par `synchro.sh`). Règles : `plateforme/parefeu.sh`, appliqué à chaque synchro et avant que
   Docker relance les conteneurs au démarrage de la VM. Contrôle : `bash essais/isolement.sh` sur la
   VM (fait aussi chaque jour).
+- Comptes de la VM autres que root (sessions SSH, Claude…) : le réseau des conteneurs leur est fermé
+  (sauf les ports publiés, 443), `/srv/apps` et `/var/lib/deployer/sources` leur sont illisibles,
+  ptrace est restreint, et une app dont l'UID est celui d'un compte de la VM tourne sous le groupe
+  `GID_APPS` (`plateforme/groupe.sh`) : ce compte ne lit plus son environnement (ses secrets) par
+  `/proc`. Limites : un compte de même UID peut encore lui envoyer des signaux (arrêt) ; et rien de
+  tout cela ne tient face à un compte qui a sudo.
 - `essais/` : apps d'essai, script de test de la consigne (`lancer.sh`) et contrôle des bases
   (variables, filtres d'import : `python3 -I essais/controle_bases.py`).
 

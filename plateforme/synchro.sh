@@ -18,6 +18,8 @@ SECRETS_APPS=$SECRETS/apps
 DONNEES=/srv/apps
 # shellcheck source=config.env
 . "$RACINE/plateforme/config.env" # DOMAINE_INTERNE, KEYCLOAK_ISSUER, HEARTBEAT_URL, GID_CONSTRUCTION, GID_APPS
+# shellcheck source=groupe.sh
+. "$RACINE/plateforme/groupe.sh" # groupes_origine : groupes d'une app lancée sous GID_APPS
 
 erreurs=0
 voulues=" "
@@ -167,7 +169,7 @@ construire() { # $1 nom, $2 dépôt GitHub, $3 commit, $4 image à produire
 }
 
 publier() { # $1 fiche du catalogue
-  local vars nom image voie donnees memoire bases depot commit actif revue sortie ligne envbase=() id utilisateur uid groupe empreinte secrets args dns=() lance_par=()
+  local vars nom image voie donnees memoire bases depot commit actif revue sortie ligne envbase=() id utilisateur uid groupe groupes empreinte secrets args dns=() lance_par=()
   vars=$(python3 -I - "$1" "$FORCAGES" 2>&1 <<'PY'
 import datetime, json, os, re, shlex, subprocess, sys, time
 fiche, forcages = sys.argv[1], sys.argv[2]
@@ -271,13 +273,14 @@ PY
   uid=${utilisateur%%:*}
   [[ "$uid" =~ ^[1-9][0-9]*$ ]] || { journal "$nom : l'image doit déclarer un UID numérique non root"; return 1; }
   # UID d'un compte de la VM (murgat : 1000, celui de beaucoup d'images) : l'app tourne sous le groupe
-  # GID_APPS, qu'aucun compte n'a. Un compte de même UID et de même groupe lirait par /proc
-  # l'environnement de l'app (ses secrets) et ses fichiers. Son groupe d'origine, s'il est déclaré,
-  # reste en groupe supplémentaire (accès aux fichiers de l'image) ; essais/isolement.sh le vérifie.
+  # GID_APPS, qu'aucun compte n'a (groupe.sh). Un compte de même UID et de même groupe lirait par /proc
+  # l'environnement de l'app (ses secrets) et ses fichiers. Ses groupes d'origine restent en groupes
+  # supplémentaires (fichiers de l'image) ; essais/isolement.sh le vérifie. Limite : un compte de même
+  # UID peut encore lui envoyer des signaux (kill) ; seul un UID sans compte sur la VM l'évite.
   if getent passwd "$uid" >/dev/null; then
+    groupes=$(groupes_origine "$image" "$utilisateur") || { journal "$nom : groupes de l'image illisibles ($utilisateur), version en place conservée"; return 1; }
     lance_par=(--user "$uid:$GID_APPS")
-    groupe=${utilisateur#*:}
-    [ "$groupe" = "$utilisateur" ] || ! [[ "$groupe" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || lance_par+=(--group-add "$groupe")
+    for groupe in $groupes; do lance_par+=(--group-add "$groupe"); done
   fi
   if docker image inspect -f '{{json .Config.Labels}}' "$image" | grep -qi traefik; then
     journal "$nom : étiquette traefik interdite dans l'image"
@@ -342,6 +345,7 @@ fi
 # illisibles, et pas de ptrace vers un processus qui n'est pas leur descendant (le réseau des
 # conteneurs leur est fermé par parefeu.sh, leur accès aux processus des apps par GID_APPS, plus bas).
 mkdir -p "$DONNEES" && chmod 700 "$DONNEES"
+mkdir -p /var/lib/deployer/sources && chmod 700 /var/lib/deployer/sources # code cloné des apps (base_initiale comprise)
 [ -f /etc/sysctl.d/60-deployer.conf ] || echo "kernel.yama.ptrace_scope = 1" >/etc/sysctl.d/60-deployer.conf
 if [ "$(cat /proc/sys/kernel/yama/ptrace_scope 2>/dev/null || echo 0)" -lt 1 ]; then
   sysctl -q -w kernel.yama.ptrace_scope=1 || { journal "ptrace_scope non posé"; erreurs=1; }
@@ -453,7 +457,10 @@ $sortie_tableau
         servers:
           - url: "http://deployer-tableau:8080"
 EOF
-docker compose --env-file "$RACINE/plateforme/config.env" -f "$RACINE/plateforme/compose.yml" up -d --quiet-pull --remove-orphans >/dev/null 2>&1 ||
+# Empreinte du code du tableau : quand un pull le change, compose recrée le conteneur, qui le relit
+# (python ne relit pas tableau.py tout seul ; index.html, lui, est relu à chaque requête).
+TABLEAU_CODE=$(cat "$RACINE"/plateforme/tableau/*.py | sha256sum | cut -c1-16) \
+  docker compose --env-file "$RACINE/plateforme/config.env" -f "$RACINE/plateforme/compose.yml" up -d --quiet-pull --remove-orphans >/dev/null 2>&1 ||
   { journal "Traefik ou oauth2-proxy ne démarre pas"; erreurs=1; }
 
 # 3. Chaque app du catalogue ; une app en erreur ne bloque pas les autres.

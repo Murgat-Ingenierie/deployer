@@ -2,21 +2,27 @@
 # Cherche des secrets (mots de passe, clés d'API…) dans le dossier d'une app, avec gitleaks et les
 # seules règles de la plateforme (gitleaks.toml). Lancé par le bouton « Déployer » (deployer.yml)
 # avant la préparation par Claude, puis après : ce qu'il a écrit est contrôlé aussi.
-# Rien dans l'app ne peut faire taire la recherche : sa propre configuration gitleaks est ignorée
+# Rien dans l'app ne peut régler la recherche : sa propre configuration gitleaks est ignorée
 # (--config), ses commentaires « gitleaks:allow » aussi (--ignore-gitleaks-allow), et un
 # .gitleaksignore à sa racine (que gitleaks lit toujours, quelles que soient ses options) est refusé.
+# Restent les chemins que gitleaks saute d'office (gitleaks.toml) ; et un secret maquillé exprès
+# passe toujours : c'est un filet contre les oublis, pas contre la malveillance.
 # Usage : chercher_secrets.sh <dossier-de-l-app> avant|apres
 set -euo pipefail
 
 racine=$(cd "$(dirname "$0")" && pwd)
 app=${1:?usage : chercher_secrets.sh <dossier-de-l-app> avant|apres}
 moment=${2:?usage : chercher_secrets.sh <dossier-de-l-app> avant|apres}
+# Un dossier absent, ou un lien (que gitleaks ne suit pas), donnerait « rien trouvé ».
+[ -d "$app" ] && [ ! -L "$app" ] || { echo "::error::Dossier de l'app introuvable : $app"; exit 1; }
 resume=${GITHUB_STEP_SUMMARY:-/dev/null}
 outils=$(mktemp -d)
 trap 'rm -rf "$outils"' EXIT
 
 # Téléchargé à chaque appel, empreinte vérifiée : rien de ce qui a tourné entre-temps ne peut le remplacer.
-curl -sSfL -o "$outils/gitleaks.tgz" https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+curl -sSfL --retry 3 --retry-all-errors --connect-timeout 20 -o "$outils/gitleaks.tgz" \
+  https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz ||
+  { echo "::error::Téléchargement de gitleaks impossible (GitHub ?) : relancer le déploiement."; exit 1; }
 echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $outils/gitleaks.tgz" | sha256sum -c --quiet
 tar -xzf "$outils/gitleaks.tgz" -C "$outils" gitleaks
 mkdir "$outils/vide"

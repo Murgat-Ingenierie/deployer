@@ -2,8 +2,11 @@
 # principale, le note pour le tableau de bord (« Nouvelle version sur GitHub »), où la personne qui gère
 # l'app la met en ligne d'un clic (bouton « Déployer » : secrets cherchés, préparation, vérification,
 # fiche mise à jour). Plus rien ne part en production tout seul : un envoi sur le dépôt d'une app ne la
-# redéploie plus. Lancé par synchro.sh à chaque passage, en root.
-import base64, glob, json, os, re, subprocess, time, urllib.error, urllib.request
+# redéploie plus. Tout commit autre que celui de la fiche est une nouvelle version : l'auteur et le
+# message d'un commit se choisissent librement, ils ne prouvent rien. Le tableau la cache pendant un
+# déploiement en cours de ce dépôt (etat.py), le temps que la fiche arrive. Lancé par synchro.sh à
+# chaque passage, en root.
+import base64, glob, json, os, re, subprocess, time
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SECRETS, SUIVI = "/etc/deployer/secrets", "/var/lib/deployer/auto"
@@ -18,15 +21,6 @@ def tete(depot):  # dernier commit de la branche principale, lu avec le jeton de
     sortie = subprocess.run(["git", "ls-remote", f"https://github.com/{depot}.git", "HEAD"],
                             env=env, capture_output=True, text=True, timeout=30).stdout.split()
     return sortie[0] if sortie else None
-
-
-def preparation(depot, commit):  # commit posé par le bouton lui-même : la version qu'il prépare est déjà partie
-    entetes = {"Accept": "application/vnd.github+json"}
-    if os.path.exists(f"{SECRETS}/github-lecture.token"):
-        entetes["Authorization"] = "Bearer " + open(f"{SECRETS}/github-lecture.token").read().strip()
-    requete = urllib.request.Request(f"https://api.github.com/repos/{depot}/commits/{commit}", headers=entetes)
-    c = json.load(urllib.request.urlopen(requete, timeout=15))["commit"]
-    return c["author"]["name"] == "github-actions[bot]" and c["message"].startswith("Préparation pour la plateforme")
 
 
 def ecrire(chemin, contenu):
@@ -53,12 +47,8 @@ for chemin in sorted(glob.glob(f"{RACINE}/catalogue/*.json")):
             continue
         deja = json.load(open(suivi)) if os.path.exists(suivi) else {}
         if deja.get("commit") == commit:
-            continue  # déjà notée (ou commit de préparation déjà reconnu)
-        if preparation(depot, commit):
-            # Commit poussé par le bouton lui-même, juste avant la fiche : rien de neuf à mettre en ligne.
-            ecrire(suivi, {"commit": commit, "quand": time.time(), "preparation": True})
-            continue
+            continue  # déjà notée
         ecrire(suivi, {"commit": commit, "quand": time.time()})
         print(f"{nom} : nouvelle version {commit[:12]} sur {depot}, à mettre en ligne depuis le tableau", flush=True)
-    except (OSError, ValueError, KeyError, urllib.error.URLError, subprocess.SubprocessError) as e:
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
         print(f"{os.path.basename(chemin)} : nouvelle version illisible ({e})", flush=True)

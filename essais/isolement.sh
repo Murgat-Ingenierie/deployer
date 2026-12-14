@@ -87,12 +87,27 @@ else resultats+=$'\n'"ÉCHEC  jeton de registre sur le réseau local pas refusé
 
 # Comptes de la VM autres que root (sessions SSH, Claude…) : ni réseau des conteneurs, ni données des
 # apps, ni accès à leurs processus (/proc : environnement, fichiers), ni ptrace hors de leurs descendants.
+joindre() { # $1 UID, $2 adresse, $3 port : la connexion aboutit-elle ?
+  setpriv --reuid "$1" --regid "$1" --clear-groups timeout 5 bash -c "exec 3<>/dev/tcp/$2/$3" 2>/dev/null
+}
 tableau_ip=$(ip_de deployer-tableau)
-if setpriv --reuid 65534 --regid 65534 --clear-groups timeout 5 bash -c "exec 3<>/dev/tcp/$tableau_ip/8080" 2>/dev/null; then
+# Le refus ne prouve quelque chose que si root, lui, joint le tableau.
+if [ -z "$tableau_ip" ] || ! joindre 0 "$tableau_ip" 8080; then
+  resultats+=$'\n== ÉCHEC  contrôle impossible : deployer-tableau ne répond pas à root ('"${tableau_ip:-sans adresse}"':8080)'
+elif joindre 65534 "$tableau_ip" 8080; then
   resultats+=$'\n== ÉCHEC  un compte non root de la VM joint un conteneur ('"$tableau_ip"':8080)'
 else resultats+=$'\n== ok     conteneurs fermés aux comptes non root de la VM'; fi
-if [ "$(stat -c '%a %U' /srv/apps 2>/dev/null)" = "700 root" ]; then resultats+=$'\n== ok     /srv/apps lisible par root seulement'
-else resultats+=$'\n== ÉCHEC  /srv/apps ouvert à d\'autres comptes que root'; fi
+if iptables -C OUTPUT -j DEPLOYER-COMPTES 2>/dev/null && ip6tables -C OUTPUT -j DEPLOYER-COMPTES 2>/dev/null; then
+  resultats+=$'\n== ok     règle des comptes branchée (IPv4 et IPv6)'
+else resultats+=$'\n== ÉCHEC  règle des comptes non branchée sur OUTPUT (IPv4 ou IPv6)'; fi
+# Les ports publiés (Traefik, 443) restent ouverts aux comptes : leurs navigateurs et outils y passent.
+vm_ip=$(ip -4 route get 1.1.1.1 2>/dev/null | grep -o 'src [0-9.]*' | cut -d' ' -f2)
+if [ -n "$vm_ip" ] && joindre 65534 "$vm_ip" 443; then resultats+=$'\n== ok     443 de la VM ouvert aux comptes non root'
+else resultats+=$'\n== ÉCHEC  443 de la VM ('"${vm_ip:-sans adresse}"') fermé aux comptes non root'; fi
+for dossier in /srv/apps /var/lib/deployer/sources; do
+  if [ "$(stat -c '%a %U' "$dossier" 2>/dev/null)" = "700 root" ]; then resultats+=$'\n'"== ok     $dossier lisible par root seulement"
+  else resultats+=$'\n'"== ÉCHEC  $dossier ouvert à d'autres comptes que root"; fi
+done
 if [ "$(cat /proc/sys/kernel/yama/ptrace_scope 2>/dev/null || echo 0)" -ge 1 ]; then resultats+=$'\n== ok     ptrace restreint (ptrace_scope)'
 else resultats+=$'\n== ÉCHEC  ptrace_scope à 0 : un compte lit la mémoire de ses autres processus'; fi
 # Un processus d'app au même UID ET au même groupe qu'un compte de la VM lui est ouvert par /proc.

@@ -75,6 +75,13 @@ def lire_etat():
         return {"apps": [], "plateforme": [], "evenements": []}
 
 
+def age_etat(etat):  # secondes depuis le relevé d'etat.py (chaque minute), None s'il n'y en a pas
+    try:
+        return time.time() - datetime.datetime.fromisoformat(etat["genere"]).timestamp()
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def trouver(nom):  # l'app de ce nom dans l'état relevé, ou None
     return next((a for a in lire_etat()["apps"] if a["nom"] == nom), None)
 
@@ -210,10 +217,7 @@ class Tableau(SimpleHTTPRequestHandler):
             corps = {"statut": "panne" if en_panne else "ok", "message": f"En panne : {', '.join(en_panne)}" if en_panne
                      else f"{len(apps)} apps, toutes en ligne ou en pause", "en_panne": en_panne, "apps": apps}
         corps = {**corps, "releve": etat.get("genere")}
-        try:
-            age = time.time() - datetime.datetime.fromisoformat(etat["genere"]).timestamp()
-        except (KeyError, TypeError, ValueError):
-            age = None
+        age = age_etat(etat)
         if age is None or age > 180:  # jamais « tout va bien » sur un état figé
             return self.json(503, {**corps, "statut": "inconnu", "message": "L'état des apps n'est plus relevé sur le serveur depuis plus de 3 minutes"})
         return self.json(503 if corps["statut"] == "panne" else 200, corps)
@@ -438,7 +442,14 @@ class Tableau(SimpleHTTPRequestHandler):
             depot = f"claude-murgat/{depot}"
         if not isinstance(depot, str) or not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*", depot):
             return self.json(400, {"erreur": "dépôt invalide (attendu : propriétaire/nom)"})
+        commit = demande.get("commit")
+        if commit is not None and not (isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{40}", commit)):
+            return self.json(400, {"erreur": "commit invalide"})
         etat = lire_etat()
+        # Sans relevé récent, une app publiée passerait pour nouvelle : on ne décide rien à l'aveugle.
+        age = age_etat(etat)
+        if age is None or age > 180 or "depots_retires" not in etat:
+            return self.json(503, {"erreur": "état des apps indisponible sur le serveur : réessayer dans une minute"})
         app = next((a for a in etat["apps"] if (a.get("depot") or "").lower() == depot.lower()), None)
         # Une app en ligne (ou en pause) ne se met à jour que par qui la gère : sinon, n'importe quel
         # compte remettait en ligne le dernier commit de l'app d'un autre.
@@ -451,7 +462,13 @@ class Tableau(SimpleHTTPRequestHandler):
                 return self.json(403, {"erreur": "ce dépôt est celui d'une app supprimée, dont les données sont gardées : seul un administrateur du tableau la republie"})
             if depot.split("/", 1)[0].lower() not in DEPOTS_OUVERTS:
                 return self.json(403, {"erreur": f"seuls les dépôts de {', '.join(sorted(DEPOTS_OUVERTS))} se publient depuis le tableau ; pour un autre, voir un administrateur"})
-        if erreur := self.lancer("deployer.yml", {"depot": depot}):
+        if app:
+            # Commit épinglé : celui que la page a montré (nouvelle version, sinon celui en ligne). Le
+            # workflow refuse si le dépôt a avancé depuis : rien ne part en ligne sans avoir été montré.
+            commit = commit or (app.get("nouvelle_version") or {}).get("commit") or app.get("commit")
+            if not (isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{40}", commit)):
+                return self.json(409, {"erreur": f"version de {app['nom']} inconnue : réessayer dans une minute"})
+        if erreur := self.lancer("deployer.yml", {"depot": depot, **({"commit": commit} if commit else {})}):
             return erreur
         print(f"{self.email()} déploie {depot}", flush=True)
         # Nouvelle app (dépôt pas encore en ligne) : qui la déploie la gère (etat.py, d'après le dépôt de sa fiche).
