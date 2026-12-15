@@ -47,7 +47,7 @@ port = port_libre()
 journal = open(os.path.join(dossier, "journal"), "w+")
 relais = subprocess.Popen([sys.executable, "-I", os.path.join(RACINE, "plateforme/relais-chat/relais.py")], stdout=journal,
                           stderr=subprocess.STDOUT, env={"CHAT_URL": f"http://127.0.0.1:{chat.server_port}",
-                          "RELAIS_CHAT_TOKEN": JETON, "DOMAINE": "apps.charlesmurgat.com", "DOMAINES_EMAIL": "charlesmurgat.com",
+                          "RELAIS_CHAT_TOKEN": JETON, "DOMAINE": "apps.charlesmurgat.com",
                           "TABLE": table, "PORT": str(port), "MAX_DESTINATAIRE_HEURE": "3", "MAX_APP_HEURE": "100"})
 for _ in range(50):
     try:
@@ -84,8 +84,15 @@ try:
     if (chemin, autorisation) != ("/relais/message", f"Bearer {JETON}") or message != {**bon, "app": "factures", "email": "alice.martin@charlesmurgat.com"}:
         ecarts.append(f"transmis au chat : {recus[-1]}")
     attendu("sans lien", 200, {"email": "bob@charlesmurgat.com", "texte": "Deux lignes\nde texte"})
-    attendu("domaine d'e-mail étranger", 400, {**bon, "email": "x@exemple.fr"})
-    attendu("sous-domaine d'e-mail", 400, {**bon, "email": "x@mail.charlesmurgat.com"})
+    attendu("e-mail perso", 200, {**bon, "email": "Jean.Dupont+factures@GMail.com"})
+    if recus[-1][2].get("email") != "jean.dupont+factures@gmail.com":
+        ecarts.append(f"e-mail perso transmis au chat : {recus[-1][2].get('email')}")
+    attendu("e-mail sous un sous-domaine", 200, {**bon, "email": "x@mail.charlesmurgat.com"})
+    attendu("e-mail sans point dans le domaine", 400, {**bon, "email": "x@localhost"})
+    attendu("e-mail au domaine qui commence par un tiret", 400, {**bon, "email": "x@-gmail.com"})
+    attendu("e-mail au domaine avec ..", 400, {**bon, "email": "x@gmail..com"})
+    attendu("e-mail au domaine terminé par un point", 400, {**bon, "email": "x@gmail.com."})
+    attendu("e-mail avec deux @", 400, {**bon, "email": "x@y@gmail.com"})
     attendu("e-mail absent", 400, {"texte": "t"})
     attendu("champ en trop", 400, {**bon, "piece_jointe": "JVBERi0"})
     attendu("corps qui n'est pas un objet", 400, ["x"])

@@ -137,7 +137,6 @@ services:
     environment:
       CHAT_URL: http://${RELAIS_CHAT_IP}:${RELAIS_CHAT_PORT}
       DOMAINE: ${DOMAINE_INTERNE} # liens admis : vers l'app qui envoie, https://<app>.<domaine>
-      DOMAINES_EMAIL: ${CHAT_DOMAINES_EMAIL}
     command: ["python3", "-I", "/relais/relais.py"]
     labels:
       # Empreinte de relais.py posée par synchro.sh : un code changé recrée le conteneur, qui le relit.

@@ -171,12 +171,13 @@ POST $CHAT_RELAIS_URL/message
   le branche que sur le réseau des apps de `CHAT_APPS` (alias `relais-chat`) et lui écrit la table
   sous-réseau → app (`/var/lib/deployer/relais-chat/apps.json`). Partagent aussi ce réseau : Traefik
   (aucune route n'y mène) et les serveurs de base de l'app.
-- **Ce qu'il refuse.** Un destinataire hors de `CHAT_DOMAINES_EMAIL` ; un texte vide ou de plus de
-  500 caractères, avec un caractère invisible ou de contrôle (catégories Unicode Cc, Cf…), ou avec ce
-  qui ressemble à une adresse web ou à du HTML ; un lien qui ne mène pas à l'app elle-même
-  (`https://<app>.<DOMAINE_INTERNE>/…`, caractères d'URL seulement, pas vers `/oauth2/`). Aucune pièce
-  jointe n'est prévue. Ce filtre est une seconde barrière : l'app peut toujours rediriger ailleurs, et
-  c'est l'affichage du chat qui doit rester sûr (plus bas).
+- **Ce qu'il refuse.** Une adresse e-mail mal formée (aucun filtre de domaine : quelques salariés
+  n'ont que leur adresse perso ; le chat ne livre qu'au compte qui a cette adresse) ; un texte vide
+  ou de plus de 500 caractères, avec un caractère invisible ou de contrôle (catégories Unicode Cc,
+  Cf…), ou avec ce qui ressemble à une adresse web ou à du HTML ; un lien qui ne mène pas à l'app
+  elle-même (`https://<app>.<DOMAINE_INTERNE>/…`, caractères d'URL seulement, pas vers `/oauth2/`).
+  Aucune pièce jointe n'est prévue. Ce filtre est une seconde barrière : l'app peut toujours
+  rediriger ailleurs, et c'est l'affichage du chat qui doit rester sûr (plus bas).
 - **Plafonds.** Par app : 100 messages par heure, 20 par heure vers un même destinataire (une personne
   peut donc en recevoir 20 de chaque app listée), 8 connexions à la fois (au-delà, la connexion est
   fermée sans réponse). Un envoi que le chat n'a pas pu recevoir (502, 503, 429) ne compte pas.
@@ -202,11 +203,11 @@ Authorization: Bearer <RELAIS_CHAT_TOKEN>
 {"app": "factures", "email": "prenom.nom@charlesmurgat.com", "texte": "…", "lien": "https://factures.apps.charlesmurgat.com/…"}
 ```
 
-Elle envoie un message privé au compte du chat qui a exactement cet e-mail (comparaison exacte, pas
-de `LIKE`), avec l'app (`app`) comme expéditeur. Le texte est affiché tel quel : HTML échappé, ni
-Markdown, ni lien automatique. Le lien est affiché en bouton, après avoir vérifié à nouveau qu'il
-commence par `https://<app>.<domaine des apps>/`. Réponses attendues : 2xx envoyé, 404 e-mail
-inconnu, 400 message refusé, 401 jeton refusé.
+Elle envoie un message privé au compte du chat qui a exactement cet e-mail (le relais l'envoie en
+minuscules : comparer en minuscules, jamais avec `LIKE`), avec l'app (`app`) comme expéditeur. Le
+texte est affiché tel quel : HTML échappé, ni Markdown, ni lien automatique. Le lien est affiché en
+bouton, après avoir vérifié à nouveau qu'il commence par `https://<app>.<domaine des apps>/`.
+Réponses attendues : 2xx envoyé, 404 e-mail inconnu, 400 message refusé, 401 jeton refusé.
 
 ## Faire publier une app par Claude
 

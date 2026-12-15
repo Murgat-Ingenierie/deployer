@@ -11,7 +11,6 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 CHAT_URL = os.environ.get("CHAT_URL", "").rstrip("/")
 JETON = os.environ.get("RELAIS_CHAT_TOKEN", "")
 DOMAINE = os.environ.get("DOMAINE", "")  # adresse des apps : https://<app>.<DOMAINE>
-DOMAINES_EMAIL = os.environ.get("DOMAINES_EMAIL", "").lower().split()
 TABLE = os.environ.get("TABLE", "/table/apps.json")
 PORT = int(os.environ.get("PORT", "8080"))
 MAX_APP_HEURE = int(os.environ.get("MAX_APP_HEURE", "100"))  # messages par app et par heure
@@ -22,7 +21,9 @@ MAX_CONNEXIONS = int(os.environ.get("MAX_CONNEXIONS", "96"))
 TAILLE_MAX, TEXTE_MAX, LIEN_MAX = 4096, 500, 500
 
 NOM = re.compile(r"[a-z0-9][a-z0-9-]{0,40}")
-EMAIL = re.compile(r"[a-z0-9]+(?:[._+-][a-z0-9]+)*@([a-z0-9.-]+)")
+# Pas de filtre de domaine : certains salariés n'ont que leur e-mail perso. Le chat ne livre qu'au
+# compte qui a exactement cette adresse ; un e-mail inconnu donne 404.
+EMAIL = re.compile(r"[a-z0-9]+(?:[._+-][a-z0-9]+)*@[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)+")
 # Le seul lien admis est le champ « lien », vers l'app elle-même : rien qui ressemble à une adresse
 # dans le texte. Le chat doit de toute façon l'afficher tel quel (ni HTML, ni Markdown, ni lien
 # automatique) : ce filtre n'est qu'une seconde barrière.
@@ -77,9 +78,8 @@ def valider(app, donnees):  # (message pour le chat, None) ou (None, raison du r
         return None, "champs attendus : email, texte, lien (facultatif)"
     email, texte, lien = donnees.get("email"), donnees.get("texte"), donnees.get("lien")
     email = email.strip().lower() if isinstance(email, str) else ""
-    m = EMAIL.fullmatch(email)
-    if not m or m.group(1) not in DOMAINES_EMAIL:
-        return None, f"email : adresse d'un salarié attendue ({', '.join('@' + d for d in DOMAINES_EMAIL) or 'aucun domaine admis'})"
+    if not EMAIL.fullmatch(email):
+        return None, "email : adresse e-mail du destinataire attendue (prenom.nom@domaine.fr)"
     texte = texte.strip() if isinstance(texte, str) else ""
     if not texte or len(texte) > TEXTE_MAX:
         return None, f"texte : de 1 à {TEXTE_MAX} caractères"

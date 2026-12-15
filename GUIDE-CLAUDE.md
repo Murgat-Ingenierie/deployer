@@ -101,7 +101,7 @@ aucun autre accès au chat et ne demande aucune clé du chat. Côté serveur seu
 chemin d'une action de l'utilisateur : un envoi raté ne doit ni la faire échouer ni arrêter l'app.
 
 ```js
-async function prevenir(email, texte, lien) {  // email : un salarié ; lien : une page de l'app elle-même
+async function prevenir(email, texte, lien) {  // email : celui du compte Keycloak de la personne ; lien : une page de l'app
   if (!process.env.CHAT_RELAIS_URL) return 'non configuré';
   try {
     const r = await fetch(`${process.env.CHAT_RELAIS_URL}/message`, { method: 'POST', signal: AbortSignal.timeout(15000),
