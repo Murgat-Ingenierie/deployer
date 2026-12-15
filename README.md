@@ -194,8 +194,8 @@ POST $CHAT_RELAIS_URL/message
   démarre le relais (profil compose `chat`) et donne `CHAT_RELAIS_URL` aux apps listées, ce qui
   redémarre leur conteneur. Retirer ce fichier arrête le relais.
 
-Côté chat (dépôt murgatchat), la route à créer, réservée à ce jeton (distinct de celui de
-`support-dev`) :
+Côté chat (dépôt murgatchat, section « Messages privés des petites apps » de son README), la
+route, réservée à ce jeton (`RELAIS_TOKEN` côté chat, distinct de celui de `support-dev`) :
 
 ```
 POST /relais/message
@@ -203,11 +203,12 @@ Authorization: Bearer <RELAIS_CHAT_TOKEN>
 {"app": "factures", "email": "prenom.nom@charlesmurgat.com", "texte": "…", "lien": "https://factures.apps.charlesmurgat.com/…"}
 ```
 
-Elle envoie un message privé au compte du chat qui a exactement cet e-mail (le relais l'envoie en
-minuscules : comparer en minuscules, jamais avec `LIKE`), avec l'app (`app`) comme expéditeur. Le
-texte est affiché tel quel : HTML échappé, ni Markdown, ni lien automatique. Le lien est affiché en
-bouton, après avoir vérifié à nouveau qu'il commence par `https://<app>.<domaine des apps>/`.
-Réponses attendues : 2xx envoyé, 404 e-mail inconnu, 400 message refusé, 401 jeton refusé.
+Le chat revérifie le message (texte, lien vers `https://<app>.<RELAIS_APPS_DOMAIN>/` seulement),
+puis écrit au compte actif qui a exactement cet e-mail (en minuscules, jamais avec `LIKE`), en
+conversation directe, sous un compte technique propre à l'app (affiché « factures »). Le texte
+est affiché tel quel (Markdown échappé) ; le lien suit, seul sur sa ligne. Réponses : 200 envoyé,
+404 e-mail inconnu ou compte désactivé, 400 message refusé, 401 jeton refusé, 503 route non
+configurée (le relais répond alors 502 à l'app).
 
 ## Faire publier une app par Claude
 
