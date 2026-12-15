@@ -119,7 +119,9 @@ async function prevenir(email, texte, lien) {  // email : celui du compte Keyclo
 ```
 
 Texte court (500 caractères), sans adresse web ni HTML, sans pièce jointe ni donnée sensible : la
-personne ouvre le lien, protégé par Keycloak. Regroupe les messages (20 par heure vers une même
+personne ouvre le lien, protégé par Keycloak. Envoi à sens unique : la personne ne peut pas répondre
+dans le chat, et l'app n'en reçoit rien ; tout ce qu'elle doit faire (valider, commenter…) se fait
+dans l'app, sur la page du lien. Regroupe les messages (20 par heure vers une même
 personne, 100 par app, 8 envois à la fois au plus). Ce qui est « à réessayer » se réessaie plus tard
 (une file en base, par exemple), pas en boucle.
 

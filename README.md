@@ -206,7 +206,9 @@ Authorization: Bearer <RELAIS_CHAT_TOKEN>
 Le chat revérifie le message (texte, lien vers `https://<app>.<RELAIS_APPS_DOMAIN>/` seulement),
 puis écrit au compte actif qui a exactement cet e-mail (en minuscules, jamais avec `LIKE`), en
 conversation directe, sous un compte technique propre à l'app (affiché « factures »). Le texte
-est affiché tel quel (Markdown échappé) ; le lien suit, seul sur sa ligne. Réponses : 200 envoyé,
+est affiché tel quel (Markdown échappé) ; le lien suit, seul sur sa ligne. La conversation est en
+lecture seule : la personne ne peut ni y répondre ni y réagir, elle agit en ouvrant le lien (l'app
+ne reçoit jamais rien du chat). Réponses : 200 envoyé,
 404 e-mail inconnu ou compte désactivé, 400 message refusé, 401 jeton refusé, 503 route non
 configurée (le relais répond alors 502 à l'app).
 
