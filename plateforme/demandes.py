@@ -7,7 +7,9 @@
 # - qui peut ouvrir l'app et qui la gère (« acces ») : dans /var/lib/deployer/acces/<nom>.json, jamais sur
 #   GitHub (dépôt public) ; synchro.sh en tire la route de l'app ;
 # - qui lance le déploiement d'un nouveau dépôt (« deployeur ») : /var/lib/deployer/deployeurs.json ;
-#   etat.py en fait le gestionnaire de l'app, faute d'un autre désigné.
+#   etat.py en fait le gestionnaire de l'app, faute d'un autre désigné ;
+# - PR fusionnée dans le dépôt d'une app (« verifier », webhook GitHub reçu par le tableau) :
+#   surveiller.py vérifie sa nouvelle version tout de suite, et la met en ligne si elle est prête.
 # Lancé par deployer-demandes.path, en root. Le tableau (sans droits) ne fait que déposer des
 # fichiers JSON dans /var/lib/deployer/demandes ; tout est revérifié ici.
 import glob, json, os, re, subprocess, time
@@ -93,6 +95,10 @@ for chemin in glob.glob(f"{DEMANDES}/*.json"):
                 json.dump({"action": action, "quand": time.time()}, f)
             os.replace(f"{FORCAGES}/{nom}.tmp", f"{FORCAGES}/{nom}.json")
             print(f"{nom} : {action}, appliqué tout de suite", flush=True)
+        elif action == "verifier":
+            r = subprocess.run(["/usr/bin/python3", "-I", f"{RACINE}/plateforme/surveiller.py", nom],
+                               capture_output=True, text=True, timeout=75)  # sous les 90 s de systemd pour ce service
+            print((r.stdout + r.stderr).strip() or f"{nom} : vérifiée après une PR fusionnée, rien de nouveau", flush=True)
         elif action == "acces":
             poser_acces(nom, demande)
             print(f"{nom} : accès ou gestionnaire changés", flush=True)

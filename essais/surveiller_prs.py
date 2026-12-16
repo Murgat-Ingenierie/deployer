@@ -2,7 +2,7 @@
 # python3 -I essais/surveiller_prs.py. Un faux GitHub (réponses écrites ici) remplace l'API pour
 # plateforme/surveiller.py ; refus_version de plateforme/tableau/tableau.py est appelée directement.
 # Sortie 1 s'il y a un écart.
-import contextlib, importlib.util, io, json, os, sys, tempfile, threading
+import contextlib, importlib.util, io, json, os, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -31,7 +31,7 @@ appels = []
 
 def github(depot_infos=(200, {"default_branch": "main"}), comparaisons=None, prs=None):
     """Faux GitHub : comparaisons = {page: (code, json)}, prs = {sha: (code, liste)}."""
-    def api(chemin, jeton):
+    def api(chemin, jeton, corps=None):
         appels.append(chemin)
         if chemin == f"/repos/{DEPOT}":
             return depot_infos
@@ -148,7 +148,7 @@ with tempfile.TemporaryDirectory() as dossier:
     github(comparaisons={1: comp([sha(1), sha(2)])}, prs={sha(1): (200, [pr(12)])})  # accès rendu ; sha(2) direct
     journal = lancer()
     verifier("push direct noté", (json.load(open(suivi))["valide"], json.load(open(suivi))["nb_hors_pr"]), (False, 1))
-    verifier("journal : pas proposée", "pas proposée" in journal, True)
+    verifier("journal : pas encore déclarée prête", "pas encore déclarée prête" in journal, True)
     appels.clear()
     verifier("hors PR : pas revérifié", (lancer(), appels), ("", []))
 
@@ -213,6 +213,212 @@ verifier("erreur citée", "Pull requests" in (t.refus_version(app(valide=False, 
 verifier("autre commit que celui montré", "recharger la page" in (t.refus_version(app(valide=True), "d" * 40, True, True) or ""), True)
 verifier("sans nouvelle version", "recharger la page" in (t.refus_version(app(), NOUVEAU, True, True) or ""), True)
 verifier("déploiement en cours", "déjà en cours" in (t.refus_version({**app(valide=True), "deploiement_en_cours": True}, NOUVEAU, True, True) or ""), True)
+
+# 12. Mise en ligne automatique (lancer_auto) : une seule fois par commit, jamais sans jeton ni pour
+#     une app en cours de suppression ; un refus de GitHub se retente.
+with tempfile.TemporaryDirectory() as dossier:
+    s.LANCEMENTS = dossier
+    lancements = []
+    reponse_lancement = {"code": 204}
+
+    def api_lancement(chemin, jeton, corps=None):
+        if chemin.endswith("/actions/workflows/deployer.yml/dispatches"):
+            lancements.append((jeton, corps))
+            return reponse_lancement["code"], None
+        return 404, None
+    s.api = api_lancement
+    fiche = {"nom": "essai", "depot": DEPOT, "commit": BASE}
+    pret = {"valide": True, "prs": [{"numero": 12, "titre": "Messages du chat"}]}
+    with contextlib.redirect_stdout(io.StringIO()):
+        s.lancer_auto(fiche, sha(1), pret, "jeton-actions", {})
+        s.lancer_auto(fiche, sha(1), pret, "jeton-actions", {})
+    verifier("lancée une fois", lancements, [("jeton-actions", {"ref": "main", "inputs": {"depot": DEPOT, "commit": sha(1)}})])
+    note = json.load(open(os.path.join(dossier, "essai.json")))
+    verifier("lancement noté", (note["commit"], note["avant"], note["prs"], "fin" in note), (sha(1), BASE, pret["prs"], False))
+    lancements.clear()
+    with contextlib.redirect_stdout(io.StringIO()):
+        s.lancer_auto(fiche, sha(2), pret, None, {})
+        s.lancer_auto(fiche, sha(2), pret, "jeton-actions", {"essai": {"forcage": "supprimer"}})
+    verifier("sans jeton ni pendant une suppression", lancements, [])
+    reponse_lancement["code"] = 403
+    with contextlib.redirect_stdout(io.StringIO()):
+        s.lancer_auto(fiche, sha(2), pret, "jeton-actions", {})
+    verifier("refus de GitHub : rien de noté", json.load(open(os.path.join(dossier, "essai.json")))["commit"], sha(1))
+    reponse_lancement["code"] = 204
+    with contextlib.redirect_stdout(io.StringIO()):
+        s.lancer_auto(fiche, sha(2), pret, "jeton-actions", {})
+    verifier("refus de GitHub : retenté ensuite", (len(lancements), json.load(open(os.path.join(dossier, "essai.json")))["commit"]), (2, sha(2)))
+
+    # Par suivre() : une version pas prête ne part pas ; une version prête déjà notée (cache) part.
+    s.SUIVI = dossier
+    os.remove(os.path.join(dossier, "essai.json"))
+    lancements.clear()
+    s.tete = lambda depot, jeton: sha(3)
+
+    def api_suivre(chemin, jeton, corps=None):
+        if chemin.endswith("/dispatches"):
+            return api_lancement(chemin, jeton, corps)
+        if chemin == f"/repos/{DEPOT}":
+            return 200, {"default_branch": "main"}
+        if "/compare/" in chemin:
+            return comp([sha(3)])
+        return 200, []  # sha(3) poussé sans PR
+    s.api = api_suivre
+    os.makedirs(os.path.join(dossier, "suivi"), exist_ok=True)
+    s.SUIVI = os.path.join(dossier, "suivi")
+    with contextlib.redirect_stdout(io.StringIO()):
+        s.suivre(fiche, "j", "jeton-actions", {})
+    verifier("pas prête : rien de lancé", lancements, [])
+    json.dump({"commit": sha(3), "quand": 1.0, "valide": True, "prs": [{"numero": 4, "titre": "x"}]}, open(os.path.join(s.SUIVI, "essai.json"), "w"))
+    with contextlib.redirect_stdout(io.StringIO()):
+        s.suivre(fiche, "j", "jeton-actions", {})
+    verifier("prête (déjà vérifiée) : lancée", [c["inputs"]["commit"] for _, c in lancements], [sha(3)])
+
+# 13. Issue d'une mise en ligne automatique (suivre_lancement) : dite une fois au gestionnaire.
+with tempfile.TemporaryDirectory() as dossier:
+    s.LANCEMENTS = dossier
+    messages, livrer, runs, image = [], {"ok": True}, {"liste": []}, {"valeur": ("", "")}
+
+    def prevenir(email, texte, lien=None):
+        messages.append((email, texte, lien))
+        return livrer["ok"] and email is not None
+    s.prevenir = prevenir
+    s.lien_tableau = lambda nom: f"https://tableau.exemple/#/apps/{nom}"
+    s.conteneur = lambda nom: image["valeur"]
+    s.api = lambda chemin, jeton, corps=None: (200, {"workflow_runs": runs["liste"]}) if "/runs?" in chemin else (404, None)
+    apps = {"essai": {"gestionnaire": "gabin@exemple.fr"}}
+    NOUVEAU_EN_LIGNE = "e" * 40
+
+    def lancement(**autres):
+        json.dump({"commit": sha(1), "depot": DEPOT, "avant": BASE, "quand": time.time() - 60,
+                   "prs": [{"numero": 12, "titre": "Messages du chat"}], **autres}, open(os.path.join(dossier, "essai.json"), "w"))
+
+    def issue(fiche):
+        with contextlib.redirect_stdout(io.StringIO()):
+            s.suivre_lancement(fiche, "jeton-actions", apps)
+        return json.load(open(os.path.join(dossier, "essai.json"))).get("fin")
+
+    lancement()
+    verifier("en cours : rien à dire", (issue({"nom": "essai", "commit": BASE}), messages), (None, []))
+    image["valeur"] = (f"local/essai:{NOUVEAU_EN_LIGNE[:12]}", "running")
+    verifier("en ligne", issue({"nom": "essai", "commit": NOUVEAU_EN_LIGNE}), "en ligne")
+    verifier("en ligne : gestionnaire prévenu", (messages[0][0], "« Messages du chat »" in messages[0][1], messages[0][2]),
+             ("gabin@exemple.fr", True, "https://tableau.exemple/#/apps/essai"))
+    verifier("en ligne : une seule fois", (issue({"nom": "essai", "commit": NOUVEAU_EN_LIGNE}), len(messages)), ("en ligne", 1))
+
+    messages.clear()
+    lancement()
+    image["valeur"] = (f"local/essai:{BASE[:12]}", "running")  # fiche changée, conteneur pas encore remplacé
+    verifier("fiche changée, conteneur ancien : en cours", issue({"nom": "essai", "commit": NOUVEAU_EN_LIGNE}), None)
+    verifier("app en pause : en ligne sans conteneur", issue({"nom": "essai", "commit": NOUVEAU_EN_LIGNE, "active": False}), "en ligne")
+    verifier("app en pause : dit", "reste en pause" in messages[0][1], True)
+
+    messages.clear()
+    lancement()
+    import datetime as _dt
+    iso = lambda t: _dt.datetime.fromtimestamp(t, _dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+    runs["liste"] = [{"display_title": f"Déployer {DEPOT}", "created_at": iso(time.time() - 3600), "status": "completed", "conclusion": "failure"},
+                     {"display_title": "Déployer claude-murgat/autre", "created_at": iso(time.time()), "status": "completed", "conclusion": "failure"}]
+    verifier("échec ancien ou d'une autre app : ignoré", issue({"nom": "essai", "commit": BASE}), None)
+    runs["liste"].append({"display_title": f"Déployer {DEPOT}", "created_at": iso(time.time() - 30), "status": "in_progress", "conclusion": None})
+    verifier("déploiement encore en cours : pas un échec", issue({"nom": "essai", "commit": BASE}), None)
+    runs["liste"].pop()
+    runs["liste"].append({"display_title": f"Déployer {DEPOT}", "created_at": iso(time.time() - 30), "status": "completed", "conclusion": "failure"})
+    verifier("échec", issue({"nom": "essai", "commit": BASE}), "echec")
+    verifier("échec : dit", ("a échoué" in messages[0][1], "ancienne version reste en ligne" in messages[0][1]), (True, True))
+
+    messages.clear()
+    runs["liste"] = []
+    lancement(quand=time.time() - 46 * 60)
+    verifier("sans issue au bout de 45 minutes", issue({"nom": "essai", "commit": BASE}), "sans issue")
+
+    messages.clear()
+    lancement()
+    image["valeur"] = (f"local/essai:{NOUVEAU_EN_LIGNE[:12]}", "running")
+    livrer["ok"] = False  # titre de PR refusé par le chat : message renvoyé sans titres
+    issue({"nom": "essai", "commit": NOUVEAU_EN_LIGNE})
+    verifier("titre refusé : renvoyé sans titre", (len(messages), "«" in messages[1][1]), (2, False))
+    livrer["ok"] = True
+    messages.clear()
+    lancement()
+    apps["essai"] = {}
+    verifier("sans gestionnaire : issue notée quand même", issue({"nom": "essai", "commit": NOUVEAU_EN_LIGNE}), "en ligne")
+
+# 14. prevenir() : message privé du compte « tableau », par la route du relais du chat.
+recus_chat = []
+
+
+class FauxChat(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        recus_chat.append((self.path, self.headers.get("Authorization"), json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+        self.send_response(201)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+
+chat = ThreadingHTTPServer(("127.0.0.1", 0), FauxChat)
+threading.Thread(target=chat.serve_forever, daemon=True).start()
+vrai = charger("surveiller_chat", "plateforme/surveiller.py")
+vrai.lire_env = lambda chemin: ({"RELAIS_CHAT_IP": "127.0.0.1", "RELAIS_CHAT_PORT": str(chat.server_address[1]), "DOMAINE_INTERNE": "apps.exemple"}
+                                if chemin.endswith("config.env") else {"RELAIS_CHAT_TOKEN": "jeton-relais"})
+verifier("prevenir : livré", vrai.prevenir("gabin@exemple.fr", "En ligne​ : « A »\x07", vrai.lien_tableau("essai")), True)
+verifier("prevenir : contenu", recus_chat, [("/relais/message", "Bearer jeton-relais",
+         {"app": "tableau", "email": "gabin@exemple.fr", "texte": "En ligne : « A »", "lien": "https://tableau.apps.exemple/#/apps/essai"})])
+verifier("prevenir : sans destinataire", vrai.prevenir(None, "x"), False)
+chat.shutdown()
+
+# 15. Webhook GitHub (tableau.py) : signature, et seule une PR fusionnée dans la branche principale compte.
+import hashlib, hmac  # noqa: E402
+corps = b'{"action":"closed"}'
+bonne = "sha256=" + hmac.new(b"secret", corps, hashlib.sha256).hexdigest()
+verifier("signature valide", t.signature_valide("secret", corps, bonne), True)
+verifier("signature fausse, absente, ou sans secret", (t.signature_valide("secret", corps + b" ", bonne), t.signature_valide("secret", corps, None),
+         t.signature_valide("", corps, bonne), t.signature_valide("secret", corps, bonne.replace("sha256=", "sha1="))), (False, False, False, False))
+charge = lambda **pr: {"action": "closed", "pull_request": {"merged": True, "base": {"ref": "main"}, **pr},  # noqa: E731
+                       "repository": {"full_name": DEPOT, "default_branch": "main"}}
+verifier("PR fusionnée dans main", t.depot_fusionne("pull_request", charge()), DEPOT)
+verifier("PR fermée sans fusion", t.depot_fusionne("pull_request", charge(merged=False)), None)
+verifier("PR fusionnée ailleurs", t.depot_fusionne("pull_request", charge(base={"ref": "dev"})), None)
+verifier("PR ouverte", t.depot_fusionne("pull_request", {**charge(), "action": "opened"}), None)
+verifier("autre événement", t.depot_fusionne("push", charge()), None)
+verifier("dépôt au nom bizarre", t.depot_fusionne("pull_request", {**charge(), "repository": {"full_name": "a/b c", "default_branch": "main"}}), None)
+verifier("charge illisible", (t.depot_fusionne("pull_request", None), t.depot_fusionne("pull_request", {"action": "closed", "pull_request": "x"})), (None, None))
+verifier("lancement auto déjà parti : clic refusé", "déjà lancée" in (t.refus_version({"nom": "essai", "commit": "a" * 40,
+         "nouvelle_version": {"commit": "c" * 40, "valide": True, "auto": "en_cours"}}, "c" * 40, True, True) or ""), True)
+
+# 16. POST /github de bout en bout (serveur du tableau sur un port local) : rien ne se dépose sans
+#     signature, ni pour un dépôt qui n'est pas une app publiée.
+deposes = []
+t.lire_etat = lambda: {"apps": [{"nom": "essai", "depot": DEPOT}]}
+t.Tableau.deposer = lambda self, demande: deposes.append(demande)
+t.Tableau.log_message = lambda self, *args: None
+serveur = ThreadingHTTPServer(("127.0.0.1", 0), t.Tableau)
+threading.Thread(target=serveur.serve_forever, daemon=True).start()
+
+
+def envoyer_webhook(evenement, donnees, signature=None):
+    import http.client
+    corps = json.dumps(donnees).encode()
+    connexion = http.client.HTTPConnection("127.0.0.1", serveur.server_address[1], timeout=10)
+    connexion.request("POST", "/github", body=corps, headers={"X-GitHub-Event": evenement, "Content-Type": "application/json",
+                      "X-Hub-Signature-256": signature or "sha256=" + hmac.new(b"secret", corps, hashlib.sha256).hexdigest()})
+    code = connexion.getresponse().status
+    connexion.close()
+    return code
+
+
+t.SECRET_WEBHOOK = ""
+verifier("webhook sans secret posé", envoyer_webhook("pull_request", charge()), 503)
+t.SECRET_WEBHOOK = "secret"
+verifier("webhook mal signé", (envoyer_webhook("pull_request", charge(), "sha256=" + "0" * 64), deposes), (401, []))
+verifier("webhook ping", envoyer_webhook("ping", {"zen": "x"}), 200)
+verifier("webhook PR non fusionnée", (envoyer_webhook("pull_request", charge(merged=False)), deposes), (202, []))
+verifier("webhook autre dépôt", (envoyer_webhook("pull_request", {**charge(), "repository": {"full_name": "claude-murgat/inconnue", "default_branch": "main"}}), deposes), (202, []))
+verifier("webhook PR fusionnée", (envoyer_webhook("pull_request", charge()), deposes), (202, [{"action": "verifier", "nom": "essai"}]))
+serveur.shutdown()
 
 if ecarts:
     print("\n".join(ecarts))

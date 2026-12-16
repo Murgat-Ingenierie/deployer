@@ -1,11 +1,10 @@
 # Nouvelles versions : quand le dépôt GitHub d'une app reçoit un nouveau commit sur sa branche
-# principale, le note pour le tableau de bord (« Nouvelle version sur GitHub »), où la personne qui gère
-# l'app la met en ligne d'un clic (bouton « Déployer » : secrets cherchés, préparation, vérification,
-# fiche mise à jour). Plus rien ne part en production tout seul : un envoi sur le dépôt d'une app ne la
-# redéploie plus. Tout commit autre que celui de la fiche est une nouvelle version : l'auteur et le
-# message d'un commit se choisissent librement, ils ne prouvent rien. Le tableau la cache pendant un
-# déploiement en cours de ce dépôt (etat.py), le temps que la fiche arrive. Lancé par synchro.sh à
-# chaque passage, en root.
+# principale, le note pour le tableau de bord (« Nouvelle version sur GitHub »). Tout commit autre que
+# celui de la fiche est une nouvelle version : l'auteur et le message d'un commit se choisissent
+# librement, ils ne prouvent rien. Le tableau la cache pendant un déploiement en cours de ce dépôt
+# (etat.py), le temps que la fiche arrive. Lancé par synchro.sh à chaque passage, et tout de suite
+# pour une app quand GitHub signale la fusion d'une PR (webhook reçu par le tableau, demandes.py :
+# surveiller.py <nom>), en root.
 #
 # « Prêt » = fusion d'une PR : chaque sujet se travaille sur sa branche, et fusionner sa PR dans la
 # branche principale veut dire « ce qui est sur la branche principale est prêt ». Une nouvelle version
@@ -15,17 +14,44 @@
 # par un administrateur du tableau : jamais de blocage sans issue. La liste des PR depuis la version
 # en ligne sert à l'affichage. Lu avec l'API GitHub et le jeton de lecture (permissions « Contents »
 # et « Pull requests » en lecture seule).
-import base64, glob, http.client, json, os, re, subprocess, time, urllib.error, urllib.request
+#
+# Mise en ligne automatique : une version prête part en ligne sans clic (workflow « Déployer une
+# app », commit épinglé, avec le jeton du tableau), une seule fois par commit : après un échec, le
+# bouton du tableau la relance. Le gestionnaire de l'app est prévenu dans le chat de l'issue (en
+# ligne, échec, ou rien au bout de 45 minutes), en message privé du compte « tableau » (route
+# /relais/message du chat, jeton du relais) : le compte GitHub étant partagé, c'est la trace de ce
+# qui part en ligne sans lui.
+import base64, datetime, fcntl, glob, http.client, json, os, re, subprocess, sys, time, unicodedata, urllib.error, urllib.request
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SECRETS, SUIVI = "/etc/deployer/secrets", "/var/lib/deployer/auto"
+LANCEMENTS = "/var/lib/deployer/lancements"  # <nom>.json : dernière mise en ligne automatique et son issue
+VERROU = "/run/lock/deployer-surveiller.lock"  # synchro.sh et une demande du tableau en même temps
 API = "https://api.github.com"
+DEPOT_PLATEFORME = "Murgat-Ingenierie/deployer"
 PAGES_MAX = 10  # 1 000 commits d'écart au plus : au-delà, un administrateur regarde
+DELAI_MAX = 45 * 60  # mise en ligne automatique sans issue au-delà : le gestionnaire est prévenu
 
 
 def lire_jeton():
     chemin = f"{SECRETS}/github-lecture.token"
     return open(chemin).read().strip() if os.path.exists(chemin) else None
+
+
+def lire_env(chemin):
+    try:
+        return {k.strip(): v.strip().strip('"') for k, v in (l.split("=", 1) for l in open(chemin)
+                                                             if "=" in l and not l.lstrip().startswith("#"))}
+    except OSError:
+        return {}
+
+
+def lire_json(chemin):
+    try:
+        with open(chemin) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
 
 
 def tete(depot, jeton):  # dernier commit de la branche principale
@@ -46,14 +72,18 @@ class SansRedirection(urllib.request.HTTPRedirectHandler):  # le jeton ne suit p
 OUVREUR = urllib.request.build_opener(SansRedirection)
 
 
-def api(chemin, jeton):  # GET sur l'API GitHub : (code HTTP, JSON), (0, None) si injoignable
+def api(chemin, jeton, corps=None):  # API GitHub (POST si corps) : (code HTTP, JSON ou None), (0, None) si injoignable
     entetes = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
                "User-Agent": "deployer-surveiller"}
     if jeton:
         entetes["Authorization"] = f"Bearer {jeton}"
+    donnees = None if corps is None else json.dumps(corps).encode()
+    if donnees is not None:
+        entetes["Content-Type"] = "application/json"
     try:
-        with OUVREUR.open(urllib.request.Request(API + chemin, headers=entetes), timeout=20) as r:
-            return r.status, json.load(r)
+        with OUVREUR.open(urllib.request.Request(API + chemin, data=donnees, headers=entetes), timeout=20) as r:
+            brut = r.read()
+            return r.status, json.loads(brut) if brut else None
     except urllib.error.HTTPError as e:
         return e.code, None
     except (OSError, ValueError, http.client.HTTPException):  # injoignable, coupé, réponse illisible
@@ -106,7 +136,105 @@ def ecrire(chemin, contenu):
     os.replace(f"{chemin}.tmp", chemin)
 
 
-def suivre(fiche, jeton):
+def prevenir(email, texte, lien=None):  # message privé dans le chat, du compte « tableau » ; True si livré
+    conf, env = lire_env(f"{RACINE}/plateforme/config.env"), lire_env(f"{SECRETS}/relais-chat.env")
+    ip, port, jeton = conf.get("RELAIS_CHAT_IP"), conf.get("RELAIS_CHAT_PORT"), env.get("RELAIS_CHAT_TOKEN")
+    if not (ip and port and jeton and isinstance(email, str) and "@" in email):
+        return False
+    texte = "".join(c for c in texte if c == "\n" or unicodedata.category(c)[0] != "C")[:500]
+    message = {"app": "tableau", "email": email, "texte": texte, **({"lien": lien} if lien else {})}
+    requete = urllib.request.Request(f"http://{ip}:{port}/relais/message", method="POST", data=json.dumps(message).encode(),
+                                     headers={"Authorization": f"Bearer {jeton}", "Content-Type": "application/json"})
+    try:
+        with OUVREUR.open(requete, timeout=10) as r:
+            return 200 <= r.status < 300
+    except urllib.error.HTTPError as e:
+        print(f"chat : message pour {email} refusé ({e.code})", flush=True)
+    except (OSError, ValueError, http.client.HTTPException) as e:
+        print(f"chat injoignable ({e})", flush=True)
+    return False
+
+
+def lien_tableau(nom):
+    domaine = lire_env(f"{RACINE}/plateforme/config.env").get("DOMAINE_INTERNE")
+    return f"https://tableau.{domaine}/#/apps/{nom}" if domaine else None
+
+
+def titres(prs):  # « Titre 1 », « Titre 2 » : ce qui part en ligne, dit avec les mots de la PR
+    return ", ".join(f"« {p.get('titre')} »" for p in (prs or [])[:5] if p.get("titre"))
+
+
+def conteneur(nom):  # (image, état) du conteneur de l'app, ("", "") s'il n'existe pas
+    r = subprocess.run(["docker", "inspect", "-f", "{{.Config.Image}} {{.State.Status}}", f"app-{nom}"],
+                       capture_output=True, text=True, timeout=30)
+    return tuple(r.stdout.split()) if r.returncode == 0 and len(r.stdout.split()) == 2 else ("", "")
+
+
+def lancer_auto(fiche, commit, verif, jeton_actions, apps):
+    """Version prête (dernier commit issu d'une PR fusionnée) : la met en ligne sans clic, une fois."""
+    nom, depot = fiche["nom"], fiche["depot"]
+    chemin = f"{LANCEMENTS}/{nom}.json"
+    if lire_json(chemin).get("commit") == commit:
+        return  # déjà lancée (en cours, en ligne ou en échec : le bouton du tableau la relance)
+    if (apps.get(nom) or {}).get("forcage") == "supprimer":
+        return  # suppression demandée depuis le tableau
+    if not jeton_actions:
+        return  # tableau pas encore relié à GitHub : son bouton reste le seul moyen
+    code, _ = api(f"/repos/{DEPOT_PLATEFORME}/actions/workflows/deployer.yml/dispatches", jeton_actions,
+                  {"ref": "main", "inputs": {"depot": depot, "commit": commit}})
+    if code != 204:
+        return print(f"{nom} : mise en ligne automatique refusée par GitHub ({code or 'injoignable'}), réessayée au passage suivant", flush=True)
+    ecrire(chemin, {"commit": commit, "depot": depot, "avant": fiche.get("commit"), "quand": time.time(), "prs": verif.get("prs") or []})
+    print(f"{nom} : {commit[:12]} prête (PR {', '.join('#' + str(p['numero']) for p in verif.get('prs') or [])}), "
+          "mise en ligne automatique lancée", flush=True)
+
+
+def echec_github(lancement, jeton_actions):  # True si le workflow lancé pour cette version a échoué
+    code, runs = api(f"/repos/{DEPOT_PLATEFORME}/actions/workflows/deployer.yml/runs?event=workflow_dispatch&per_page=30", jeton_actions)
+    liste = (runs or {}).get("workflow_runs") if code == 200 and isinstance(runs, dict) else None
+    for run in liste if isinstance(liste, list) else []:
+        try:
+            cree = datetime.datetime.fromisoformat(run["created_at"].replace("Z", "+00:00")).timestamp()
+        except (KeyError, ValueError, AttributeError):
+            continue
+        if run.get("display_title") == f"Déployer {lancement['depot']}" and cree >= lancement["quand"] - 30 \
+                and run.get("status") == "completed" and run.get("conclusion") not in ("success", "skipped", "neutral"):
+            return True
+    return False
+
+
+def suivre_lancement(fiche, jeton_actions, apps):
+    """Issue d'une mise en ligne automatique, dite une fois au gestionnaire de l'app."""
+    nom = fiche["nom"]
+    chemin = f"{LANCEMENTS}/{nom}.json"
+    lancement = lire_json(chemin)
+    if not lancement.get("commit") or lancement.get("fin"):
+        return
+    en_ligne, pause = fiche.get("commit"), fiche.get("active") is False
+    image, etat_conteneur = conteneur(nom)
+    if isinstance(en_ligne, str) and en_ligne != lancement.get("avant") \
+            and (pause or (image == f"local/{nom}:{en_ligne[:12]}" and etat_conteneur == "running")):
+        fin, texte = "en ligne", f"Nouvelle version de {nom} en ligne" + (f", avec {titres(lancement.get('prs'))}" if titres(lancement.get("prs")) else "") \
+            + ". Elle est partie automatiquement après la fusion de la PR." + (" L'app reste en pause." if pause else "")
+    elif echec_github(lancement, jeton_actions):
+        fin, texte = "echec", (f"La mise en ligne automatique de {nom} a échoué : l'ancienne version reste en ligne. "
+                               "Les administrateurs sont prévenus ; le bouton « Mettre en ligne la nouvelle version » du tableau la relance.")
+    elif time.time() - lancement.get("quand", 0) > DELAI_MAX:
+        fin, texte = "sans issue", (f"La mise en ligne automatique de {nom} n'a pas abouti en 45 minutes : l'ancienne version "
+                                    "est peut-être encore en ligne. Voir le tableau de bord, ou prévenir un administrateur.")
+    else:
+        return
+    gestionnaire = (apps.get(nom) or {}).get("gestionnaire")
+    livre = prevenir(gestionnaire, texte, lien_tableau(nom))
+    if not livre and fin == "en ligne" and titres(lancement.get("prs")):  # un titre de PR refusé par le chat (adresse…)
+        livre = prevenir(gestionnaire, f"Nouvelle version de {nom} en ligne, partie automatiquement après la fusion de la PR.", lien_tableau(nom))
+    ecrire(chemin, {**lancement, "fin": fin, "fini": time.time(), "prevenu": gestionnaire if livre else None})
+    print(f"{nom} : mise en ligne automatique de {lancement['commit'][:12]} : {fin}"
+          + (f", {gestionnaire} prévenu dans le chat" if livre else ", personne prévenu (pas de gestionnaire ou chat injoignable)"), flush=True)
+
+
+def suivre(fiche, jeton, jeton_actions=None, apps=None):
+    apps = apps or {}
     nom, depot = fiche["nom"], fiche.get("depot")
     # Apps en pause comprises : leur nouvelle version s'affiche aussi.
     if not depot or not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", depot) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", nom):
@@ -120,8 +248,10 @@ def suivre(fiche, jeton):
             os.remove(suivi)
         return
     deja = json.load(open(suivi)) if os.path.exists(suivi) else {}
-    # Déjà notée et vérifiée : rien à refaire. Un commit hors PR le reste ; une erreur se retente.
+    # Déjà notée et vérifiée : rien à revérifier. Un commit hors PR le reste ; une erreur se retente.
     if deja.get("commit") == commit and "valide" in deja and not deja.get("erreur"):
+        if deja.get("valide") is True:
+            lancer_auto(fiche, commit, deja, jeton_actions, apps)
         return
     en_ligne = fiche.get("commit")
     if isinstance(en_ligne, str) and re.fullmatch(r"[0-9a-f]{40}", en_ligne):
@@ -130,26 +260,38 @@ def suivre(fiche, jeton):
         verif = {"valide": False, "erreur": "version en ligne inconnue dans la fiche du catalogue"}
     quand = deja["quand"] if deja.get("commit") == commit and isinstance(deja.get("quand"), (int, float)) else time.time()
     ecrire(suivi, {"commit": commit, "quand": quand, **verif})
-    if deja.get("commit") == commit and deja.get("erreur") == verif.get("erreur") and "valide" in deja:
-        return  # même erreur qu'au passage précédent : pas de ligne en plus dans le journal
-    if verif.get("erreur"):
-        detail = f"pas encore vérifiée ({verif['erreur']})"
-    elif verif["valide"]:
-        detail = "PR " + ", ".join(f"#{p['numero']}" for p in verif["prs"]) + ", à mettre en ligne depuis le tableau"
-    else:
-        detail = f"{verif['nb_hors_pr']} commit(s) poussé(s) sans PR fusionnée : pas proposée à la mise en ligne"
-    print(f"{nom} : nouvelle version {commit[:12]} sur {depot}, {detail}", flush=True)
+    if not (deja.get("commit") == commit and deja.get("erreur") == verif.get("erreur") and "valide" in deja):
+        # (même erreur qu'au passage précédent : pas de ligne en plus dans le journal)
+        if verif.get("erreur"):
+            detail = f"pas encore vérifiée ({verif['erreur']})"
+        elif verif["valide"]:
+            detail = "PR " + ", ".join(f"#{p['numero']}" for p in verif["prs"])
+        else:
+            detail = f"{verif['nb_hors_pr']} commit(s) poussé(s) après la dernière PR fusionnée : pas encore déclarée prête"
+        print(f"{nom} : nouvelle version {commit[:12]} sur {depot}, {detail}", flush=True)
+    if verif.get("valide") is True:
+        lancer_auto(fiche, commit, verif, jeton_actions, apps)
 
 
-def main():
+def main(noms=()):
     os.makedirs(SUIVI, mode=0o755, exist_ok=True)
+    os.makedirs(LANCEMENTS, mode=0o755, exist_ok=True)
     jeton = lire_jeton()
-    for chemin in sorted(glob.glob(f"{RACINE}/catalogue/*.json")):
-        try:
-            suivre(json.load(open(chemin)), jeton)
-        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
-            print(f"{os.path.basename(chemin)} : nouvelle version illisible ({e})", flush=True)
+    jeton_actions = lire_env(f"{SECRETS}/tableau.env").get("GITHUB_TOKEN")  # Actions en écriture sur la plateforme
+    apps = {a.get("nom"): a for a in lire_json("/var/lib/deployer/etat/etat.json").get("apps") or [] if isinstance(a, dict)}
+    with open(VERROU, "w") as verrou:
+        fcntl.flock(verrou, fcntl.LOCK_EX)
+        for chemin in sorted(glob.glob(f"{RACINE}/catalogue/*.json")):
+            if noms and os.path.basename(chemin)[:-5] not in noms:
+                continue
+            try:
+                fiche = json.load(open(chemin))
+                suivre(fiche, jeton, jeton_actions, apps)
+                if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", fiche.get("nom") or ""):
+                    suivre_lancement(fiche, jeton_actions, apps)
+            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
+                print(f"{os.path.basename(chemin)} : nouvelle version illisible ({e})", flush=True)
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])

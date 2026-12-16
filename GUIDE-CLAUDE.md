@@ -370,8 +370,11 @@ reste celui qui tourne :
   Le tableau dit à la personne la phrase à te dire quand c'est prêt : « C'est prêt : fais passer
   ces changements par une PR et fusionne-la. » Elle veut dire : étape 3 (ou 5).
 
-  Puis la personne qui gère l'app la met en ligne d'un clic dans le tableau de bord, où la page de
-  l'app liste les PR que la nouvelle version contient. Rien ne part tout seul.
+  La fusion suffit : la nouvelle version part en ligne toute seule, en 5 à 10 minutes (recherche
+  de secrets, préparation et vérification d'abord). La personne qui gère l'app reçoit un message
+  dans le chat quand c'est fait, ou si ça a échoué (l'ancienne version reste alors en ligne, et le
+  bouton « Mettre en ligne la nouvelle version » de sa page du tableau relance). Ne fusionne donc
+  jamais une PR que la personne n'a pas déclarée prête.
 
 ## 6. Dire à la personne ce qui reste à faire
 
@@ -379,8 +382,8 @@ reste celui qui tourne :
    https://tableau.apps.charlesmurgat.com/#/deployer, par la personne, connectée avec son compte
    Keycloak (tout compte peut déployer une nouvelle app d'un dépôt `claude-murgat/…`) : elle gère
    ensuite l'app (mises à jour, qui peut l'ouvrir, pause, suppression, réglages). Une app déjà en
-   ligne ne se redéploie pas toute seule : après la fusion d'une PR (partie 5), la personne qui la
-   gère clique « Mettre en ligne la nouvelle version » dans sa page du tableau (base comprise). Le compte `claude-murgat` n'a que la lecture sur
+   ligne se redéploie toute seule à la fusion d'une PR (partie 5) ; le bouton « Mettre en ligne la
+   nouvelle version » de sa page du tableau ne sert qu'à relancer après un échec (base comprise). Le compte `claude-murgat` n'a que la lecture sur
    `Murgat-Ingenierie/deployer` (l'écriture y donnerait la main sur le serveur) : il ne lance rien.
    Un compte GitHub administrateur peut aussi le lancer :
    `gh workflow run deployer.yml -R Murgat-Ingenierie/deployer -f depot=claude-murgat/<nom>`,
@@ -399,7 +402,7 @@ reste celui qui tourne :
    remplacer plus tard, change `recharger_base` et pousse (partie 3). Seules des données
    personnelles sensibles passent par le tableau (la personne qui gère l'app, ou un administrateur).
 4. **Mettre à jour** plus tard : une branche et une PR par sujet, fusionnée quand elle dit que
-   c'est prêt (partie 5). La plateforme repère la nouvelle version et l'affiche dans le tableau ; la
-   personne qui gère l'app clique « Mettre en ligne la nouvelle version » dans sa page : en ligne 5
-   à 10 minutes plus tard. Dis-le-lui : « c'est prêt » veut dire « fusionne la PR », et sans ce clic
-   l'ancienne version reste en ligne. Un commit poussé directement sur `main` n'est pas proposé.
+   c'est prêt (partie 5). La fusion met en ligne toute seule, 5 à 10 minutes plus tard, et la
+   personne qui gère l'app en reçoit la confirmation dans le chat. Dis-le-lui : « c'est prêt » veut
+   dire « fusionne la PR », donc « mets en ligne ». Un commit poussé directement sur `main` ne part
+   pas : il attend la fusion d'une PR.

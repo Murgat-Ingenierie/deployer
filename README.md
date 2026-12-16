@@ -91,17 +91,19 @@ l'hyperviseur, type de processeur de la VM sur `host`, puis redémarrage de la V
 
 ## Mettre à jour une app
 
-Une PR par sujet sur le dépôt de l'app, fusionnée dans la branche principale quand c'est prêt, puis
-la mise en ligne d'un clic. Toutes les 5 minutes, le serveur regarde si le dépôt de chaque app a un
-nouveau commit (`plateforme/surveiller.py`), et le tableau affiche « Nouvelle version sur GitHub ».
-Rien ne part tout seul : dans la page de l'app, son gestionnaire (ou un administrateur) clique
-« Mettre en ligne la nouvelle version » (lien « Voir les changements » à côté), ce qui relance le
-bouton « Déployer » ; elle est en ligne 5 à 10 minutes plus tard. Une app en pause le reste après
-une mise à jour.
+Une PR par sujet sur le dépôt de l'app, fusionnée dans la branche principale quand c'est prêt : la
+fusion met en ligne toute seule. Le serveur regarde le dépôt de chaque app à chaque synchro (toutes
+les 5 minutes) et aussitôt qu'une PR y est fusionnée (webhook, ci-dessous) : `plateforme/surveiller.py`.
+Une version prête part en ligne sans clic, une fois (workflow « Déployer une app », commit épinglé) ;
+elle est en ligne 5 à 10 minutes plus tard, et le gestionnaire de l'app reçoit un message privé
+dans le chat (compte « tableau ») quand c'est fait, si ça a échoué, ou si rien n'a abouti en 45
+minutes. Le compte GitHub `claude-murgat` étant partagé, ce message est la trace de ce qui part en
+ligne. Après un échec, le bouton « Mettre en ligne la nouvelle version » de la page de l'app relance.
+Une app en pause le reste après une mise à jour.
 
 **« Prêt » = fusion d'une PR.** Fusionner une PR dans la branche principale veut dire « ce qui
-est sur la branche principale est prêt » : le bouton n'apparaît que si le dernier commit de la
-nouvelle version vient d'une PR fusionnée, et la page liste les PR fusionnées depuis la version en
+est sur la branche principale est prêt » : une nouvelle version ne part en ligne que si son
+dernier commit vient d'une PR fusionnée, et la page liste les PR fusionnées depuis la version en
 ligne. Un commit poussé directement sur la branche principale après la dernière fusion (travail en
 cours), ou une version que GitHub ne permet pas de vérifier, n'est pas proposé : la page dit
 pourquoi, en mots simples, avec la phrase à dire à Claude. La fusion d'une PR suivante débloque
@@ -111,6 +113,15 @@ Plusieurs sujets à la fois : une PR chacun, on fusionne celle qui est prête. C
 (`/etc/deployer/secrets/github-lecture.token`) doit avoir, sur les dépôts des apps, les permissions
 « Contents » et « Pull requests » en lecture seule. Le guide des apps (GUIDE-CLAUDE.md, partie 5)
 dit au Claude de chaque app comment travailler ainsi.
+
+**Webhook : la fusion, tout de suite.** Une GitHub App du compte `claude-murgat` (installée sur tous
+ses dépôts, permission « Pull requests » en lecture, événement « Pull request ») envoie chaque
+événement de PR à `https://tableau.<domaine>/github`, route sans Keycloak. Le tableau vérifie la
+signature (secret `GITHUB_WEBHOOK_SECRET` dans `/etc/deployer/secrets/github-webhook.env`, le même
+que dans la GitHub App) ; pour une PR fusionnée dans la branche principale d'une app publiée, il
+dépose une demande « verifier » que `demandes.py` applique aussitôt (`surveiller.py <nom>`). Rien
+d'autre n'est cru du message : `surveiller.py` revérifie tout sur GitHub. Sans le secret, `/github`
+répond 503 et seule la synchro (5 minutes) repère les fusions.
 
 ## Connexion Keycloak dans une app
 

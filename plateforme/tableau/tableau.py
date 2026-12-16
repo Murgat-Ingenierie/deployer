@@ -9,7 +9,7 @@
 # nouvelle, ou désigné par un administrateur) et par les administrateurs.
 # Pour une app réservée à quelques comptes, Traefik lui demande avant chaque requête si le compte est
 # dans la liste (GET /autoriser) ; aux autres, il montre à qui demander l'accès.
-import datetime, hmac, html, json, os, re, shutil, string, time, urllib.error, urllib.parse, urllib.request, uuid
+import datetime, hashlib, hmac, html, json, os, re, shutil, string, time, urllib.error, urllib.parse, urllib.request, uuid
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 ETAT = "/etat/etat.json"
@@ -22,6 +22,9 @@ DEPOTS_OUVERTS = {c.lower() for c in os.environ.get("DEPOTS_OUVERTS", "claude-mu
 ROLE_ADMIN = os.environ.get("ROLE_ADMIN", "admin-apps")
 JETON = os.environ.get("GITHUB_TOKEN", "")
 JETON_SANTE = os.environ.get("JETON_SANTE", "")  # lecture de /api/sante par un superviseur (healthchecker)
+# Webhook de la GitHub App des dépôts d'apps (POST /github, route Traefik sans Keycloak) : secret partagé
+# avec GitHub, qui signe chaque envoi (X-Hub-Signature-256). Sans lui, /github répond 503.
+SECRET_WEBHOOK = os.environ.get("GITHUB_WEBHOOK_SECRET", "")
 DOMAINE = os.environ.get("DOMAINE", "")  # tableau.<DOMAINE> : liens de la page « Accès réservé »
 # Annuaire Keycloak (compte de service en lecture seule, keycloak-annuaire.env) : la liste des comptes,
 # pour choisir qui peut ouvrir une app. Relue au plus une fois par minute.
@@ -86,6 +89,27 @@ def trouver(nom):  # l'app de ce nom dans l'état relevé, ou None
     return next((a for a in lire_etat()["apps"] if a["nom"] == nom), None)
 
 
+def signature_valide(secret, corps, signature):  # X-Hub-Signature-256 : HMAC-SHA256 du corps avec le secret
+    if not secret or not isinstance(signature, str) or not signature.startswith("sha256="):
+        return False
+    attendu = "sha256=" + hmac.new(secret.encode(), corps, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(attendu.encode(), signature.encode())
+
+
+def depot_fusionne(evenement, charge):
+    """Dépôt dont une PR vient d'être fusionnée dans la branche principale, d'après un webhook signé ;
+    sinon None. Ce n'est qu'un signal : surveiller.py revérifie tout sur GitHub avec son propre jeton."""
+    if evenement != "pull_request" or not isinstance(charge, dict) or charge.get("action") != "closed":
+        return None
+    pr, depot = charge.get("pull_request"), charge.get("repository")
+    if not isinstance(pr, dict) or not isinstance(depot, dict) or pr.get("merged") is not True:
+        return None
+    if not isinstance(pr.get("base"), dict) or pr["base"].get("ref") != depot.get("default_branch"):
+        return None
+    nom = depot.get("full_name")
+    return nom if isinstance(nom, str) and re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", nom) else None
+
+
 def refus_version(app, commit, admin, forcer):
     """Mise à jour d'une app publiée : None si ce commit peut partir, sinon la raison du refus.
     Redéployer la version en ligne reste permis. Sinon, seule part la nouvelle version que montre le
@@ -99,6 +123,8 @@ def refus_version(app, commit, admin, forcer):
     nouvelle = app.get("nouvelle_version") or {}
     if commit != nouvelle.get("commit"):
         return f"cette version de {app['nom']} n'est pas celle que montre le tableau : recharger la page"
+    if nouvelle.get("auto") == "en_cours":
+        return f"la mise en ligne automatique de cette version de {app['nom']} est déjà lancée : attendre son issue (5 à 10 minutes)"
     if nouvelle.get("valide") is True or (admin and forcer):
         return None
     # Lu par des non-développeurs : ni commit ni PR, sauf dans la phrase à dire à Claude (comme index.html).
@@ -109,7 +135,7 @@ def refus_version(app, commit, admin, forcer):
                 f"{nouvelle['erreur']}). Elle réessaie toutes les 5 minutes ; un administrateur peut la mettre en ligne quand même.")
     return (f"la nouvelle version de {app['nom']} n'a pas encore été déclarée prête. Quand elle l'est, il suffit de le dire "
             "à Claude, dans la conversation où l'app est faite : « C'est prêt : fais passer ces changements par une PR et "
-            "fusionne-la. » Un administrateur peut aussi la mettre en ligne quand même.")
+            "fusionne-la. » Elle part alors en ligne toute seule. Un administrateur peut aussi la mettre en ligne quand même.")
 
 
 def comptes():
@@ -301,7 +327,7 @@ class Tableau(SimpleHTTPRequestHandler):
                 if not a["peut_gerer"]:
                     a.pop("acces", None)  # la liste des comptes : pour qui gère l'app seulement
                     if isinstance(a.get("nouvelle_version"), dict):  # titres des PR et commits : idem
-                        a["nouvelle_version"] = {k: v for k, v in a["nouvelle_version"].items() if k in ("commit", "quand", "valide", "en_attente")}
+                        a["nouvelle_version"] = {k: v for k, v in a["nouvelle_version"].items() if k in ("commit", "quand", "valide", "en_attente", "auto")}
             return self.json(200, {**etat, "moi": moi})
         if self.path == "/comptes":  # comptes Keycloak, pour choisir qui ouvre une app
             if not self.gere():
@@ -423,7 +449,47 @@ class Tableau(SimpleHTTPRequestHandler):
             return self.json(502, {"erreur": "GitHub injoignable"})
         return None
 
+    def github(self):
+        """Webhook de la GitHub App : une PR fusionnée dans la branche principale d'une app publiée fait
+        vérifier sa nouvelle version tout de suite (demandes.py lance surveiller.py), qui part alors en
+        ligne si elle est prête. Rien d'autre n'est cru du message, signé par GitHub."""
+        try:
+            longueur = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            longueur = -1
+        if not 0 < longueur <= 5 * 2**20:
+            return self.json(413, {"erreur": "taille refusée"})
+        corps = self.rfile.read(longueur)
+        if not SECRET_WEBHOOK:
+            return self.json(503, {"erreur": "webhook pas encore relié (GITHUB_WEBHOOK_SECRET à poser)"})
+        if not signature_valide(SECRET_WEBHOOK, corps, self.headers.get("X-Hub-Signature-256")):
+            return self.json(401, {"erreur": "signature refusée"})
+        evenement = self.headers.get("X-GitHub-Event")
+        if evenement == "ping":
+            return self.json(200, {"ok": True})
+        try:
+            depot = depot_fusionne(evenement, json.loads(corps))
+        except ValueError:
+            return self.json(400, {"erreur": "message illisible"})
+        if not depot:
+            return self.json(202, {"ok": True, "suite": "rien à faire"})
+        try:
+            app = next((a for a in lire_etat()["apps"] if (a.get("depot") or "").lower() == depot.lower()), None)
+        except (OSError, ValueError, KeyError, TypeError):
+            return self.json(503, {"erreur": "état des apps indisponible"})
+        if not app:
+            return self.json(202, {"ok": True, "suite": "pas une app publiée"})
+        try:
+            self.deposer({"action": "verifier", "nom": app["nom"]})
+        except OSError as e:
+            print(f"vérification de {app['nom']} non demandée : {e}", flush=True)
+            return self.json(500, {"erreur": "demande non enregistrée"})
+        print(f"GitHub : PR fusionnée sur {depot}, vérification de {app['nom']} demandée", flush=True)
+        return self.json(202, {"ok": True, "suite": f"vérification de {app['nom']}"})
+
     def do_POST(self):
+        if self.path == "/github":  # GitHub, sans Keycloak : signature vérifiée (github())
+            return self.github()
         if self.path not in ("/action", "/secret", "/acces", "/deployer") and not self.path.startswith("/importer?"):
             return self.json(404, {"erreur": "introuvable"})
         # Une page d'un autre site ne peut ni poser cet en-tête sans pré-vérification CORS (jamais

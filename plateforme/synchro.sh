@@ -489,6 +489,13 @@ $(tls "$DOMAINE_INTERNE")
       service: tableau
       middlewares: [securite]
 $(tls "$DOMAINE_INTERNE")
+    tableau-github:
+      # Webhook de la GitHub App des dépôts d'apps, sans Keycloak : le tableau vérifie la signature.
+      rule: "Host(\`tableau.$DOMAINE_INTERNE\`) && Path(\`/github\`)"
+      entryPoints: [websecure]
+      service: tableau
+      middlewares: [securite]
+$(tls "$DOMAINE_INTERNE")
 $sortie_tableau
   services:
     tableau:
@@ -553,8 +560,9 @@ elif docker inspect deployer-relais-chat >/dev/null 2>&1; then
 fi
 [ -n "$relais_chat" ] || echo "{}" | ecrire "$TABLE_RELAIS"
 
-# 5. Nouvelles versions : un nouveau commit sur le dépôt d'une app est signalé au tableau, où qui la
-#    gère la met en ligne d'un clic (rien ne part tout seul), si son dernier commit vient d'une PR fusionnée.
+# 5. Nouvelles versions : un nouveau commit sur le dépôt d'une app est signalé au tableau ; si son
+#    dernier commit vient d'une PR fusionnée, il part en ligne tout seul et son gestionnaire est
+#    prévenu dans le chat (aussi lancé aussitôt par un webhook GitHub, via demandes.py).
 python3 -I "$RACINE/plateforme/surveiller.py" || erreurs=1
 # Annonces dans le salon support-dev du chat : app en ligne, échec.
 python3 -I "$RACINE/plateforme/alertes.py" || erreurs=1
