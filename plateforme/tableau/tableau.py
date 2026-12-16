@@ -86,6 +86,27 @@ def trouver(nom):  # l'app de ce nom dans l'état relevé, ou None
     return next((a for a in lire_etat()["apps"] if a["nom"] == nom), None)
 
 
+def refus_version(app, commit, admin, forcer):
+    """Mise à jour d'une app publiée : None si ce commit peut partir, sinon la raison du refus.
+    Redéployer la version en ligne reste permis. Sinon, seule part la nouvelle version que montre le
+    tableau, et seulement si elle est arrivée par des PR fusionnées (« valide », surveiller.py) : un
+    commit poussé directement sur la branche principale est du travail en cours. Un administrateur
+    peut la forcer (forcer), pour ne jamais rester bloqué."""
+    if commit == app.get("commit"):
+        return None
+    if app.get("deploiement_en_cours"):
+        return f"un déploiement de {app['nom']} est déjà en cours : attendre qu'il finisse"
+    nouvelle = app.get("nouvelle_version") or {}
+    if commit != nouvelle.get("commit"):
+        return f"cette version de {app['nom']} n'est pas celle que montre le tableau : recharger la page"
+    if nouvelle.get("valide") is True or (admin and forcer):
+        return None
+    raison = (f"elle n'a pas pu être vérifiée ({nouvelle['erreur']})" if nouvelle.get("erreur")
+              else "des changements ont été poussés sur la branche principale sans passer par une PR fusionnée")
+    return (f"la nouvelle version de {app['nom']} n'est pas proposée : {raison}. Seules les versions arrivées par "
+            "des PR fusionnées se mettent en ligne ; un administrateur du tableau peut la forcer.")
+
+
 def comptes():
     """Comptes Keycloak actifs qui ont un e-mail, triés par nom : [{"email", "nom"}]."""
     if time.time() - COMPTES[0] > 60:
@@ -274,6 +295,8 @@ class Tableau(SimpleHTTPRequestHandler):
                 a["peut_ouvrir"] = not a["restreinte"] or self.email() in a["acces"]
                 if not a["peut_gerer"]:
                     a.pop("acces", None)  # la liste des comptes : pour qui gère l'app seulement
+                    if isinstance(a.get("nouvelle_version"), dict):  # titres des PR et commits : idem
+                        a["nouvelle_version"] = {k: v for k, v in a["nouvelle_version"].items() if k in ("commit", "quand", "valide")}
             return self.json(200, {**etat, "moi": moi})
         if self.path == "/comptes":  # comptes Keycloak, pour choisir qui ouvre une app
             if not self.gere():
@@ -468,9 +491,12 @@ class Tableau(SimpleHTTPRequestHandler):
             commit = commit or (app.get("nouvelle_version") or {}).get("commit") or app.get("commit")
             if not (isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{40}", commit)):
                 return self.json(409, {"erreur": f"version de {app['nom']} inconnue : réessayer dans une minute"})
+            if raison := refus_version(app, commit, self.admin(), demande.get("forcer") is True):
+                return self.json(409, {"erreur": raison})
+        force = bool(app) and commit != app.get("commit") and (app.get("nouvelle_version") or {}).get("valide") is not True
         if erreur := self.lancer("deployer.yml", {"depot": depot, **({"commit": commit} if commit else {})}):
             return erreur
-        print(f"{self.email()} déploie {depot}", flush=True)
+        print(f"{self.email()} déploie {depot}" + (f"@{commit[:12]}, forcé par un administrateur (hors PR)" if force else ""), flush=True)
         # Nouvelle app (dépôt pas encore en ligne) : qui la déploie la gère (etat.py, d'après le dépôt de sa fiche).
         if not app:
             try:
@@ -519,4 +545,5 @@ class Tableau(SimpleHTTPRequestHandler):
         return self.json(202, {"ok": True})
 
 
-ThreadingHTTPServer(("0.0.0.0", 8080), Tableau).serve_forever()
+if __name__ == "__main__":  # importé par les essais (essais/surveiller_prs.py) : pas de serveur
+    ThreadingHTTPServer(("0.0.0.0", 8080), Tableau).serve_forever()

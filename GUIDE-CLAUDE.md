@@ -346,8 +346,25 @@ reste celui qui tourne :
 - Avec Claude Code, connecté au compte claude-murgat :
   `gh repo create claude-murgat/<nom> --private --source . --push`.
 - Messages de commit courts et clairs, en français.
-- Pour une mise à jour : pousser sur le même dépôt, puis la personne qui gère l'app la met en
-  ligne d'un clic dans le tableau de bord (rien ne part tout seul).
+- Pour une mise à jour d'une app déjà en ligne : **une PR par sujet**, jamais de push direct sur
+  la branche principale. Le tableau de bord ne propose une nouvelle version que si tout ce qui la
+  sépare de la version en ligne est arrivé par des PR fusionnées. Un commit poussé directement sur
+  `main` est pris pour du travail en cours : il bloque la mise en ligne, jusqu'à ce qu'il passe par
+  une PR ou qu'un administrateur du tableau force. Partout où ce guide dit « pousser » pour une app
+  déjà en ligne, c'est par une PR :
+  1. Repartir de `main` à jour (`git switch main && git pull`) : au déploiement, la plateforme y
+     ajoute parfois un commit « Préparation pour la plateforme ».
+  2. Une branche par sujet : `git switch -c <sujet>`, les commits, `git push -u origin <sujet>`,
+     puis `gh pr create --fill`. Deux sujets en même temps : deux branches, deux PR, chacune de
+     son côté.
+  3. Quand la personne dit que c'est prêt, et pas avant : `gh pr merge <numéro> --squash
+     --delete-branch`. Si GitHub signale un conflit (deux sujets qui touchent les mêmes lignes),
+     mettre la branche à jour (`git merge origin/main`, régler, pousser), puis fusionner.
+  4. Correction urgente : pareil, une petite branche partie de `main` et sa PR fusionnée tout de
+     suite. Les sujets en cours, sur leurs branches, ne la bloquent pas.
+
+  Puis la personne qui gère l'app la met en ligne d'un clic dans le tableau de bord, où la page de
+  l'app liste les PR que la nouvelle version contient. Rien ne part tout seul.
 
 ## 6. Dire à la personne ce qui reste à faire
 
@@ -355,8 +372,8 @@ reste celui qui tourne :
    https://tableau.apps.charlesmurgat.com/#/deployer, par la personne, connectée avec son compte
    Keycloak (tout compte peut déployer une nouvelle app d'un dépôt `claude-murgat/…`) : elle gère
    ensuite l'app (mises à jour, qui peut l'ouvrir, pause, suppression, réglages). Une app déjà en
-   ligne ne se redéploie pas toute seule : après un push, la personne qui la gère clique « Mettre
-   en ligne la nouvelle version » dans sa page du tableau (base comprise). Le compte `claude-murgat` n'a que la lecture sur
+   ligne ne se redéploie pas toute seule : après la fusion d'une PR (partie 5), la personne qui la
+   gère clique « Mettre en ligne la nouvelle version » dans sa page du tableau (base comprise). Le compte `claude-murgat` n'a que la lecture sur
    `Murgat-Ingenierie/deployer` (l'écriture y donnerait la main sur le serveur) : il ne lance rien.
    Un compte GitHub administrateur peut aussi le lancer :
    `gh workflow run deployer.yml -R Murgat-Ingenierie/deployer -f depot=claude-murgat/<nom>`,
@@ -374,7 +391,8 @@ reste celui qui tourne :
 3. **Les données** : elles sont dans `base_initiale`, chargées au déploiement ; pour les
    remplacer plus tard, change `recharger_base` et pousse (partie 3). Seules des données
    personnelles sensibles passent par le tableau (la personne qui gère l'app, ou un administrateur).
-4. **Mettre à jour** plus tard : pousser les changements sur le même dépôt. La plateforme repère
-   le nouveau commit et l'affiche dans le tableau ; la personne qui gère l'app clique « Mettre en
-   ligne la nouvelle version » dans sa page : en ligne 5 à 10 minutes plus tard. Dis-le-lui : sans
-   ce clic, l'ancienne version reste en ligne.
+4. **Mettre à jour** plus tard : une branche et une PR par sujet, fusionnée quand elle dit que
+   c'est prêt (partie 5). La plateforme repère la nouvelle version et l'affiche dans le tableau ; la
+   personne qui gère l'app clique « Mettre en ligne la nouvelle version » dans sa page : en ligne 5
+   à 10 minutes plus tard. Dis-le-lui : « c'est prêt » veut dire « fusionne la PR », et sans ce clic
+   l'ancienne version reste en ligne. Un commit poussé directement sur `main` n'est pas proposé.

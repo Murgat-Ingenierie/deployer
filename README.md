@@ -40,7 +40,8 @@ Secrets du dépôt (Settings → Secrets and variables → Actions) : `ANTHROPIC
 plafond de dépense), `APPS_TOKEN` (jeton du compte qui héberge les apps, contenu en lecture et
 écriture) et `JETON_SANTE` (jeton du tableau, page Réglages : « Attendre la mise en ligne » vérifie
 que la nouvelle version tourne ; sans lui, seulement que l'adresse répond). Pour les dépôts privés, la VM lit le code avec `/etc/deployer/secrets/github-lecture.token`
-(jeton en lecture seule).
+(jeton fine-grained en lecture seule : « Contents » et « Pull requests », voir « Mettre à jour une
+app »).
 
 ## Bases de données
 
@@ -90,12 +91,24 @@ l'hyperviseur, type de processeur de la VM sur `host`, puis redémarrage de la V
 
 ## Mettre à jour une app
 
-Pousser les changements sur le dépôt de l'app (branche principale), puis la mettre en ligne d'un
-clic : toutes les 5 minutes, le serveur regarde si le dépôt de chaque app a un nouveau commit
-(`plateforme/surveiller.py`) et le tableau affiche « Nouvelle version sur GitHub ». Rien ne part
-tout seul : dans la page de l'app, son gestionnaire (ou un administrateur) clique « Mettre en ligne
-la nouvelle version » (lien « Voir les changements » à côté), ce qui relance le bouton « Déployer » ;
-elle est en ligne 5 à 10 minutes plus tard. Une app en pause le reste après une mise à jour.
+Une PR par sujet sur le dépôt de l'app, fusionnée dans la branche principale quand c'est prêt, puis
+la mise en ligne d'un clic. Toutes les 5 minutes, le serveur regarde si le dépôt de chaque app a un
+nouveau commit (`plateforme/surveiller.py`), et le tableau affiche « Nouvelle version sur GitHub ».
+Rien ne part tout seul : dans la page de l'app, son gestionnaire (ou un administrateur) clique
+« Mettre en ligne la nouvelle version » (lien « Voir les changements » à côté), ce qui relance le
+bouton « Déployer » ; elle est en ligne 5 à 10 minutes plus tard. Une app en pause le reste après
+une mise à jour.
+
+**« Prêt » = arrivé par une PR fusionnée.** Le bouton n'apparaît que si tous les commits qui
+séparent la version en ligne de la nouvelle viennent de PR fusionnées dans la branche principale ;
+la page liste ces PR. Un commit poussé directement sur la branche principale, ou une version que
+GitHub ne permet pas de vérifier, n'est pas proposé : la page dit pourquoi. Le serveur du tableau
+le refuse aussi (`refus_version`), et seul un administrateur peut forcer (« Mettre en ligne quand
+même »), pour que rien ne reste bloqué. Plusieurs sujets à la fois : une PR chacun, on fusionne
+celle qui est prête. Correction urgente : une petite PR fusionnée tout de suite. Le jeton de lecture
+(`/etc/deployer/secrets/github-lecture.token`) doit avoir, sur les dépôts des apps, les permissions
+« Contents » et « Pull requests » en lecture seule. Le guide des apps (GUIDE-CLAUDE.md, partie 5)
+dit au Claude de chaque app comment travailler ainsi.
 
 ## Connexion Keycloak dans une app
 

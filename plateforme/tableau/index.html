@@ -495,21 +495,29 @@
   // Nouvelle version poussée sur GitHub (surveiller.py) : rien ne part tout seul, qui gère l'app la met
   // en ligne d'un clic, dans sa page. Effacée dès que cette version est en ligne.
   const nouvelle = app => Boolean(app.nouvelle_version) && !deploiementEnCours(app);
-  const phraseNouvelle = app => `Nouvelle version sur GitHub depuis ${duree(Date.now() / 1000 - app.nouvelle_version.quand)}, pas encore en ligne`
-    + (!app.peut_gerer ? ` : ${app.gestionnaire ? `${app.gestionnaire}, qui la gère,` : 'un administrateur'} la met en ligne depuis le tableau.`
-      : app.forcage === 'supprimer' ? '.'
-      : etat.moi.actions_directes ? " : bouton « Mettre en ligne la nouvelle version » dans la page de l'app."
-      : " : la mettre en ligne depuis GitHub (Actions, « Déployer une app »).");
+  // Proposée seulement si elle est arrivée par des PR fusionnées (« valide ») : un commit poussé
+  // directement sur la branche principale est du travail en cours ; un administrateur peut la forcer.
+  const phraseNouvelle = app => {
+    const nv = app.nouvelle_version, debut = `Nouvelle version sur GitHub depuis ${duree(Date.now() / 1000 - nv.quand)}`;
+    if (!nv.valide) return !app.peut_gerer ? `${debut}, pas encore proposée à la mise en ligne.`
+      : nv.erreur ? `${debut}, pas encore vérifiée : ${nv.erreur}.`
+      : `${debut}, pas proposée à la mise en ligne : ${pluriel(nv.nb_hors_pr || 1, 'commit')} poussé${(nv.nb_hors_pr || 1) > 1 ? 's' : ''} sans PR fusionnée (travail en cours).`;
+    return `${debut}, pas encore en ligne`
+      + (!app.peut_gerer ? ` : ${app.gestionnaire ? `${app.gestionnaire}, qui la gère,` : 'un administrateur'} la met en ligne depuis le tableau.`
+        : app.forcage === 'supprimer' ? '.'
+        : etat.moi.actions_directes ? " : bouton « Mettre en ligne la nouvelle version » dans la page de l'app."
+        : " : la mettre en ligne depuis GitHub (Actions, « Déployer une app »).");
+  };
   // Déploiement de cette app en cours : signalé par le serveur (GitHub), ou suivi depuis cette page.
   const deploiementEnCours = app => Boolean(app.deploiement_en_cours
     || (suivi && !suivi.fin && app.depot && suivi.depot.toLowerCase() === app.depot.toLowerCase()));
   // Mise à jour d'une app depuis sa page : le bouton « Déployer », suivi en direct dans « Déployer une app ».
   // Le commit montré est épinglé : si GitHub a reçu plus récent entre-temps, le déploiement s'arrête.
-  function mettreEnLigne(app) {
+  function mettreEnLigne(app, forcer = false) {
     if (suivi && !suivi.fin && suivi.depot.toLowerCase() !== app.depot.toLowerCase()
         && !confirm(`Le déploiement de ${nomApp(suivi.depot)} suivi ici continue sur GitHub, mais cette page suivra ${app.nom} à la place. Continuer ?`)) return;
     location.hash = '#/deployer';
-    deployer(app.depot, nouvelle(app) ? app.nouvelle_version.commit : app.commit);
+    deployer(app.depot, nouvelle(app) ? app.nouvelle_version.commit : app.commit, forcer);
   }
   const phraseDemande = d => `${VERBES[d.action].demande} il y a ${duree(depuis(d.quand))}. Le serveur l'applique dans quelques secondes.`;
   const phraseRevue = r => `À revoir avant le ${r.date} (dans ${pluriel(Math.max(r.jours, 0), 'jour')}) : sans mise à jour d'ici là, l'app sera mise en pause.`;
@@ -630,15 +638,31 @@
         gerer.append(el('p', { class: 'note' }, 'Un déploiement de cette app est en cours : sa version arrive en 5 à 10 minutes. ',
           suivi && !suivi.fin ? el('a', { href: '#/deployer' }, 'Suivre le déploiement') : null));
       } else if (app.depot && etat.moi.actions_directes) {
-        const neuve = nouvelle(app);
+        const neuve = nouvelle(app), nv = app.nouvelle_version;
+        const bloquee = neuve && !nv.valide; // poussée hors PR, ou pas encore vérifiée (surveiller.py)
         const suite = app.pause_fiche ? " L'app reste en pause." : app.revue_depassee ? ' Elle repart en ligne pour 6 mois.' : '';
-        gerer.append(el('p', { class: 'note' }, neuve
-          ? `La version poussée sur GitHub n'est pas en ligne : elle passe d'abord la recherche de secrets et la vérification, en 5 à 10 minutes.${suite}`
-          : `Le code en ligne est le dernier que le tableau a vu sur GitHub (relu toutes les 5 minutes). Le redéployer le reprend tel quel (après un échec, par exemple).${app.revue_depassee ? suite : ''}`),
-          el('div', { class: 'gerer' },
-            el('button', { type: 'button', class: neuve || app.revue_depassee ? 'bouton bouton--plein' : 'bouton', dataset: { cle: 'mettre-en-ligne' }, onclick: () => mettreEnLigne(app) },
-              neuve ? 'Mettre en ligne la nouvelle version' : !app.revue_depassee ? 'Redéployer' : app.pause_fiche ? 'Redéployer pour 6 mois' : 'Remettre en ligne pour 6 mois'),
-            neuve && app.commit ? lienExterne(`https://github.com/${app.depot}/compare/${app.commit}...${app.nouvelle_version.commit}`, 'Voir les changements', { class: 'bouton' }) : null));
+        const changements = neuve && app.commit ? lienExterne(`https://github.com/${app.depot}/compare/${app.commit}...${nv.commit}`, 'Voir les changements', { class: 'bouton' }) : null;
+        if (bloquee) {
+          const n = nv.nb_hors_pr || 1;
+          gerer.append(el('p', { class: 'avertissement' }, nv.erreur
+            ? `La nouvelle version n'a pas encore pu être vérifiée : ${nv.erreur}.`
+            : `La nouvelle version n'est pas proposée : ${pluriel(n, 'commit')} ${n > 1 ? 'ont été poussés' : 'a été poussé'} sur la branche principale sans PR fusionnée (${(nv.hors_pr || []).join(', ')}${n > (nv.hors_pr || []).length ? '…' : ''}). Seules les versions arrivées par des PR fusionnées se mettent en ligne : le Claude de l'app fait passer ces changements par une PR.`),
+            el('div', { class: 'gerer' },
+              etat.moi.admin ? el('button', { type: 'button', class: 'bouton bouton--danger', dataset: { cle: 'forcer' },
+                onclick: () => confirm(`Mettre en ligne ${app.nom} quand même ? Personne n'a déclaré cette version prête par une PR fusionnée.`) && mettreEnLigne(app, true) },
+                'Mettre en ligne quand même') : null,
+              changements));
+        } else {
+          if (neuve && (nv.prs || []).length) gerer.append(el('p', { class: 'note' }, `${(nv.prs.length > 1 ? 'PR fusionnées' : 'PR fusionnée')} : `,
+            nv.prs.map((p, i) => [i ? ', ' : '', lienExterne(`https://github.com/${app.depot}/pull/${p.numero}`, `#${p.numero} ${p.titre}`)])));
+          gerer.append(el('p', { class: 'note' }, neuve
+            ? `La version poussée sur GitHub n'est pas en ligne : elle passe d'abord la recherche de secrets et la vérification, en 5 à 10 minutes.${suite}`
+            : `Le code en ligne est le dernier que le tableau a vu sur GitHub (relu toutes les 5 minutes). Le redéployer le reprend tel quel (après un échec, par exemple).${app.revue_depassee ? suite : ''}`),
+            el('div', { class: 'gerer' },
+              el('button', { type: 'button', class: neuve || app.revue_depassee ? 'bouton bouton--plein' : 'bouton', dataset: { cle: 'mettre-en-ligne' }, onclick: () => mettreEnLigne(app) },
+                neuve ? 'Mettre en ligne la nouvelle version' : !app.revue_depassee ? 'Redéployer' : app.pause_fiche ? 'Redéployer pour 6 mois' : 'Remettre en ligne pour 6 mois'),
+              changements));
+        }
       }
       if (demande) gerer.append(el('p', { class: 'avertissement' }, 'Une demande est déjà en cours pour cette app.'));
       else gerer.append(el('div', { class: 'gerer' },
@@ -971,7 +995,7 @@
   }
   // Au clic : le suivi s'affiche tout de suite (la demande part en arrière-plan) ; un refus ramène
   // le formulaire avec l'explication sous le champ.
-  async function deployer(depot, commit) {
+  async function deployer(depot, commit, forcer = false) {
     if (envoi) return;
     depot = depot.includes('/') ? depot : `claude-murgat/${depot}`;
     if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(depot)) {
@@ -990,7 +1014,7 @@
     const titre = suiviEl && suiviEl.querySelector('.suivi__titre');
     if (titre) { titre.focus({ preventScroll: true }); suiviEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
     try {
-      const rep = await fetch('/deployer', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Tableau': '1' }, body: JSON.stringify(commit ? { depot, commit } : { depot }) });
+      const rep = await fetch('/deployer', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Tableau': '1' }, body: JSON.stringify(commit ? { depot, commit, ...(forcer ? { forcer: true } : {}) } : { depot }) });
       const corps = await rep.json().catch(() => ({}));
       if (!rep.ok) throw new Error(corps.erreur || `erreur ${rep.status}`);
       delete brouillons.depot;
