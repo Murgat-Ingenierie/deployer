@@ -495,8 +495,9 @@
   // Nouvelle version poussée sur GitHub (surveiller.py) : rien ne part tout seul, qui gère l'app la met
   // en ligne d'un clic, dans sa page. Effacée dès que cette version est en ligne.
   const nouvelle = app => Boolean(app.nouvelle_version) && !deploiementEnCours(app);
-  // Proposée seulement si elle a été déclarée prête : son dernier changement est une PR fusionnée
-  // (« valide », surveiller.py) ; un administrateur peut la forcer. Textes pour des non-développeurs : ni commit ni PR,
+  // Prête quand son dernier changement est une PR fusionnée (« valide », surveiller.py) : elle part alors en
+  // ligne toute seule (nv.auto : lancée, ou son issue), le bouton ne servant qu'à la relancer après un échec ;
+  // pas prête, un administrateur peut la forcer. Textes pour des non-développeurs : ni commit ni PR,
   // sauf dans la phrase à dire à Claude (PHRASE_PRET) et le détail technique montré aux administrateurs.
   const PHRASE_PRET = "C'est prêt : fais passer ces changements par une PR et fusionne-la.";
   const phraseNouvelle = app => {
@@ -505,12 +506,11 @@
       : nv.en_attente ? `Nouvelle version depuis ${quand} : la plateforme vérifie si elle est prête (5 minutes au plus).`
       : nv.erreur ? `Nouvelle version depuis ${quand}, pas encore vérifiée : voir la page de l'app.`
       : `Nouvelle version en préparation depuis ${quand}, pas encore déclarée prête : voir la page de l'app.`;
-    return `Nouvelle version sur GitHub depuis ${quand}, pas encore en ligne`
-      + (!app.peut_gerer ? ` : ${app.gestionnaire ? `${app.gestionnaire}, qui la gère,` : 'un administrateur'} la met en ligne depuis le tableau.`
-        : app.forcage === 'supprimer' ? '.'
-        : etat.moi.actions_directes ? " : bouton « Mettre en ligne la nouvelle version » dans la page de l'app."
-        : " : la mettre en ligne depuis GitHub (Actions, « Déployer une app »).");
+    if (echecAuto(nv)) return `Nouvelle version prête depuis ${quand}, mais sa mise en ligne automatique a échoué : l'ancienne version reste en ligne`
+      + (app.peut_gerer && etat.moi.actions_directes ? " (bouton « Mettre en ligne la nouvelle version » dans la page de l'app pour la relancer)." : '.');
+    return `Nouvelle version prête depuis ${quand} : elle part en ligne toute seule, en 5 à 10 minutes.`;
   };
+  const echecAuto = nv => nv.auto === 'echec' || nv.auto === 'sans issue';
   // Déploiement de cette app en cours : signalé par le serveur (GitHub), ou suivi depuis cette page.
   const deploiementEnCours = app => Boolean(app.deploiement_en_cours
     || (suivi && !suivi.fin && app.depot && suivi.depot.toLowerCase() === app.depot.toLowerCase()));
@@ -653,20 +653,24 @@
               etat.moi.admin ? ` Détail : ${nv.erreur}.` : '')
             : el('p', { class: 'avertissement' }, "Une nouvelle version est en préparation, mais elle n'a pas encore été déclarée prête : elle ne peut donc pas être mise en ligne. "
               + `Quand elle est prête, il suffit de le dire à Claude, dans la conversation où l'app est faite : « ${PHRASE_PRET} » `
-              + 'Le bouton « Mettre en ligne la nouvelle version » apparaît ensuite ici, en 5 minutes au plus.'),
+              + 'Elle part alors en ligne toute seule, en 5 à 10 minutes.'),
             el('div', { class: 'gerer' },
               etat.moi.admin && !nv.en_attente ? el('button', { type: 'button', class: 'bouton bouton--danger', dataset: { cle: 'forcer' },
                 onclick: () => confirm(`Mettre en ligne ${app.nom} quand même ? Cette version n'a pas été déclarée prête : elle peut contenir du travail pas fini.`) && mettreEnLigne(app, true) },
                 'Mettre en ligne quand même') : null,
               changements));
         } else {
-          if (neuve && (nv.prs || []).length) gerer.append(el('p', { class: 'note' }, 'Prêt à mettre en ligne : ',
-            nv.prs.map((p, i) => [i ? ', ' : '', lienExterne(`https://github.com/${app.depot}/pull/${p.numero}`, `« ${p.titre} »`)]), '.'));
-          gerer.append(el('p', { class: 'note' }, neuve
-            ? `La version poussée sur GitHub n'est pas en ligne : elle passe d'abord la recherche de secrets et la vérification, en 5 à 10 minutes.${suite}`
-            : `Le code en ligne est le dernier que le tableau a vu sur GitHub (relu toutes les 5 minutes). Le redéployer le reprend tel quel (après un échec, par exemple).${app.revue_depassee ? suite : ''}`),
+          const contenu = neuve && (nv.prs || []).length
+            ? [' (', nv.prs.map((p, i) => [i ? ', ' : '', lienExterne(`https://github.com/${app.depot}/pull/${p.numero}`, `« ${p.titre} »`)]), ')'] : '';
+          const lancee = neuve && nv.auto === 'en_cours'; // mise en ligne automatique déjà partie : pas de second lancement
+          gerer.append(!neuve
+            ? el('p', { class: 'note' }, `Le code en ligne est le dernier que le tableau a vu sur GitHub. Le redéployer le reprend tel quel (après un échec, par exemple).${app.revue_depassee ? suite : ''}`)
+            : echecAuto(nv)
+            ? el('p', { class: 'avertissement' }, 'Une nouvelle version est prête', contenu, ", mais sa mise en ligne automatique a échoué : l'ancienne version reste en ligne. "
+              + `Les administrateurs sont prévenus ; le bouton ci-dessous la relance.${suite}`)
+            : el('p', { class: 'note' }, 'Une nouvelle version est prête', contenu, ` : elle part en ligne toute seule, en 5 à 10 minutes (recherche de secrets et vérification d'abord). ${app.gestionnaire || "La personne qui gère l'app"} reçoit un message dans le chat quand c'est fait.${suite}`),
             el('div', { class: 'gerer' },
-              el('button', { type: 'button', class: neuve || app.revue_depassee ? 'bouton bouton--plein' : 'bouton', dataset: { cle: 'mettre-en-ligne' }, onclick: () => mettreEnLigne(app) },
+              lancee ? null : el('button', { type: 'button', class: neuve || app.revue_depassee ? 'bouton bouton--plein' : 'bouton', dataset: { cle: 'mettre-en-ligne' }, onclick: () => mettreEnLigne(app) },
                 neuve ? 'Mettre en ligne la nouvelle version' : !app.revue_depassee ? 'Redéployer' : app.pause_fiche ? 'Redéployer pour 6 mois' : 'Remettre en ligne pour 6 mois'),
               changements));
         }

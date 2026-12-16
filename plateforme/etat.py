@@ -230,6 +230,12 @@ for chemin in sorted(glob.glob(os.path.join(RACINE, "catalogue", "*.json"))):
                                        **{k: suivi[k] for k in ("prs", "hors_pr", "nb_hors_pr", "erreur") if k in suivi}}
             if "valide" not in suivi:  # notée avant la vérification des PR : refaite au passage suivant
                 app["nouvelle_version"]["en_attente"] = True
+            try:  # mise en ligne automatique de cette version (surveiller.py) : lancée, ou son issue
+                lancement = json.load(open(f"/var/lib/deployer/lancements/{nom}.json"))
+                if lancement.get("commit") == suivi["commit"]:
+                    app["nouvelle_version"]["auto"] = lancement.get("fin") or "en_cours"
+            except (OSError, ValueError, AttributeError):
+                pass
     except (OSError, ValueError, KeyError, AttributeError):
         pass
     app.update(conteneur(f"app-{nom}", stats))
