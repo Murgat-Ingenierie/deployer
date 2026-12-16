@@ -17,7 +17,8 @@
 #   listée ne joint plus rien d'autre que ses lignes, sauf « app internet port » : une app qui touche
 #   au réseau local ne peut pas servir de pont avec Internet. Le DNS n'en dépend pas : le résolveur
 #   intégré de Docker le fait depuis la VM (dockerd vers le routeur) ; sans ligne « internet »,
-#   synchro.sh le coupe au conteneur de l'app (--dns 127.0.0.1).
+#   synchro.sh le coupe au conteneur de l'app (--dns 127.0.0.1) ;
+# - relais vers le chat (pont br-relais-chat) : le serveur du chat seulement (config.env).
 # Tout est remplacé d'un seul coup (iptables-restore) : aucun instant sans règles.
 # « parefeu.sh avant » : lancé par Docker juste avant son démarrage (ExecStartPre), sans les
 # exceptions (elles demandent Docker) : au redémarrage de la VM, aucun conteneur ne tourne sans règles.
@@ -50,6 +51,22 @@ if [ "${1:-}" != avant ]; then
     [[ " $ponts " == *" $pont "* ]] || ponts+="$pont "
   done < <(grep -vE '^[[:space:]]*(#|$)' "$RACINE/parefeu-exceptions" 2>/dev/null || true)
 fi
+# Relais vers le chat (plateforme/relais-chat) : son pont, nommé à sa création par synchro.sh, ne
+# joint que le serveur du chat ; ni Internet, ni le reste du réseau local. Posé aussi « avant » : ce
+# nom ne demande pas Docker. Une valeur mal formée ferait échouer tout iptables-restore, et un zéro en
+# tête serait lu en octal (172.016.1.30 = 172.14.1.30) : refusée, elle laisse le relais fermé au chat.
+PONT_RELAIS=br-relais-chat
+ip_valide() { # quatre nombres de 0 à 255, sans zéro en tête
+  local o='(0|[1-9][0-9]{0,2})'
+  [[ "$1" =~ ^$o\.$o\.$o\.$o$ ]] || return 1
+  for o in "${BASH_REMATCH[@]:1}"; do [ "$o" -le 255 ] || return 1; done
+}
+if ip_valide "${RELAIS_CHAT_IP:-}" && [[ "${RELAIS_CHAT_PORT:-}" =~ ^[1-9][0-9]{0,4}$ ]] && [ "$RELAIS_CHAT_PORT" -le 65535 ]; then
+  locales+="-A DOCKER-USER -i $PONT_RELAIS -o ens18 -d $RELAIS_CHAT_IP -p tcp --dport $RELAIS_CHAT_PORT -j RETURN"$'\n'
+elif [ -n "${RELAIS_CHAT_IP:-}${RELAIS_CHAT_PORT:-}" ]; then
+  echo "config.env : RELAIS_CHAT_IP ou RELAIS_CHAT_PORT invalide, le relais ne joint pas le chat" >&2
+fi
+ponts+="$PONT_RELAIS "
 
 # Comptes de la VM autres que root : refus de toute connexion qu'ils ouvrent vers un conteneur, sauf
 # vers un port publié (DNAT : Traefik). Les paquets sans processus (réponses du noyau) ne sont pas

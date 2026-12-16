@@ -112,3 +112,44 @@ services:
     security_opt: [no-new-privileges:true]
     command: ["redis-server", "--save", "", "--appendonly", "no", "--dir", "/tmp"]
     tmpfs: [/tmp]
+
+  # Relais vers le chat (plateforme/relais-chat) : les apps de CHAT_APPS y envoient un message privé à
+  # un salarié. Profil « chat » : démarré quand son jeton est posé. Seul sur son réseau (pas celui de
+  # la plateforme) ; synchro.sh le branche aussi sur le réseau des apps listées, et parefeu.sh ne
+  # laisse sortir son pont que vers le chat (RELAIS_CHAT_IP, RELAIS_CHAT_PORT).
+  relais-chat:
+    image: python:3.13.18-alpine3.24
+    container_name: deployer-relais-chat
+    profiles: [chat]
+    restart: unless-stopped
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 64m
+    pids_limit: 128 # fils compris ; relais.py en ouvre 96 au plus (8 par app)
+    dns: [127.0.0.1] # pas de DNS (canal vers Internet par le résolveur de Docker) : le chat est joint par son IP
+    sysctls:
+      net.ipv4.ip_forward: 0 # branché sur plusieurs réseaux, il ne route rien de l'un à l'autre
+    env_file: # RELAIS_CHAT_TOKEN : jeton de la route /relais/message du chat, propre au relais
+      - path: /etc/deployer/secrets/relais-chat.env
+        required: false
+    environment:
+      CHAT_URL: http://${RELAIS_CHAT_IP}:${RELAIS_CHAT_PORT}
+      DOMAINE: ${DOMAINE_INTERNE} # liens admis : vers l'app qui envoie, https://<app>.<domaine>
+    command: ["python3", "-I", "/relais/relais.py"]
+    labels:
+      # Empreinte de relais.py posée par synchro.sh : un code changé recrée le conteneur, qui le relit.
+      deployer.code: "${RELAIS_CODE:-}"
+    networks:
+      relais:
+        gw_priority: 1 # sortie par son propre pont, pas par celui d'une app
+    volumes:
+      - ./relais-chat:/relais:ro
+      - /var/lib/deployer/relais-chat:/table:ro # apps.json : sous-réseau → app, écrit par synchro.sh
+
+networks:
+  # Créé par synchro.sh, pont nommé br-relais-chat : parefeu.sh le reconnaît sans demander à Docker.
+  relais:
+    name: deployer-relais
+    external: true

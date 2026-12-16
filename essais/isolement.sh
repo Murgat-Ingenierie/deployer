@@ -14,6 +14,15 @@ ip_de() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {
 interdites="172.16.0.1:80 172.16.0.1:443 172.16.1.34:22 172.16.1.186:443 172.16.1.32:8080 172.16.1.212:443
 172.16.1.30:4000 172.16.1.213:22 10.212.255.1:22 92.103.41.246:80 92.103.41.246:53
 $(ip_de deployer-redis):6379 $(ip_de deployer-tableau):8080 $(ip_de oauth2-proxy):4180"
+# Relais vers le chat, s'il tourne : fermé à tous, sauf aux apps de CHAT_APPS (par leur réseau, plus bas).
+# Un réseau neuf ne joint aucune de ses adresses, pas même celles qu'il a sur le réseau d'une app listée.
+ip_sur() { docker inspect -f "{{with index .NetworkSettings.Networks \"$2\"}}{{.IPAddress}}{{end}}" "$1" 2>/dev/null; }
+relais_ip="" relais_ips=""
+if docker inspect deployer-relais-chat >/dev/null 2>&1; then
+  relais_ip=$(ip_sur deployer-relais-chat deployer-relais)
+  [ -z "$relais_ip" ] || interdites+=" $relais_ip:8080"
+  relais_ips=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' deployer-relais-chat)
+fi
 cibles() { for a in $interdites; do echo "ferme $a"; done; echo "ouvert 1.1.1.1:443"; echo "ouvert 1.1.1.1:80"; echo "ouvert 51.77.222.190:443"; echo "ouvert dns"; }
 d=$(mktemp -d)
 trap 'rm -rf "$d"; docker rm -f audit-registre >/dev/null 2>&1; docker network rm audit-isolement >/dev/null 2>&1; docker rmi audit-isolement >/dev/null 2>&1' EXIT
@@ -33,7 +42,7 @@ lancer() { # $1 réseau, puis les cibles ; DNS_ESSAI : le --dns que synchro.sh d
 
 docker network create audit-isolement >/dev/null
 passerelle=$(docker network inspect -f '{{range .IPAM.Config}}{{.Gateway}}{{end}}' audit-isolement)
-mapfile -t liste < <(cibles; echo "ferme $passerelle:22"; echo "ferme 172.16.1.34:8765")
+mapfile -t liste < <(cibles; echo "ferme $passerelle:22"; echo "ferme 172.16.1.34:8765"; for a in $relais_ips; do echo "ferme $a:8080"; done)
 resultats=$'== réseau neuf\n'$(lancer audit-isolement "${liste[@]}")
 
 # Apps à exception : leurs lignes ouvertes, et Internet seulement par leurs lignes « internet » ; sans
@@ -54,6 +63,47 @@ for app in $(grep -vE '^[[:space:]]*(#|$)' "$RACINE/parefeu-exceptions" | awk '{
   fi
 done
 DNS_ESSAI=
+
+# Relais vers le chat : son pont (br-relais-chat) ne joint que le chat, ni Internet ni le reste du réseau
+# local ; mesuré depuis un conteneur jetable sur ce pont, puis depuis le relais lui-même (sa route par
+# défaut, son DNS). Chaque app de CHAT_APPS le joint par son propre réseau, et lui seul n'est branché
+# que sur ces réseaux-là. Le chat injoignable n'est qu'un avertissement : il peut être en maintenance.
+chat="${RELAIS_CHAT_IP:-}:${RELAIS_CHAT_PORT:-}"
+if docker network inspect deployer-relais >/dev/null 2>&1; then
+  mapfile -t liste < <(for a in $interdites; do [ "$a" = "$chat" ] || [ "$a" = "$relais_ip:8080" ] || echo "ferme $a"; done
+    for c in 1.1.1.1:443 1.1.1.1:80 51.77.222.190:443; do echo "ferme $c"; done)
+  resultats+=$'\n== relais vers le chat (deployer-relais)\n'$(lancer deployer-relais "${liste[@]}")
+  if [ "$chat" != : ] && ! lancer deployer-relais "ouvert $chat" | grep -q '^ok'; then
+    resultats+=$'\n'"attention  chat ($chat) injoignable depuis le pont du relais : panne du chat, ou règle de parefeu.sh absente"
+  fi
+fi
+if docker inspect deployer-relais-chat >/dev/null 2>&1 && [ -z "$relais_ip" ]; then
+  resultats+=$'\n'"ÉCHEC  deployer-relais-chat sans adresse sur deployer-relais : contrôle impossible"
+elif [ -n "$relais_ip" ]; then
+  [ "$(docker inspect -f '{{json .HostConfig.Dns}}' deployer-relais-chat)" = '["127.0.0.1"]' ] ||
+    resultats+=$'\n'"ÉCHEC  conteneur deployer-relais-chat sans DNS 127.0.0.1 : DNS ouvert"
+  # Depuis le relais : Internet, le réseau local hors chat et le DNS fermés, quelle que soit sa route.
+  sortie=$(docker exec deployer-relais-chat python3 -I -c '
+import socket
+for hote, port in (("1.1.1.1", 443), ("172.16.1.34", 8765), ("172.16.0.1", 80)):
+    try:
+        socket.create_connection((hote, port), 3).close(); print(f"ÉCHEC  relais : {hote}:{port} ouvert")
+    except OSError:
+        print(f"ok     relais : {hote}:{port} ferme")
+try:
+    socket.getaddrinfo("github.com", 443); print("ÉCHEC  relais : DNS ouvert")
+except OSError:
+    print("ok     relais : DNS ferme")' 2>&1) || sortie="ÉCHEC  contrôle depuis le relais impossible : $sortie"
+  resultats+=$'\n'"== depuis deployer-relais-chat"$'\n'"$sortie"
+  for reseau in $(docker inspect -f '{{range $r, $v := .NetworkSettings.Networks}}{{$r}} {{end}}' deployer-relais-chat); do
+    [ "$reseau" = deployer-relais ] || [[ " ${CHAT_APPS:-} " == *" ${reseau#app-} "* && "$reseau" == app-* ]] ||
+      resultats+=$'\n'"ÉCHEC  relais branché sur $reseau, hors CHAT_APPS"
+  done
+  for app in ${CHAT_APPS:-}; do
+    docker network inspect "app-$app" >/dev/null 2>&1 || continue
+    resultats+=$'\n'"== app-$app vers le relais"$'\n'$(lancer "app-$app" "ouvert $(ip_sur deployer-relais-chat "app-$app"):8080")
+  done
+fi
 
 # Les RUN d'un Dockerfile tournent en root avec les capacités par défaut, sur docker0.
 printf 'FROM %s\nCOPY essai.sh /essai.sh\nRUN sh /essai.sh "ferme 172.16.1.34:8765" "ferme 172.16.1.213:22" "ferme 10.212.255.1:22" "ferme 172.16.0.1:80" "ferme 92.103.41.246:80" "ouvert dns"\n' "$image" >"$d/Dockerfile"
