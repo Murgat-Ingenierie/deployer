@@ -1,7 +1,7 @@
 {
   "nom": "factures",
   "depot": "claude-murgat/factures",
-  "commit": "8347de06d64399fd5305ed2f0647949bcd22ed39",
+  "commit": "6f4a47b25e306d96f902e22a5bed8ddba7fc845f",
   "voie": "auto",
   "donnees": true,
   "proprietaire": "MurgatAdmin",
@@ -89,6 +89,12 @@
       "secret": true,
       "obligatoire": false,
       "description": "fourni par la plateforme"
+    },
+    {
+      "nom": "CHAT_RELAIS_URL",
+      "secret": false,
+      "obligatoire": false,
+      "description": "fourni par la plateforme quand l'app est dans CHAT_APPS ; sans elle, aucun message n'est envoyé dans le chat"
     }
   ],
   "memoire": 1024,
