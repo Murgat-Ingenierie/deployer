@@ -59,7 +59,12 @@ def poser_deployeur(depot, email):
             or not isinstance(email, str) or not EMAIL.fullmatch(email):
         raise ValueError("déploiement invalide")
     table = json.load(open(DEPLOYEURS)) if os.path.exists(DEPLOYEURS) else {}
-    table[depot.lower()] = email
+    deja = table.get(depot.lower())
+    # Le premier qui lance une nouvelle app la gère : un second clic pendant son déploiement ne la lui
+    # prend pas. Au bout de 24 h, un dépôt jamais publié redevient libre.
+    if isinstance(deja, dict) and deja.get("email") != email and time.time() - float(deja.get("quand") or 0) < 86400:
+        raise ValueError(f"{depot} déjà lancé par un autre compte il y a moins de 24 h")
+    table[depot.lower()] = {"email": email, "quand": time.time()}
     with open(f"{DEPLOYEURS}.tmp", "w") as f:
         json.dump(table, f)
     os.replace(f"{DEPLOYEURS}.tmp", DEPLOYEURS)
@@ -122,7 +127,14 @@ for chemin in glob.glob(f"{DEMANDES}/*.json"):
 
 if appliquees:
     # Une publication déjà en cours a pu passer l'app avant la demande : on en relance une derrière.
-    if subprocess.run(["systemctl", "is-active", "--quiet", "deployer-synchro.service"]).returncode == 0:
+    # Service « oneshot » : pendant un passage il est « activating » (is-active répond non), et un
+    # « start » s'y rattache puis rend la main à sa fin ; le second en lance un nouveau, sans l'attendre
+    # (les demandes suivantes n'attendent pas deux passages ; le relevé d'une minute suit).
+    etat = subprocess.run(["systemctl", "show", "-P", "ActiveState", "deployer-synchro.service"],
+                          capture_output=True, text=True).stdout.strip()
+    if etat in ("activating", "active", "reloading", "deactivating"):
         subprocess.run(["systemctl", "start", "deployer-synchro.service"])
-    subprocess.run(["systemctl", "start", "deployer-synchro.service"])
+        subprocess.run(["systemctl", "start", "--no-block", "deployer-synchro.service"])
+    else:
+        subprocess.run(["systemctl", "start", "deployer-synchro.service"])
     subprocess.run(["systemctl", "start", "deployer-etat.service"])

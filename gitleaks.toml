@@ -1,0 +1,11 @@
+# Règles de gitleaks imposées par la plateforme (chercher_secrets.sh, --config) : celles de gitleaks.
+# Sans --config, un .gitleaks.toml posé dans le dépôt de l'app remplaçait ces règles et pouvait tout
+# exclure. Une fausse alerte se règle ici, par un administrateur, jamais dans l'app.
+# Héritée avec elles, la liste de chemins que gitleaks saute d'office : images et polices, mais aussi
+# node_modules/, fichiers de verrouillage (package-lock.json…), venv/lib/, *.dist-info, bibliothèques
+# minifiées connues et tout chemin contenant « gitleaks.toml ». Gardée pour éviter les fausses alertes
+# sur le code tiers ; la retirer demanderait de recopier ici toutes les règles de gitleaks.
+title = "deployer"
+
+[extend]
+useDefault = true

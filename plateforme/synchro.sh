@@ -17,7 +17,9 @@ SECRETS=/etc/deployer/secrets
 SECRETS_APPS=$SECRETS/apps
 DONNEES=/srv/apps
 # shellcheck source=config.env
-. "$RACINE/plateforme/config.env" # DOMAINE_INTERNE, KEYCLOAK_ISSUER, HEARTBEAT_URL, GID_CONSTRUCTION
+. "$RACINE/plateforme/config.env" # DOMAINE_INTERNE, KEYCLOAK_ISSUER, HEARTBEAT_URL, GID_CONSTRUCTION, GID_APPS
+# shellcheck source=groupe.sh
+. "$RACINE/plateforme/groupe.sh" # groupes_origine : groupes d'une app lancée sous GID_APPS
 
 erreurs=0
 voulues=" "
@@ -167,7 +169,7 @@ construire() { # $1 nom, $2 dépôt GitHub, $3 commit, $4 image à produire
 }
 
 publier() { # $1 fiche du catalogue
-  local vars nom image voie donnees memoire bases depot commit actif sortie ligne envbase=() id utilisateur uid empreinte secrets args dns=()
+  local vars nom image voie donnees memoire bases depot commit actif revue sortie ligne envbase=() id utilisateur uid groupe groupes empreinte secrets args dns=() lance_par=()
   vars=$(python3 -I - "$1" "$FORCAGES" 2>&1 <<'PY'
 import datetime, json, os, re, shlex, subprocess, sys, time
 fiche, forcages = sys.argv[1], sys.argv[2]
@@ -227,8 +229,9 @@ try:
     revue = datetime.date.fromisoformat(f.get("revue_avant", ""))
 except ValueError:
     refus("revue_avant doit être une date AAAA-MM-JJ")
-if revue < datetime.date.today():
-    refus(f"date de revue dépassée ({revue})")
+# Date de revue dépassée : l'app passe en pause (fiche et données gardées) ; un redéploiement la
+# remet en ligne pour 6 mois. Une demande « Remettre en ligne » du tableau n'y suffit pas.
+revue_depassee = revue < datetime.date.today()
 actif = f.get("active") is not False
 # Pause, remise en ligne ou suppression demandée au tableau : appliquée tout de suite, jusqu'à ce que
 # le catalogue dise la même chose (GitHub l'enregistre en parallèle) ; 15 minutes au plus, au cas où.
@@ -244,11 +247,17 @@ try:
         actif = voulu
 except (OSError, ValueError, KeyError, AttributeError, TypeError):
     pass
+if revue_depassee:
+    actif = False
 print(f"nom={nom} voie={voie} donnees={'1' if f['donnees'] else ''} memoire={memoire} bases={shlex.quote(' '.join(bases))} image={shlex.quote(image)} depot={shlex.quote(depot)} commit={shlex.quote(commit)}"
-      f" actif={'1' if actif else ''}")
+      f" actif={'1' if actif else ''} revue={shlex.quote(revue.isoformat() if revue_depassee else '')}")
 PY
   ) || { journal "refusée : $vars"; return 1; }
   eval "$vars"
+  # Annoncé une fois, au passage qui l'arrête (alertes.py) ; l'étape 4 retire le conteneur.
+  if [ -n "$revue" ] && docker inspect "app-$nom" >/dev/null 2>&1; then
+    journal "$nom : en pause, date de revue dépassée ($revue) : un redéploiement la remet en ligne"
+  fi
   [ -n "$actif" ] || return 0 # en pause (ou suppression demandée) : retirée, fiche et données gardées
   voulues+="$nom "
   # Route d'abord : un retrait d'accès s'applique même quand la nouvelle version ne se construit pas.
@@ -263,6 +272,16 @@ PY
   utilisateur=$(docker image inspect -f '{{.Config.User}}' "$image")
   uid=${utilisateur%%:*}
   [[ "$uid" =~ ^[1-9][0-9]*$ ]] || { journal "$nom : l'image doit déclarer un UID numérique non root"; return 1; }
+  # UID d'un compte de la VM (murgat : 1000, celui de beaucoup d'images) : l'app tourne sous le groupe
+  # GID_APPS, qu'aucun compte n'a (groupe.sh). Un compte de même UID et de même groupe lirait par /proc
+  # l'environnement de l'app (ses secrets) et ses fichiers. Ses groupes d'origine restent en groupes
+  # supplémentaires (fichiers de l'image) ; essais/isolement.sh le vérifie. Limite : un compte de même
+  # UID peut encore lui envoyer des signaux (kill) ; seul un UID sans compte sur la VM l'évite.
+  if getent passwd "$uid" >/dev/null; then
+    groupes=$(groupes_origine "$image" "$utilisateur") || { journal "$nom : groupes de l'image illisibles ($utilisateur), version en place conservée"; return 1; }
+    lance_par=(--user "$uid:$GID_APPS")
+    for groupe in $groupes; do lance_par+=(--group-add "$groupe"); done
+  fi
   if docker image inspect -f '{{json .Config.Labels}}' "$image" | grep -qi traefik; then
     journal "$nom : étiquette traefik interdite dans l'image"
     return 1
@@ -286,7 +305,8 @@ PY
   # shortcut: les conteneurs de base de l'app gardent le DNS ; à couvrir (base.py) si une telle app déclare une base.
   awk -v a="$nom" '$1 == a {e = 1} $1 == a && $2 == "internet" && $3 ~ /^[0-9]+$/ {i = 1} END {exit !(e && !i)}' \
     "$RACINE/parefeu-exceptions" 2>/dev/null && dns=(--dns 127.0.0.1)
-  empreinte=$({ echo "$id"; cat "$1"; [ -f "$secrets" ] && sha256sum <"$secrets"; [ -z "${dns[*]}" ] || echo "${dns[*]}"; } | sha256sum | cut -c1-16)
+  empreinte=$({ echo "$id"; cat "$1"; [ -f "$secrets" ] && sha256sum <"$secrets"; [ -z "${dns[*]}" ] || echo "${dns[*]}"
+    [ -z "${lance_par[*]}" ] || echo "${lance_par[*]}"; } | sha256sum | cut -c1-16)
   # Nouveau réseau : ses exceptions de pare-feu (parefeu-exceptions) avant le premier démarrage.
   docker network inspect "app-$nom" >/dev/null 2>&1 || { docker network create "app-$nom" >/dev/null && "$RACINE/plateforme/parefeu.sh"; }
   docker network connect "app-$nom" traefik 2>/dev/null || true
@@ -302,7 +322,7 @@ PY
     args=(--name "app-$nom" --network "app-$nom" --restart unless-stopped
       --read-only --tmpfs /tmp:rw,size=64m --cap-drop ALL --security-opt no-new-privileges
       --memory "${memoire}m" --cpus 1 --pids-limit 256 -e PORT=8080
-      --label "deployer.app=$nom" --label "deployer.empreinte=$empreinte" "${dns[@]}")
+      --label "deployer.app=$nom" --label "deployer.empreinte=$empreinte" "${dns[@]}" "${lance_par[@]}")
     [ -f "$secrets" ] && args+=(--env-file "$secrets")
     # Adresse publique de l'app ; -e l'emporte sur une valeur posée dans le tableau.
     args+=(-e "APP_URL=https://$nom.$DOMAINE_INTERNE" "${envbase[@]}")
@@ -321,6 +341,15 @@ if [ -d "$RACINE/.git" ]; then
 fi
 # Pare-feu des conteneurs à jour (parefeu-exceptions a pu changer) ; en cas d'échec, l'ancien reste.
 "$RACINE/plateforme/parefeu.sh" || { journal "pare-feu des conteneurs non mis à jour"; erreurs=1; }
+# Comptes de la VM autres que root (sessions SSH, Claude…) tenus à l'écart des apps : leurs données
+# illisibles, et pas de ptrace vers un processus qui n'est pas leur descendant (le réseau des
+# conteneurs leur est fermé par parefeu.sh, leur accès aux processus des apps par GID_APPS, plus bas).
+mkdir -p "$DONNEES" && chmod 700 "$DONNEES"
+mkdir -p /var/lib/deployer/sources && chmod 700 /var/lib/deployer/sources # code cloné des apps (base_initiale comprise)
+[ -f /etc/sysctl.d/60-deployer.conf ] || echo "kernel.yama.ptrace_scope = 1" >/etc/sysctl.d/60-deployer.conf
+if [ "$(cat /proc/sys/kernel/yama/ptrace_scope 2>/dev/null || echo 0)" -lt 1 ]; then
+  sysctl -q -w kernel.yama.ptrace_scope=1 || { journal "ptrace_scope non posé"; erreurs=1; }
+fi
 
 # 2. Traefik, oauth2-proxy et réglages d'accès.
 mkdir -p "$ROUTES"
@@ -428,7 +457,10 @@ $sortie_tableau
         servers:
           - url: "http://deployer-tableau:8080"
 EOF
-docker compose --env-file "$RACINE/plateforme/config.env" -f "$RACINE/plateforme/compose.yml" up -d --quiet-pull --remove-orphans >/dev/null 2>&1 ||
+# Empreinte du code du tableau : quand un pull le change, compose recrée le conteneur, qui le relit
+# (python ne relit pas tableau.py tout seul ; index.html, lui, est relu à chaque requête).
+TABLEAU_CODE=$(cat "$RACINE"/plateforme/tableau/*.py | sha256sum | cut -c1-16) \
+  docker compose --env-file "$RACINE/plateforme/config.env" -f "$RACINE/plateforme/compose.yml" up -d --quiet-pull --remove-orphans >/dev/null 2>&1 ||
   { journal "Traefik ou oauth2-proxy ne démarre pas"; erreurs=1; }
 
 # 3. Chaque app du catalogue ; une app en erreur ne bloque pas les autres.
@@ -458,7 +490,8 @@ for f in "$ROUTES"/app-*.yml; do
   case "$voulues" in *" ${nom#app-} "*) ;; *) rm -f "$f" ;; esac
 done
 
-# 5. Mises à jour automatiques : un nouveau commit sur le dépôt d'une app relance son déploiement.
+# 5. Nouvelles versions : un nouveau commit sur le dépôt d'une app est signalé au tableau, où qui la
+#    gère la met en ligne d'un clic (rien ne part tout seul).
 python3 -I "$RACINE/plateforme/surveiller.py" || erreurs=1
 # Annonces dans le salon support-dev du chat : app en ligne, échec.
 python3 -I "$RACINE/plateforme/alertes.py" || erreurs=1

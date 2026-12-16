@@ -15,7 +15,8 @@ Stratégie : [document partagé](https://claude.ai/artifact/5SdrWhAVJyC9ZmNaBusm
 
 1. L'app est dans un dépôt GitHub, par exemple `claude-murgat/heure-beaufort`.
 2. Dans le [tableau de bord](https://tableau.apps.charlesmurgat.com/#/deployer), bouton **Déployer une app**
-   (tout compte Keycloak), ou sur GitHub [Actions → Déployer une app](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/deployer.yml),
+   (tout compte Keycloak pour une nouvelle app d'un dépôt `claude-murgat/…` ; une app déjà publiée, seulement
+   son gestionnaire et les administrateurs), ou sur GitHub [Actions → Déployer une app](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/deployer.yml),
    **Run workflow** : saisir le nom du dépôt, valider. L'app est sur
    `https://<nom du dépôt>.apps.charlesmurgat.com`, toujours derrière Keycloak (depuis Internet, sans
    VPN) : pour tous les comptes, ou ceux que choisit la personne qui la gère (voir Tableau de bord).
@@ -89,10 +90,12 @@ l'hyperviseur, type de processeur de la VM sur `host`, puis redémarrage de la V
 
 ## Mettre à jour une app
 
-Pousser les changements sur le dépôt de l'app (branche principale) suffit : toutes les 5 minutes,
-le serveur regarde si le dépôt de chaque app a un nouveau commit et relance alors le bouton
-« Déployer » pour elle (`plateforme/surveiller.py`). Le tableau affiche « Nouvelle version repérée » ;
-la nouvelle version est en ligne 5 à 10 minutes après l'envoi. Le bouton reste utilisable à la main.
+Pousser les changements sur le dépôt de l'app (branche principale), puis la mettre en ligne d'un
+clic : toutes les 5 minutes, le serveur regarde si le dépôt de chaque app a un nouveau commit
+(`plateforme/surveiller.py`) et le tableau affiche « Nouvelle version sur GitHub ». Rien ne part
+tout seul : dans la page de l'app, son gestionnaire (ou un administrateur) clique « Mettre en ligne
+la nouvelle version » (lien « Voir les changements » à côté), ce qui relance le bouton « Déployer » ;
+elle est en ligne 5 à 10 minutes plus tard. Une app en pause le reste après une mise à jour.
 
 ## Connexion Keycloak dans une app
 
@@ -222,6 +225,12 @@ Actions en écriture).
   posé par `synchro.sh`). Règles : `plateforme/parefeu.sh`, appliqué à chaque synchro et avant que
   Docker relance les conteneurs au démarrage de la VM. Contrôle : `bash essais/isolement.sh` sur la
   VM (fait aussi chaque jour).
+- Comptes de la VM autres que root (sessions SSH, Claude…) : le réseau des conteneurs leur est fermé
+  (sauf les ports publiés, 443), `/srv/apps` et `/var/lib/deployer/sources` leur sont illisibles,
+  ptrace est restreint, et une app dont l'UID est celui d'un compte de la VM tourne sous le groupe
+  `GID_APPS` (`plateforme/groupe.sh`) : ce compte ne lit plus son environnement (ses secrets) par
+  `/proc`. Limites : un compte de même UID peut encore lui envoyer des signaux (arrêt) ; et rien de
+  tout cela ne tient face à un compte qui a sudo.
 - `essais/` : apps d'essai, script de test de la consigne (`lancer.sh`) et contrôle des bases
   (variables, filtres d'import : `python3 -I essais/controle_bases.py`).
 

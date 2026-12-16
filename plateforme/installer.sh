@@ -5,7 +5,9 @@ set -euo pipefail
 RACINE=/srv/deployer
 
 install -d -m 700 /etc/deployer/secrets /etc/deployer/secrets/apps # apps/ : secrets des apps, à part de ceux de la plateforme
-install -d -m 755 /var/lib/deployer/traefik /var/lib/deployer/etat /var/lib/deployer/forcages /srv/apps
+install -d -m 755 /var/lib/deployer/traefik /var/lib/deployer/etat /var/lib/deployer/forcages
+install -d -m 700 /srv/apps # données des apps : root seulement (synchro.sh le maintient)
+install -d -m 700 /var/lib/deployer/sources # code cloné des apps pendant leur construction : root seulement aussi
 install -d -m 700 -o 65534 -g 65534 /var/lib/deployer/demandes # le tableau (utilisateur 65534) y dépose ses demandes
 install -d -m 700 -o 65534 -g 65534 /var/lib/deployer/certs # acme.json de Traefik (utilisateur 65534)
 [ -f "$RACINE/parefeu-exceptions" ] || printf '# « app ip port » par ligne : destination du réseau local ouverte à cette app\n' >"$RACINE/parefeu-exceptions"

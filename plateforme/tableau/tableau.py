@@ -3,9 +3,10 @@
 # de Keycloak : Traefik efface les en-têtes X-Auth-Request-Email et X-Auth-Request-Groups venus du
 # navigateur, puis les pose d'après oauth2-proxy.
 # Administrateur : le rôle Keycloak ROLE_ADMIN (rôle du realm, relu toutes les 10 s), ou un e-mail
-# de la liste de secours ADMINS. Tout compte Keycloak déploie une app ; elle se gère (pause,
-# suppression, réglages, base, qui peut l'ouvrir) par son gestionnaire (qui l'a déployée depuis le
-# tableau quand elle était nouvelle, ou désigné par un administrateur) et par les administrateurs.
+# de la liste de secours ADMINS. Tout compte Keycloak publie une nouvelle app depuis un dépôt des
+# comptes DEPOTS_OUVERTS (claude-murgat) ; elle se gère (mise à jour, pause, suppression, réglages,
+# base, qui peut l'ouvrir) par son gestionnaire (qui l'a déployée depuis le tableau quand elle était
+# nouvelle, ou désigné par un administrateur) et par les administrateurs.
 # Pour une app réservée à quelques comptes, Traefik lui demande avant chaque requête si le compte est
 # dans la liste (GET /autoriser) ; aux autres, il montre à qui demander l'accès.
 import datetime, hmac, html, json, os, re, shutil, string, time, urllib.error, urllib.parse, urllib.request, uuid
@@ -15,6 +16,9 @@ ETAT = "/etat/etat.json"
 DEPOT = "Murgat-Ingenierie/deployer"
 ACTIONS = {"desactiver", "reactiver", "supprimer"}
 ADMINS = {e.lower() for e in os.environ.get("ADMINS", "").split()}
+# Comptes GitHub dont tout compte Keycloak peut publier un dépôt comme nouvelle app ; un autre dépôt
+# passe par un administrateur.
+DEPOTS_OUVERTS = {c.lower() for c in os.environ.get("DEPOTS_OUVERTS", "claude-murgat").split()}
 ROLE_ADMIN = os.environ.get("ROLE_ADMIN", "admin-apps")
 JETON = os.environ.get("GITHUB_TOKEN", "")
 JETON_SANTE = os.environ.get("JETON_SANTE", "")  # lecture de /api/sante par un superviseur (healthchecker)
@@ -71,6 +75,13 @@ def lire_etat():
         return {"apps": [], "plateforme": [], "evenements": []}
 
 
+def age_etat(etat):  # secondes depuis le relevé d'etat.py (chaque minute), None s'il n'y en a pas
+    try:
+        return time.time() - datetime.datetime.fromisoformat(etat["genere"]).timestamp()
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def trouver(nom):  # l'app de ce nom dans l'état relevé, ou None
     return next((a for a in lire_etat()["apps"] if a["nom"] == nom), None)
 
@@ -106,7 +117,8 @@ def statut_app(a):
     fiche = {"app": a["nom"], "url": a.get("url"),
              "version": image.rsplit(":", 1)[1] if image.startswith(f"local/{a['nom']}:") else None}
     if not a.get("active"):
-        return {**fiche, "statut": "pause", "message": "En pause, depuis le tableau de bord"}
+        return {**fiche, "statut": "pause", "message": "En pause : date de revue dépassée, à redéployer" if a.get("revue_depassee")
+                else "En pause, depuis le tableau de bord"}
     if a.get("etat") != "running":
         return {**fiche, "statut": "panne", "message": f"Arrêtée (conteneur {a.get('etat') or 'absent'})"}
     arretees = [f"{b['moteur']} ({b['etat']})" for b in a.get("bases") or [] if b.get("etat") not in (None, "running")]
@@ -205,10 +217,7 @@ class Tableau(SimpleHTTPRequestHandler):
             corps = {"statut": "panne" if en_panne else "ok", "message": f"En panne : {', '.join(en_panne)}" if en_panne
                      else f"{len(apps)} apps, toutes en ligne ou en pause", "en_panne": en_panne, "apps": apps}
         corps = {**corps, "releve": etat.get("genere")}
-        try:
-            age = time.time() - datetime.datetime.fromisoformat(etat["genere"]).timestamp()
-        except (KeyError, TypeError, ValueError):
-            age = None
+        age = age_etat(etat)
         if age is None or age > 180:  # jamais « tout va bien » sur un état figé
             return self.json(503, {**corps, "statut": "inconnu", "message": "L'état des apps n'est plus relevé sur le serveur depuis plus de 3 minutes"})
         return self.json(503 if corps["statut"] == "panne" else 200, corps)
@@ -258,6 +267,8 @@ class Tableau(SimpleHTTPRequestHandler):
             if self.admin():
                 moi["administrateurs"] = sorted(ADMINS)
             etat = lire_etat()
+            if not self.admin():
+                etat.pop("depots_retires", None)
             for a in etat.get("apps", []):
                 a["peut_gerer"], a["restreinte"] = self.gere(a), bool(a.get("acces"))
                 a["peut_ouvrir"] = not a["restreinte"] or self.email() in a["acces"]
@@ -398,7 +409,7 @@ class Tableau(SimpleHTTPRequestHandler):
             assert isinstance(demande, dict)
         except (ValueError, TypeError, AssertionError):
             return self.json(400, {"erreur": "demande illisible"})
-        if self.path == "/deployer":  # tout compte Keycloak
+        if self.path == "/deployer":  # tout compte Keycloak, puis selon le dépôt (deployer())
             if not self.email():
                 return self.json(403, {"erreur": "connexion Keycloak requise"})
             return self.deployer(demande)
@@ -431,11 +442,37 @@ class Tableau(SimpleHTTPRequestHandler):
             depot = f"claude-murgat/{depot}"
         if not isinstance(depot, str) or not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*", depot):
             return self.json(400, {"erreur": "dépôt invalide (attendu : propriétaire/nom)"})
-        if erreur := self.lancer("deployer.yml", {"depot": depot}):
+        commit = demande.get("commit")
+        if commit is not None and not (isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{40}", commit)):
+            return self.json(400, {"erreur": "commit invalide"})
+        etat = lire_etat()
+        # Sans relevé récent, une app publiée passerait pour nouvelle : on ne décide rien à l'aveugle.
+        age = age_etat(etat)
+        if age is None or age > 180 or "depots_retires" not in etat:
+            return self.json(503, {"erreur": "état des apps indisponible sur le serveur : réessayer dans une minute"})
+        app = next((a for a in etat["apps"] if (a.get("depot") or "").lower() == depot.lower()), None)
+        # Une app en ligne (ou en pause) ne se met à jour que par qui la gère : sinon, n'importe quel
+        # compte remettait en ligne le dernier commit de l'app d'un autre.
+        if app and not self.gere(app):
+            qui = f"{app['gestionnaire']}, qui la gère, et " if app.get("gestionnaire") else ""
+            return self.json(403, {"erreur": f"{app['nom']} est déjà publiée : seuls {qui}les administrateurs du tableau la mettent à jour"})
+        if not app and not self.admin():
+            # Dépôt d'une app supprimée : ses données sont gardées sur le serveur, la republier les rouvrirait.
+            if depot.lower() in {d.lower() for d in etat.get("depots_retires") or []}:
+                return self.json(403, {"erreur": "ce dépôt est celui d'une app supprimée, dont les données sont gardées : seul un administrateur du tableau la republie"})
+            if depot.split("/", 1)[0].lower() not in DEPOTS_OUVERTS:
+                return self.json(403, {"erreur": f"seuls les dépôts de {', '.join(sorted(DEPOTS_OUVERTS))} se publient depuis le tableau ; pour un autre, voir un administrateur"})
+        if app:
+            # Commit épinglé : celui que la page a montré (nouvelle version, sinon celui en ligne). Le
+            # workflow refuse si le dépôt a avancé depuis : rien ne part en ligne sans avoir été montré.
+            commit = commit or (app.get("nouvelle_version") or {}).get("commit") or app.get("commit")
+            if not (isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{40}", commit)):
+                return self.json(409, {"erreur": f"version de {app['nom']} inconnue : réessayer dans une minute"})
+        if erreur := self.lancer("deployer.yml", {"depot": depot, **({"commit": commit} if commit else {})}):
             return erreur
         print(f"{self.email()} déploie {depot}", flush=True)
         # Nouvelle app (dépôt pas encore en ligne) : qui la déploie la gère (etat.py, d'après le dépôt de sa fiche).
-        if not any((a.get("depot") or "").lower() == depot.lower() for a in lire_etat()["apps"]):
+        if not app:
             try:
                 self.deposer({"action": "deployeur", "depot": depot, "email": self.email()})
             except OSError as e:

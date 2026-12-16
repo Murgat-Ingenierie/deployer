@@ -386,7 +386,7 @@
                  texte: "L'app redémarre dans quelques secondes, à la même adresse." },
     secret: { bouton: 'Enregistrer', demande: 'Nouvelle valeur enregistrée' },
     supprimer: { bouton: 'Supprimer', demande: 'Suppression demandée', titre: n => `Supprimer ${n} ?`,
-                 texte: "L'app est retirée de la plateforme et son adresse ne répond plus. Ses données restent sur le serveur. Pour la retrouver, il faudra la redéployer avec « Déployer une app »." },
+                 texte: "L'app est retirée de la plateforme et son adresse ne répond plus. Ses données restent sur le serveur. Pour la retrouver, un administrateur du tableau la republie." },
   };
   const SERVICES = { traefik: 'Aiguillage des adresses (Traefik)', 'oauth2-proxy': 'Connexion des salariés (oauth2-proxy)',
  'deployer-redis': 'Sessions de connexion (Redis)',
@@ -465,7 +465,10 @@
   const classer = app => (!app.active ? 'pause' : app.sante === 'ok' ? 'ok' : 'panne');
   function phraseEtat(app) {
     if (app.forcage === 'supprimer') return ['Supprimée', "Arrêtée tout de suite ; elle quitte la liste dès que GitHub a enregistré la suppression."];
-    if (!app.active) return ['En pause', "Mise en pause depuis le tableau de bord. Rien n'est effacé."];
+    if (!app.active) return ['En pause', !app.revue_depassee ? "Mise en pause depuis le tableau de bord. Rien n'est effacé."
+      : !app.depot ? "Sa date de revue est passée : la plateforme l'a mise en pause. Un administrateur repousse « revue_avant » dans sa fiche du catalogue. Rien n'est effacé."
+      : app.pause_fiche ? "Mise en pause depuis le tableau de bord, et sa date de revue est passée : la redéployer, dans sa page, puis la remettre en ligne. Rien n'est effacé."
+      : "Sa date de revue est passée : la plateforme l'a mise en pause. La redéployer, dans sa page, la remet en ligne pour 6 mois. Rien n'est effacé."];
     if (app.sante === 'ok') return ['En ligne', ''];
     if (app.sante === 'absente') return ['Pas démarrée', "Le serveur n'a pas pu la lancer : la raison est dans l'historique."];
     if (app.sante === 'ne répond pas') return ['En panne', "L'app ne répond plus."];
@@ -489,16 +492,27 @@
   }
   const manquantes = app => (app.variables || []).filter(v => v.obligatoire && !(app.renseignees || []).includes(v.nom)).map(v => v.nom);
   const phraseManque = noms => `À renseigner : ${noms.join(', ')}. Sans ${noms.length > 1 ? 'ces réglages' : 'ce réglage'}, l'app ne peut pas fonctionner (page de l'app, « Clés et réglages »).`;
-  // Nouvelle version poussée sur GitHub et redéployée toute seule : affichée pendant une heure au plus.
-  // Effacée par surveiller.py dès que la version est en ligne : encore là après 20 minutes, c'est un échec.
-  const nouvelle = app => Boolean(app.nouvelle_version);
-  const phraseNouvelle = app => {
-    const age = Date.now() / 1000 - app.nouvelle_version.quand;
-    return age < 1200 ? `Nouvelle version repérée sur GitHub il y a ${duree(age)} : déploiement automatique en cours (5 à 10 minutes).`
-      : `Nouvelle version repérée sur GitHub il y a ${duree(age)}, pas encore en ligne : le déploiement automatique n'a pas abouti (détail dans « Déployer une app », Déploiements récents, et dans le salon support-dev).`;
-  };
+  // Nouvelle version poussée sur GitHub (surveiller.py) : rien ne part tout seul, qui gère l'app la met
+  // en ligne d'un clic, dans sa page. Effacée dès que cette version est en ligne.
+  const nouvelle = app => Boolean(app.nouvelle_version) && !deploiementEnCours(app);
+  const phraseNouvelle = app => `Nouvelle version sur GitHub depuis ${duree(Date.now() / 1000 - app.nouvelle_version.quand)}, pas encore en ligne`
+    + (!app.peut_gerer ? ` : ${app.gestionnaire ? `${app.gestionnaire}, qui la gère,` : 'un administrateur'} la met en ligne depuis le tableau.`
+      : app.forcage === 'supprimer' ? '.'
+      : etat.moi.actions_directes ? " : bouton « Mettre en ligne la nouvelle version » dans la page de l'app."
+      : " : la mettre en ligne depuis GitHub (Actions, « Déployer une app »).");
+  // Déploiement de cette app en cours : signalé par le serveur (GitHub), ou suivi depuis cette page.
+  const deploiementEnCours = app => Boolean(app.deploiement_en_cours
+    || (suivi && !suivi.fin && app.depot && suivi.depot.toLowerCase() === app.depot.toLowerCase()));
+  // Mise à jour d'une app depuis sa page : le bouton « Déployer », suivi en direct dans « Déployer une app ».
+  // Le commit montré est épinglé : si GitHub a reçu plus récent entre-temps, le déploiement s'arrête.
+  function mettreEnLigne(app) {
+    if (suivi && !suivi.fin && suivi.depot.toLowerCase() !== app.depot.toLowerCase()
+        && !confirm(`Le déploiement de ${nomApp(suivi.depot)} suivi ici continue sur GitHub, mais cette page suivra ${app.nom} à la place. Continuer ?`)) return;
+    location.hash = '#/deployer';
+    deployer(app.depot, nouvelle(app) ? app.nouvelle_version.commit : app.commit);
+  }
   const phraseDemande = d => `${VERBES[d.action].demande} il y a ${duree(depuis(d.quand))}. Le serveur l'applique dans quelques secondes.`;
-  const phraseRevue = r => `À revoir avant le ${r.date} (dans ${pluriel(Math.max(r.jours, 0), 'jour')}) : sans redéploiement, l'app sera retirée.`;
+  const phraseRevue = r => `À revoir avant le ${r.date} (dans ${pluriel(Math.max(r.jours, 0), 'jour')}) : sans mise à jour d'ici là, l'app sera mise en pause.`;
 
   // Morceaux communs à toutes les sections.
   function phrase(titre, detail, ton = '') {
@@ -560,7 +574,7 @@
       blocs.push(el('h2', {}, titres[g], ' ', el('span', { class: 'nombre' }, `(${groupes[g].length})`)),
                  el('ul', { class: 'apps' }, groupes[g].map(app => ligneApp(app, demandes[app.nom]))));
     }
-    blocs.push(el('p', { class: 'note espace' }, "Une nouvelle version envoyée sur le dépôt d'une app se met en ligne toute seule. Pour publier une nouvelle app : ",
+    blocs.push(el('p', { class: 'note espace' }, "Une nouvelle version envoyée sur le dépôt d'une app est signalée ici ; la personne qui gère l'app la met en ligne d'un clic, dans sa page. Pour publier une nouvelle app : ",
       el('a', { href: '#/deployer' }, 'Déployer une app'), '.'));
     return blocs;
   }
@@ -571,7 +585,7 @@
       el('p', { class: 'app__nom' }, el('a', { href: lienPage, dataset: { cle: `nom-${app.nom}` } }, app.nom)),
       el('p', { class: 'ligne' }, el('span', { class: 'etat' }, `${mot}.`), ' ', explication || resumeApp(app)),
       demande ? el('p', { class: 'ligne avertissement' }, phraseDemande(demande)) : null,
-      r && r.jours <= 30 ? el('p', { class: 'ligne avertissement' }, phraseRevue(r)) : null,
+      r && r.jours <= 30 && !app.revue_depassee ? el('p', { class: 'ligne avertissement' }, phraseRevue(r)) : null,
       manquantes(app).length ? el('p', { class: 'ligne avertissement' }, phraseManque(manquantes(app))) : null,
       nouvelle(app) ? el('p', { class: 'ligne avertissement' }, phraseNouvelle(app)) : null,
       app.active && mem ? el('p', { class: 'ligne petit' }, `Mémoire : ${taille(mem.usage)} sur ${taille(mem.limite)}`,
@@ -596,7 +610,7 @@
     tete.dataset.etat = etatApp;
     tete.append(el('p', {}, el('span', { class: 'etat' }, `${mot}.`), ' ', explication || resumeApp(app)),
       demande ? el('p', { class: 'avertissement' }, phraseDemande(demande)) : '',
-      r && r.jours <= 30 ? el('p', { class: 'avertissement' }, phraseRevue(r)) : '',
+      r && r.jours <= 30 && !app.revue_depassee ? el('p', { class: 'avertissement' }, phraseRevue(r)) : '',
       manquantes(app).length ? el('p', { class: 'avertissement' }, phraseManque(manquantes(app))) : '',
       nouvelle(app) ? el('p', { class: 'avertissement' }, phraseNouvelle(app)) : '');
     if (etatApp !== 'pause' && app.sante !== 'absente' && app.peut_ouvrir) {
@@ -608,11 +622,27 @@
       gerer.append(el('p', { class: 'note' }, "Suppression en cours : l'app est déjà arrêtée."));
     } else if (app.peut_gerer) {
       gerer.append(el('p', { class: 'note' }, app.active
-        ? "La pause arrête l'app sans rien effacer. La suppression la retire de la plateforme ; ses données restent sur le serveur."
+        ? "La pause arrête l'app sans rien effacer ; elle tient même si l'app est mise à jour. La suppression la retire de la plateforme ; ses données restent sur le serveur."
+        : app.revue_depassee && app.pause_fiche ? "L'app est en pause depuis le tableau, et sa date de revue est passée : la redéployer repousse la revue de 6 mois, elle reste en pause jusqu'à « Remettre en ligne ». La suppression la retire ; ses données restent sur le serveur."
+        : app.revue_depassee ? "L'app est en pause : sa date de revue est passée. Une mise à jour la remet en ligne ; la suppression la retire, ses données restent sur le serveur."
         : "L'app est en pause. Elle peut être remise en ligne, ou supprimée ; ses données restent sur le serveur."));
+      if (app.depot && etat.moi.actions_directes && deploiementEnCours(app)) {
+        gerer.append(el('p', { class: 'note' }, 'Un déploiement de cette app est en cours : sa version arrive en 5 à 10 minutes. ',
+          suivi && !suivi.fin ? el('a', { href: '#/deployer' }, 'Suivre le déploiement') : null));
+      } else if (app.depot && etat.moi.actions_directes) {
+        const neuve = nouvelle(app);
+        const suite = app.pause_fiche ? " L'app reste en pause." : app.revue_depassee ? ' Elle repart en ligne pour 6 mois.' : '';
+        gerer.append(el('p', { class: 'note' }, neuve
+          ? `La version poussée sur GitHub n'est pas en ligne : elle passe d'abord la recherche de secrets et la vérification, en 5 à 10 minutes.${suite}`
+          : `Le code en ligne est le dernier que le tableau a vu sur GitHub (relu toutes les 5 minutes). Le redéployer le reprend tel quel (après un échec, par exemple).${app.revue_depassee ? suite : ''}`),
+          el('div', { class: 'gerer' },
+            el('button', { type: 'button', class: neuve || app.revue_depassee ? 'bouton bouton--plein' : 'bouton', dataset: { cle: 'mettre-en-ligne' }, onclick: () => mettreEnLigne(app) },
+              neuve ? 'Mettre en ligne la nouvelle version' : !app.revue_depassee ? 'Redéployer' : app.pause_fiche ? 'Redéployer pour 6 mois' : 'Remettre en ligne pour 6 mois'),
+            neuve && app.commit ? lienExterne(`https://github.com/${app.depot}/compare/${app.commit}...${app.nouvelle_version.commit}`, 'Voir les changements', { class: 'bouton' }) : null));
+      }
       if (demande) gerer.append(el('p', { class: 'avertissement' }, 'Une demande est déjà en cours pour cette app.'));
       else gerer.append(el('div', { class: 'gerer' },
-        el('button', { type: 'button', class: 'bouton', dataset: { cle: 'pause' }, onclick: () => confirmer(app, app.active ? 'desactiver' : 'reactiver') },
+        app.revue_depassee ? null : el('button', { type: 'button', class: 'bouton', dataset: { cle: 'pause' }, onclick: () => confirmer(app, app.active ? 'desactiver' : 'reactiver') },
           VERBES[app.active ? 'desactiver' : 'reactiver'].bouton),
         el('button', { type: 'button', class: 'bouton bouton--danger', dataset: { cle: 'supprimer' }, onclick: () => confirmer(app, 'supprimer') }, 'Supprimer')));
       if (!etat.moi.actions_directes) gerer.append(el('p', { class: 'note' },
@@ -919,7 +949,7 @@
     if (erreurFormulaire) { champ.setAttribute('aria-invalid', 'true'); champ.setAttribute('aria-describedby', 'erreur-depot'); }
     return el('form', { class: 'panneau formulaire deploiement', onsubmit: e => { e.preventDefault(); deployer(champ.value.trim()); } },
       el('label', { for: 'depot' }, el('strong', {}, "Dépôt GitHub de l'app")),
-      el('p', { class: 'note' }, "Son nom donne l'adresse de l'app : claude-murgat/mon-app sera sur https://mon-app.apps.charlesmurgat.com. Une app déjà en ligne est simplement mise à jour."),
+      el('p', { class: 'note' }, "Son nom donne l'adresse de l'app : claude-murgat/mon-app sera sur https://mon-app.apps.charlesmurgat.com. Une app déjà publiée est mise à jour, par qui la gère seulement."),
       champ,
       erreurFormulaire ? el('p', { class: 'erreur-champ', id: 'erreur-depot', role: 'alert' }, erreurFormulaire) : null,
       el('datalist', { id: 'depots' }, (etat.depots || []).map(d => el('option', { value: d }, deployes.has(d) ? 'déjà en ligne' : ''))),
@@ -941,7 +971,7 @@
   }
   // Au clic : le suivi s'affiche tout de suite (la demande part en arrière-plan) ; un refus ramène
   // le formulaire avec l'explication sous le champ.
-  async function deployer(depot) {
+  async function deployer(depot, commit) {
     if (envoi) return;
     depot = depot.includes('/') ? depot : `claude-murgat/${depot}`;
     if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(depot)) {
@@ -960,7 +990,7 @@
     const titre = suiviEl && suiviEl.querySelector('.suivi__titre');
     if (titre) { titre.focus({ preventScroll: true }); suiviEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
     try {
-      const rep = await fetch('/deployer', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Tableau': '1' }, body: JSON.stringify({ depot }) });
+      const rep = await fetch('/deployer', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Tableau': '1' }, body: JSON.stringify(commit ? { depot, commit } : { depot }) });
       const corps = await rep.json().catch(() => ({}));
       if (!rep.ok) throw new Error(corps.erreur || `erreur ${rep.status}`);
       delete brouillons.depot;
@@ -1252,9 +1282,9 @@
           el('li', {}, 'Resource owner : Murgat-Ingenierie ; Repository access : seulement le dépôt deployer.'),
           el('li', {}, 'Permissions : Actions, en lecture et écriture. Expiration : 1 an.'),
           el('li', {}, 'Le transmettre à un référent, qui le pose sur le serveur (fichier /etc/deployer/secrets/tableau.env).'))],
-      [r.mises_a_jour_auto, 'Mises à jour automatiques', r.mises_a_jour_auto
-        ? "Un envoi sur le dépôt d'une app la redéploie toute seule en 5 à 10 minutes, sans rien à valider."
-        : "Pas branchées : sans le jeton du tableau, chaque mise à jour se fait avec le bouton « Déployer »."],
+      [r.mises_a_jour_auto, 'Mises à jour des apps', r.mises_a_jour_auto
+        ? "Un envoi sur le dépôt d'une app est signalé dans le tableau ; rien ne part tout seul : qui la gère la met en ligne d'un clic, dans sa page."
+        : "Pas branchées : sans le jeton du tableau, une nouvelle version est signalée, mais se met en ligne par GitHub (Actions, « Déployer une app »)."],
       [r.chat === 'ok', 'Alertes dans le chat (salon support-dev)', chat[r.chat]
         || (r.chat ? `Le chat répond par une erreur (${r.chat}).` : "Pas branchées : il manque l'adresse et le secret du chat (/etc/deployer/secrets/chat.env).")],
       [!manquent.length, 'Clés des apps', manquent.length
@@ -1288,7 +1318,7 @@
     const blocs = [phrase(aFaire ? `${pluriel(aFaire, 'réglage reste', 'réglages restent')} à faire.` : 'Tout est en place.', 'Ce qui est branché sur la plateforme, et ce qui manque.', aFaire ? 'attente' : ''),
       ...bandeaux(), vague(), el('h2', {}, 'La plateforme'), liste];
     if (moi.admin) blocs.push(el('h2', {}, 'Administrateurs du tableau'), panneau(
-      el('p', {}, `Toute personne qui a le rôle Keycloak « ${moi.role_admin} » (rôle du realm). Ils gèrent toutes les apps (pause, suppression, clés, base, qui peut les ouvrir) et désignent qui gère chacune. Tout compte Keycloak peut déployer une app et gère celles qu'il a déployées.`),
+      el('p', {}, `Toute personne qui a le rôle Keycloak « ${moi.role_admin} » (rôle du realm). Ils gèrent toutes les apps (pause, suppression, clés, base, qui peut les ouvrir) et désignent qui gère chacune. Tout compte Keycloak peut publier une nouvelle app depuis un dépôt de claude-murgat et gère celles qu'il a publiées ; seuls leur gestionnaire et les administrateurs les mettent à jour.`),
       el('ol', { class: 'note' },
         el('li', {}, 'Ajouter quelqu\'un : console Keycloak, realm charlesmurgat, Users, la personne, onglet Role mapping, Assign role, ' + `« ${moi.role_admin} » (parmi les rôles du realm).`),
         el('li', {}, `Première fois seulement : créer ce rôle dans Realm roles, Create role, nom « ${moi.role_admin} ».`),
