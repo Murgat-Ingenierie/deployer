@@ -347,11 +347,10 @@ reste celui qui tourne :
   `gh repo create claude-murgat/<nom> --private --source . --push`.
 - Messages de commit courts et clairs, en français.
 - Pour une mise à jour d'une app déjà en ligne : **une PR par sujet**, jamais de push direct sur
-  la branche principale. Le tableau de bord ne propose une nouvelle version que si tout ce qui la
-  sépare de la version en ligne est arrivé par des PR fusionnées. Un commit poussé directement sur
-  `main` est pris pour du travail en cours : il bloque la mise en ligne, jusqu'à ce qu'il passe par
-  une PR ou qu'un administrateur du tableau force. Partout où ce guide dit « pousser » pour une app
-  déjà en ligne, c'est par une PR :
+  la branche principale. Fusionner une PR veut dire « c'est prêt » : le tableau de bord ne propose
+  une nouvelle version que si son dernier changement est une PR fusionnée. Un commit poussé
+  directement sur `main` après la dernière fusion est pris pour du travail en cours, et la mise en
+  ligne attend. Partout où ce guide dit « pousser » pour une app déjà en ligne, c'est par une PR :
   1. Repartir de `main` à jour (`git switch main && git pull`) : au déploiement, la plateforme y
      ajoute parfois un commit « Préparation pour la plateforme ».
   2. Une branche par sujet : `git switch -c <sujet>`, les commits, `git push -u origin <sujet>`,
@@ -362,6 +361,14 @@ reste celui qui tourne :
      mettre la branche à jour (`git merge origin/main`, régler, pousser), puis fusionner.
   4. Correction urgente : pareil, une petite branche partie de `main` et sa PR fusionnée tout de
      suite. Les sujets en cours, sur leurs branches, ne la bloquent pas.
+  5. Des changements ont déjà été poussés directement sur `main` (le tableau dit « pas encore
+     déclarée prête ») : quand la personne dit que c'est prêt, une PR fusionnée les emporte. S'il
+     n'y a rien d'autre à y mettre, une branche partie de `main` avec un commit vide
+     (`git commit --allow-empty -m "Prêt : <ce qui est prêt>"`), sa PR, puis
+     `gh pr merge <numéro> --merge --delete-branch`. Ne réécris jamais l'historique de `main`.
+
+  Le tableau dit à la personne la phrase à te dire quand c'est prêt : « C'est prêt : fais passer
+  ces changements par une PR et fusionne-la. » Elle veut dire : étape 3 (ou 5).
 
   Puis la personne qui gère l'app la met en ligne d'un clic dans le tableau de bord, où la page de
   l'app liste les PR que la nouvelle version contient. Rien ne part tout seul.

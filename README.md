@@ -99,13 +99,15 @@ Rien ne part tout seul : dans la page de l'app, son gestionnaire (ou un administ
 bouton « Déployer » ; elle est en ligne 5 à 10 minutes plus tard. Une app en pause le reste après
 une mise à jour.
 
-**« Prêt » = arrivé par une PR fusionnée.** Le bouton n'apparaît que si tous les commits qui
-séparent la version en ligne de la nouvelle viennent de PR fusionnées dans la branche principale ;
-la page liste ces PR. Un commit poussé directement sur la branche principale, ou une version que
-GitHub ne permet pas de vérifier, n'est pas proposé : la page dit pourquoi. Le serveur du tableau
-le refuse aussi (`refus_version`), et seul un administrateur peut forcer (« Mettre en ligne quand
-même »), pour que rien ne reste bloqué. Plusieurs sujets à la fois : une PR chacun, on fusionne
-celle qui est prête. Correction urgente : une petite PR fusionnée tout de suite. Le jeton de lecture
+**« Prêt » = fusion d'une PR.** Fusionner une PR dans la branche principale veut dire « ce qui
+est sur la branche principale est prêt » : le bouton n'apparaît que si le dernier commit de la
+nouvelle version vient d'une PR fusionnée, et la page liste les PR fusionnées depuis la version en
+ligne. Un commit poussé directement sur la branche principale après la dernière fusion (travail en
+cours), ou une version que GitHub ne permet pas de vérifier, n'est pas proposé : la page dit
+pourquoi, en mots simples, avec la phrase à dire à Claude. La fusion d'une PR suivante débloque
+(elle emporte ce qui a été poussé avant elle), sans administrateur. Le serveur du tableau refuse
+aussi (`refus_version`), et un administrateur peut forcer (« Mettre en ligne quand même »).
+Plusieurs sujets à la fois : une PR chacun, on fusionne celle qui est prête. Correction urgente : une petite PR fusionnée tout de suite. Le jeton de lecture
 (`/etc/deployer/secrets/github-lecture.token`) doit avoir, sur les dépôts des apps, les permissions
 « Contents » et « Pull requests » en lecture seule. Le guide des apps (GUIDE-CLAUDE.md, partie 5)
 dit au Claude de chaque app comment travailler ainsi.

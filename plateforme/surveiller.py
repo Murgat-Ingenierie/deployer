@@ -7,12 +7,14 @@
 # déploiement en cours de ce dépôt (etat.py), le temps que la fiche arrive. Lancé par synchro.sh à
 # chaque passage, en root.
 #
-# « Prêt » = arrivé par une PR fusionnée : chaque sujet se travaille sur sa branche, et fusionner sa PR
-# dans la branche principale veut dire « c'est prêt ». Une nouvelle version n'est proposée à la mise
-# en ligne (« valide ») que si tous les commits qui la séparent de la version en ligne viennent de PR
-# fusionnées dans la branche principale ; un commit poussé directement dessus (travail en cours) ne
-# l'est pas, un administrateur du tableau peut seulement la forcer. Lu avec l'API GitHub et le jeton
-# de lecture (permissions « Contents » et « Pull requests » en lecture seule).
+# « Prêt » = fusion d'une PR : chaque sujet se travaille sur sa branche, et fusionner sa PR dans la
+# branche principale veut dire « ce qui est sur la branche principale est prêt ». Une nouvelle version
+# n'est proposée à la mise en ligne (« valide ») que si son dernier commit vient d'une PR fusionnée
+# dans la branche principale. Un commit poussé directement dessus après la dernière fusion (travail
+# en cours) ne l'est pas, jusqu'à la fusion d'une PR suivante (qui l'emporte avec elle) ou un forçage
+# par un administrateur du tableau : jamais de blocage sans issue. La liste des PR depuis la version
+# en ligne sert à l'affichage. Lu avec l'API GitHub et le jeton de lecture (permissions « Contents »
+# et « Pull requests » en lecture seule).
 import base64, glob, http.client, json, os, re, subprocess, time, urllib.error, urllib.request
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -59,9 +61,10 @@ def api(chemin, jeton):  # GET sur l'API GitHub : (code HTTP, JSON), (0, None) s
 
 
 def verifier_prs(depot, base, nouveau, jeton):
-    """Les commits de base (en ligne, exclu) à nouveau (inclus) viennent-ils tous de PR fusionnées
-    dans la branche principale ? Rend {"valide", "prs", "hors_pr", "nb_hors_pr"}, ou {"valide":
-    False, "erreur"} quand GitHub ne permet pas de le savoir (réessayé au passage suivant)."""
+    """Nouveau est-il prêt, c'est-à-dire issu d'une PR fusionnée dans la branche principale ? Rend
+    {"valide", "prs" (PR fusionnées depuis base, la version en ligne), "hors_pr", "nb_hors_pr"
+    (commits arrivés sans PR)}, ou {"valide": False, "erreur"} quand GitHub ne permet pas de le
+    savoir (réessayé au passage suivant)."""
     code, infos = api(f"/repos/{depot}", jeton)
     if code != 200 or not isinstance(infos, dict) or not infos.get("default_branch"):
         return {"valide": False, "erreur": f"dépôt illisible par l'API GitHub ({code or 'injoignable'})"}
@@ -78,7 +81,7 @@ def verifier_prs(depot, base, nouveau, jeton):
             break
     if total is None or len(commits) < total:
         return {"valide": False, "erreur": f"plus de {PAGES_MAX * 100} commits d'écart avec la version en ligne : un administrateur vérifie"}
-    prs, hors_pr = {}, []
+    prs, hors_pr, pret = {}, [], False
     for sha in commits:
         code, liste = api(f"/repos/{depot}/commits/{sha}/pulls", jeton)
         if code in (401, 403, 404):
@@ -91,7 +94,9 @@ def verifier_prs(depot, base, nouveau, jeton):
             prs[p["number"]] = str(p.get("title") or "")[:120]
         if not fusionnees:
             hors_pr.append(sha)
-    return {"valide": not hors_pr, "prs": [{"numero": n, "titre": t} for n, t in sorted(prs.items())],
+        elif sha == nouveau:  # la dernière chose arrivée est la fusion d'une PR : tout est déclaré prêt
+            pret = True
+    return {"valide": pret, "prs": [{"numero": n, "titre": t} for n, t in sorted(prs.items())],
             "hors_pr": [s[:12] for s in hors_pr[:20]], "nb_hors_pr": len(hors_pr)}
 
 

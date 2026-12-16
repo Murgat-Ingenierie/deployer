@@ -495,14 +495,17 @@
   // Nouvelle version poussée sur GitHub (surveiller.py) : rien ne part tout seul, qui gère l'app la met
   // en ligne d'un clic, dans sa page. Effacée dès que cette version est en ligne.
   const nouvelle = app => Boolean(app.nouvelle_version) && !deploiementEnCours(app);
-  // Proposée seulement si elle est arrivée par des PR fusionnées (« valide ») : un commit poussé
-  // directement sur la branche principale est du travail en cours ; un administrateur peut la forcer.
+  // Proposée seulement si elle a été déclarée prête : son dernier changement est une PR fusionnée
+  // (« valide », surveiller.py) ; un administrateur peut la forcer. Textes pour des non-développeurs : ni commit ni PR,
+  // sauf dans la phrase à dire à Claude (PHRASE_PRET) et le détail technique montré aux administrateurs.
+  const PHRASE_PRET = "C'est prêt : fais passer ces changements par une PR et fusionne-la.";
   const phraseNouvelle = app => {
-    const nv = app.nouvelle_version, debut = `Nouvelle version sur GitHub depuis ${duree(Date.now() / 1000 - nv.quand)}`;
-    if (!nv.valide) return !app.peut_gerer ? `${debut}, pas encore proposée à la mise en ligne.`
-      : nv.erreur ? `${debut}, pas encore vérifiée : ${nv.erreur}.`
-      : `${debut}, pas proposée à la mise en ligne : ${pluriel(nv.nb_hors_pr || 1, 'commit')} poussé${(nv.nb_hors_pr || 1) > 1 ? 's' : ''} sans PR fusionnée (travail en cours).`;
-    return `${debut}, pas encore en ligne`
+    const nv = app.nouvelle_version, quand = duree(Date.now() / 1000 - nv.quand);
+    if (!nv.valide) return !app.peut_gerer ? `Nouvelle version en préparation depuis ${quand}, pas encore prête.`
+      : nv.en_attente ? `Nouvelle version depuis ${quand} : la plateforme vérifie si elle est prête (5 minutes au plus).`
+      : nv.erreur ? `Nouvelle version depuis ${quand}, pas encore vérifiée : voir la page de l'app.`
+      : `Nouvelle version en préparation depuis ${quand}, pas encore déclarée prête : voir la page de l'app.`;
+    return `Nouvelle version sur GitHub depuis ${quand}, pas encore en ligne`
       + (!app.peut_gerer ? ` : ${app.gestionnaire ? `${app.gestionnaire}, qui la gère,` : 'un administrateur'} la met en ligne depuis le tableau.`
         : app.forcage === 'supprimer' ? '.'
         : etat.moi.actions_directes ? " : bouton « Mettre en ligne la nouvelle version » dans la page de l'app."
@@ -639,22 +642,26 @@
           suivi && !suivi.fin ? el('a', { href: '#/deployer' }, 'Suivre le déploiement') : null));
       } else if (app.depot && etat.moi.actions_directes) {
         const neuve = nouvelle(app), nv = app.nouvelle_version;
-        const bloquee = neuve && !nv.valide; // poussée hors PR, ou pas encore vérifiée (surveiller.py)
+        const bloquee = neuve && !nv.valide; // pas déclarée prête, ou pas encore vérifiée (surveiller.py)
         const suite = app.pause_fiche ? " L'app reste en pause." : app.revue_depassee ? ' Elle repart en ligne pour 6 mois.' : '';
         const changements = neuve && app.commit ? lienExterne(`https://github.com/${app.depot}/compare/${app.commit}...${nv.commit}`, 'Voir les changements', { class: 'bouton' }) : null;
         if (bloquee) {
-          const n = nv.nb_hors_pr || 1;
-          gerer.append(el('p', { class: 'avertissement' }, nv.erreur
-            ? `La nouvelle version n'a pas encore pu être vérifiée : ${nv.erreur}.`
-            : `La nouvelle version n'est pas proposée : ${pluriel(n, 'commit')} ${n > 1 ? 'ont été poussés' : 'a été poussé'} sur la branche principale sans PR fusionnée (${(nv.hors_pr || []).join(', ')}${n > (nv.hors_pr || []).length ? '…' : ''}). Seules les versions arrivées par des PR fusionnées se mettent en ligne : le Claude de l'app fait passer ces changements par une PR.`),
+          gerer.append(nv.en_attente
+            ? el('p', { class: 'note' }, 'Une nouvelle version est arrivée : la plateforme vérifie si elle a été déclarée prête (5 minutes au plus).')
+            : nv.erreur
+            ? el('p', { class: 'avertissement' }, "Une nouvelle version est arrivée, mais la plateforme n'a pas encore pu vérifier si elle est prête. Elle réessaie toutes les 5 minutes ; si ça dure, prévenir un administrateur.",
+              etat.moi.admin ? ` Détail : ${nv.erreur}.` : '')
+            : el('p', { class: 'avertissement' }, "Une nouvelle version est en préparation, mais elle n'a pas encore été déclarée prête : elle ne peut donc pas être mise en ligne. "
+              + `Quand elle est prête, il suffit de le dire à Claude, dans la conversation où l'app est faite : « ${PHRASE_PRET} » `
+              + 'Le bouton « Mettre en ligne la nouvelle version » apparaît ensuite ici, en 5 minutes au plus.'),
             el('div', { class: 'gerer' },
-              etat.moi.admin ? el('button', { type: 'button', class: 'bouton bouton--danger', dataset: { cle: 'forcer' },
-                onclick: () => confirm(`Mettre en ligne ${app.nom} quand même ? Personne n'a déclaré cette version prête par une PR fusionnée.`) && mettreEnLigne(app, true) },
+              etat.moi.admin && !nv.en_attente ? el('button', { type: 'button', class: 'bouton bouton--danger', dataset: { cle: 'forcer' },
+                onclick: () => confirm(`Mettre en ligne ${app.nom} quand même ? Cette version n'a pas été déclarée prête : elle peut contenir du travail pas fini.`) && mettreEnLigne(app, true) },
                 'Mettre en ligne quand même') : null,
               changements));
         } else {
-          if (neuve && (nv.prs || []).length) gerer.append(el('p', { class: 'note' }, `${(nv.prs.length > 1 ? 'PR fusionnées' : 'PR fusionnée')} : `,
-            nv.prs.map((p, i) => [i ? ', ' : '', lienExterne(`https://github.com/${app.depot}/pull/${p.numero}`, `#${p.numero} ${p.titre}`)])));
+          if (neuve && (nv.prs || []).length) gerer.append(el('p', { class: 'note' }, 'Prêt à mettre en ligne : ',
+            nv.prs.map((p, i) => [i ? ', ' : '', lienExterne(`https://github.com/${app.depot}/pull/${p.numero}`, `« ${p.titre} »`)]), '.'));
           gerer.append(el('p', { class: 'note' }, neuve
             ? `La version poussée sur GitHub n'est pas en ligne : elle passe d'abord la recherche de secrets et la vérification, en 5 à 10 minutes.${suite}`
             : `Le code en ligne est le dernier que le tableau a vu sur GitHub (relu toutes les 5 minutes). Le redéployer le reprend tel quel (après un échec, par exemple).${app.revue_depassee ? suite : ''}`),

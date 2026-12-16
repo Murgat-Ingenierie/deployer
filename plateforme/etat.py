@@ -222,13 +222,14 @@ for chemin in sorted(glob.glob(os.path.join(RACINE, "catalogue", "*.json"))):
         qui = deployeurs.get(str(fiche.get("depot") or "").lower())
         app["gestionnaire"] = qui.get("email") if isinstance(qui, dict) else qui  # ancien format : l'e-mail seul
     try:  # nouvelle version repérée sur GitHub, à mettre en ligne d'un clic (surveiller.py) si « valide » :
-        # arrivée par des PR fusionnées (prs) ; sinon, commits hors PR ou erreur de vérification.
+        # dernier commit issu d'une PR fusionnée (prs : celles depuis la version en ligne) ; sinon,
+        # travail poussé hors PR (en attente d'une fusion), vérification en cours ou erreur.
         suivi = json.load(open(f"/var/lib/deployer/auto/{nom}.json"))
         if suivi.get("commit") != fiche.get("commit"):
             app["nouvelle_version"] = {"commit": suivi["commit"], "quand": suivi["quand"], "valide": suivi.get("valide") is True,
                                        **{k: suivi[k] for k in ("prs", "hors_pr", "nb_hors_pr", "erreur") if k in suivi}}
             if "valide" not in suivi:  # notée avant la vérification des PR : refaite au passage suivant
-                app["nouvelle_version"]["erreur"] = "vérification des PR en cours (5 minutes au plus)"
+                app["nouvelle_version"]["en_attente"] = True
     except (OSError, ValueError, KeyError, AttributeError):
         pass
     app.update(conteneur(f"app-{nom}", stats))

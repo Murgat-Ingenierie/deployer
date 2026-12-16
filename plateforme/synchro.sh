@@ -554,7 +554,7 @@ fi
 [ -n "$relais_chat" ] || echo "{}" | ecrire "$TABLE_RELAIS"
 
 # 5. Nouvelles versions : un nouveau commit sur le dépôt d'une app est signalé au tableau, où qui la
-#    gère la met en ligne d'un clic (rien ne part tout seul), s'il est arrivé par des PR fusionnées.
+#    gère la met en ligne d'un clic (rien ne part tout seul), si son dernier commit vient d'une PR fusionnée.
 python3 -I "$RACINE/plateforme/surveiller.py" || erreurs=1
 # Annonces dans le salon support-dev du chat : app en ligne, échec.
 python3 -I "$RACINE/plateforme/alertes.py" || erreurs=1
