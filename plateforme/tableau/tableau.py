@@ -89,8 +89,8 @@ def trouver(nom):  # l'app de ce nom dans l'état relevé, ou None
 def refus_version(app, commit, admin, forcer):
     """Mise à jour d'une app publiée : None si ce commit peut partir, sinon la raison du refus.
     Redéployer la version en ligne reste permis. Sinon, seule part la nouvelle version que montre le
-    tableau, et seulement si elle est arrivée par des PR fusionnées (« valide », surveiller.py) : un
-    commit poussé directement sur la branche principale est du travail en cours. Un administrateur
+    tableau, et seulement si son dernier commit vient d'une PR fusionnée (« valide », surveiller.py) :
+    un commit poussé directement après est du travail en cours. Un administrateur
     peut la forcer (forcer), pour ne jamais rester bloqué."""
     if commit == app.get("commit"):
         return None
@@ -101,10 +101,15 @@ def refus_version(app, commit, admin, forcer):
         return f"cette version de {app['nom']} n'est pas celle que montre le tableau : recharger la page"
     if nouvelle.get("valide") is True or (admin and forcer):
         return None
-    raison = (f"elle n'a pas pu être vérifiée ({nouvelle['erreur']})" if nouvelle.get("erreur")
-              else "des changements ont été poussés sur la branche principale sans passer par une PR fusionnée")
-    return (f"la nouvelle version de {app['nom']} n'est pas proposée : {raison}. Seules les versions arrivées par "
-            "des PR fusionnées se mettent en ligne ; un administrateur du tableau peut la forcer.")
+    # Lu par des non-développeurs : ni commit ni PR, sauf dans la phrase à dire à Claude (comme index.html).
+    if nouvelle.get("en_attente"):
+        return f"la plateforme vérifie encore si la nouvelle version de {app['nom']} est prête : réessayer dans 5 minutes"
+    if nouvelle.get("erreur"):
+        return (f"la plateforme n'a pas encore pu vérifier si la nouvelle version de {app['nom']} est prête (détail : "
+                f"{nouvelle['erreur']}). Elle réessaie toutes les 5 minutes ; un administrateur peut la mettre en ligne quand même.")
+    return (f"la nouvelle version de {app['nom']} n'a pas encore été déclarée prête. Quand elle l'est, il suffit de le dire "
+            "à Claude, dans la conversation où l'app est faite : « C'est prêt : fais passer ces changements par une PR et "
+            "fusionne-la. » Un administrateur peut aussi la mettre en ligne quand même.")
 
 
 def comptes():
@@ -296,7 +301,7 @@ class Tableau(SimpleHTTPRequestHandler):
                 if not a["peut_gerer"]:
                     a.pop("acces", None)  # la liste des comptes : pour qui gère l'app seulement
                     if isinstance(a.get("nouvelle_version"), dict):  # titres des PR et commits : idem
-                        a["nouvelle_version"] = {k: v for k, v in a["nouvelle_version"].items() if k in ("commit", "quand", "valide")}
+                        a["nouvelle_version"] = {k: v for k, v in a["nouvelle_version"].items() if k in ("commit", "quand", "valide", "en_attente")}
             return self.json(200, {**etat, "moi": moi})
         if self.path == "/comptes":  # comptes Keycloak, pour choisir qui ouvre une app
             if not self.gere():

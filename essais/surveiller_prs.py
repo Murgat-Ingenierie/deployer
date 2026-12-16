@@ -60,11 +60,16 @@ verifier("PR fusionnées : valide", r["valide"], True)
 verifier("PR fusionnées : liste", r["prs"], [{"numero": 7, "titre": "Relances"}, {"numero": 8, "titre": "Correctif"}])
 verifier("PR fusionnées : rien hors PR", (r["hors_pr"], r["nb_hors_pr"]), ([], 0))
 
-# 2. Un commit poussé directement sur main au milieu.
+# 2. Un commit poussé directement sur main après la dernière PR fusionnée : pas prêt.
 github(comparaisons={1: comp([sha(1), sha(2)])}, prs={sha(1): (200, [pr(7)])})
 r = s.verifier_prs(DEPOT, BASE, sha(2), "jeton")
 verifier("push direct : refusée", (r["valide"], r["hors_pr"], r["nb_hors_pr"]), (False, [sha(2)[:12]], 1))
 verifier("push direct : PR quand même listée", r["prs"], [{"numero": 7, "titre": "Sujet"}])
+
+# 2 bis. Push direct, puis une PR fusionnée : la fusion déclare tout prêt (pas de blocage sans issue).
+github(comparaisons={1: comp([sha(1), sha(2)])}, prs={sha(2): (200, [pr(9, "Prêt : messages du chat")])})
+r = s.verifier_prs(DEPOT, BASE, sha(2), "jeton")
+verifier("push direct puis PR fusionnée : prête", (r["valide"], r["nb_hors_pr"], r["prs"]), (True, 1, [{"numero": 9, "titre": "Prêt : messages du chat"}]))
 
 # 3. PR ouverte (pas fusionnée), et PR fusionnée dans une autre branche : hors PR.
 github(comparaisons={1: comp([sha(1), sha(2)])}, prs={sha(1): (200, [pr(9, merged=False)]), sha(2): (200, [pr(10, base="dev")])})
@@ -104,7 +109,7 @@ verifier("plus de 1 000 commits", "plus de 1000" in s.verifier_prs(DEPOT, BASE, 
 directs = [sha(2000 + i) for i in range(25)]
 github(comparaisons={1: comp(directs + [sha(3000)])}, prs={sha(3000): (200, [pr(4, "x" * 300)])})
 r = s.verifier_prs(DEPOT, BASE, sha(3000), "j")
-verifier("25 hors PR", (len(r["hors_pr"]), r["nb_hors_pr"]), (20, 25))
+verifier("25 hors PR puis une PR fusionnée", (len(r["hors_pr"]), r["nb_hors_pr"], r["valide"]), (20, 25, True))
 verifier("titre coupé", len(r["prs"][0]["titre"]), 120)
 
 # 9. suivre() : fichier de suivi, cache, erreur retentée, journal sans répétition.
@@ -197,7 +202,9 @@ app = lambda **nv: {"nom": "essai", "commit": EN_LIGNE, **({"nouvelle_version": 
 verifier("redéployer la version en ligne", t.refus_version(app(valide=False), EN_LIGNE, False, False), None)
 verifier("nouvelle version valide", t.refus_version(app(valide=True), NOUVEAU, False, False), None)
 refus = t.refus_version(app(valide=False, nb_hors_pr=1), NOUVEAU, False, False) or ""
-verifier("hors PR refusée au gestionnaire", "sans passer par une PR" in refus, True)
+verifier("hors PR refusée au gestionnaire", ("déclarée prête" in refus, "fusionne-la" in refus, "commit" in refus), (True, True, False))
+verifier("vérification en cours", "vérifie encore" in (t.refus_version(app(valide=False, en_attente=True), NOUVEAU, False, False) or ""), True)
+verifier("vérification en cours : un administrateur peut forcer", t.refus_version(app(valide=False, en_attente=True), NOUVEAU, True, True), None)
 verifier("hors PR : forcer ne suffit pas sans être administrateur", bool(t.refus_version(app(valide=False), NOUVEAU, False, True)), True)
 verifier("hors PR : administrateur sans forcer", bool(t.refus_version(app(valide=False), NOUVEAU, True, False)), True)
 verifier("hors PR : administrateur qui force", t.refus_version(app(valide=False), NOUVEAU, True, True), None)
