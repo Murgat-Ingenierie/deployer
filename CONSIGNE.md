@@ -80,7 +80,7 @@ Repérée automatiquement avant toi (indices à confirmer en lisant le code ; un
      - Données existantes : un export (`mysqldump --single-transaction nemo | gzip > export.sql.gz`), chargé par la personne qui gère l'app (ou un administrateur) depuis https://tableau.apps.charlesmurgat.com/#/apps/nemo (bouton « Charger une base ») ; jamais dans le dépôt.
      - Détails : partie 3 de `GUIDE-CLAUDE.md`, dépôt `Murgat-Ingenierie/deployer`.
      ```
-   - `CLAUDE.md` (lu d'office par le Claude de la personne qui reprendra l'app) : crée-le s'il manque ; s'il existe, ajoute seulement cette section si elle n'y est pas, adaptée à l'app (la ligne sur la base seulement si elle en a une), et corrige ce qui la contredit (une base décrite comme lancée dans le conteneur, une connexion à coder…) :
+   - `CLAUDE.md` (lu d'office par le Claude de la personne qui reprendra l'app) : crée-le s'il manque ; s'il existe, ajoute seulement cette section si elle n'y est pas, adaptée à l'app (la ligne sur la base seulement si elle en a une), et corrige ce qui la contredit (une base décrite comme lancée dans le conteneur, une connexion à coder, une mise à jour par push direct sur `main`…). Si la section y est déjà, remplace sa ligne « Mise à jour » par celle ci-dessous, telle quelle :
 
      ```markdown
      ## Plateforme Charles Murgat
@@ -88,7 +88,7 @@ Repérée automatiquement avant toi (indices à confirmer en lisant le code ; un
      Cette app est mise en ligne par la plateforme du dépôt `Murgat-Ingenierie/deployer` : avant de toucher à la connexion, à la base de données ou au déploiement, lis son `GUIDE-CLAUDE.md` (ne modifie pas ce dépôt-là).
      - Connexion : fournie par la plateforme (en-têtes `X-Auth-Request-Email` et `X-Auth-Request-Groups`) ; ne code aucune connexion et ne crée rien dans Keycloak (ni client, ni rôle) : les personnes à qui une partie de l'app est réservée sont listées par e-mail dans l'app.
      - Base de données : MariaDB fournie par la plateforme (variables `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`) ; n'installe aucun serveur de base dans l'app. Les fichiers de départ de la base sont listés dans `base_initiale` (deploy.json) et chargés à sa création ; les données réelles volumineuses passent par le tableau de bord (README, « Base de données »), jamais par une commande sur le serveur.
-     - Mise à jour : pousser sur ce dépôt, puis la personne qui gère l'app la met en ligne d'un clic dans le tableau de bord (rien ne part tout seul).
+     - Mise à jour : une branche et une PR par sujet, jamais de push direct sur `main` (repartir de `main` à jour, la plateforme y ajoute ses commits de préparation). Quand la personne dit que c'est prêt, fusionne la PR (`gh pr merge --squash --delete-branch`) ; correction urgente : une petite PR fusionnée tout de suite. Le tableau de bord ne propose que les versions arrivées par des PR fusionnées, et la personne qui gère l'app la met en ligne d'un clic (rien ne part tout seul). Détails : partie 5 de `GUIDE-CLAUDE.md`.
      ```
    - `.env.example` : une ligne `NOM=` par variable de `variables`, sans valeur, précédée d'un commentaire qui reprend sa description ;
    - `.gitignore` : ajoute `.env` et les dépendances installées localement s'ils n'y sont pas.
