@@ -11,8 +11,10 @@
 # n'est proposée à la mise en ligne (« valide ») que si son dernier commit vient d'une PR fusionnée
 # dans la branche principale. Un commit poussé directement dessus après la dernière fusion (travail
 # en cours) ne l'est pas, jusqu'à la fusion d'une PR suivante (qui l'emporte avec elle) ou un forçage
-# par un administrateur du tableau : jamais de blocage sans issue. La liste des PR depuis la version
-# en ligne sert à l'affichage. Lu avec l'API GitHub et le jeton de lecture (permissions « Contents »
+# par un administrateur du tableau : jamais de blocage sans issue. Une version jugée pas prête se
+# relit à chaque passage, sur son seul dernier commit : GitHub relie un commit de fusion à sa PR
+# quelques secondes après la fusion, et le webhook arrive avant (il insiste alors, 30 s au plus). La
+# liste des PR depuis la version en ligne sert à l'affichage. Lu avec l'API GitHub et le jeton de lecture (permissions « Contents »
 # et « Pull requests » en lecture seule).
 #
 # Mise en ligne automatique : une version prête part en ligne sans clic (workflow « Déployer une
@@ -31,6 +33,7 @@ API = "https://api.github.com"
 DEPOT_PLATEFORME = "Murgat-Ingenierie/deployer"
 PAGES_MAX = 10  # 1 000 commits d'écart au plus : au-delà, un administrateur regarde
 DELAI_MAX = 45 * 60  # mise en ligne automatique sans issue au-delà : le gestionnaire est prévenu
+RELECTURES, PAUSE = 3, 10  # webhook : le commit de fusion relu jusqu'à 3 fois, 10 s d'écart
 
 
 def lire_jeton():
@@ -128,6 +131,22 @@ def verifier_prs(depot, base, nouveau, jeton):
             pret = True
     return {"valide": pret, "prs": [{"numero": n, "titre": t} for n, t in sorted(prs.items())],
             "hors_pr": [s[:12] for s in hors_pr[:20]], "nb_hors_pr": len(hors_pr)}
+
+
+def issu_de_pr(depot, sha, jeton):
+    """sha vient-il d'une PR fusionnée dans la branche principale ? Relecture d'une version jugée pas
+    prête (deux appels) : juste après une fusion, GitHub répond encore « aucune PR » pour son commit."""
+    code, infos = api(f"/repos/{depot}", jeton)
+    if code != 200 or not isinstance(infos, dict) or not infos.get("default_branch"):
+        return False
+    code, liste = api(f"/repos/{depot}/commits/{sha}/pulls", jeton)
+    return code == 200 and isinstance(liste, list) and any(
+        isinstance(p, dict) and p.get("merged_at") and (p.get("base") or {}).get("ref") == infos["default_branch"]
+        for p in liste)
+
+
+def attendre():
+    time.sleep(PAUSE)
 
 
 def ecrire(chemin, contenu):
@@ -233,7 +252,9 @@ def suivre_lancement(fiche, jeton_actions, apps):
           + (f", {gestionnaire} prévenu dans le chat" if livre else ", personne prévenu (pas de gestionnaire ou chat injoignable)"), flush=True)
 
 
-def suivre(fiche, jeton, jeton_actions=None, apps=None):
+def suivre(fiche, jeton, jeton_actions=None, apps=None, insister=False):
+    """insister : appel du webhook, juste après la fusion d'une PR ; une version pas prête est relue
+    jusqu'à RELECTURES fois, le temps que GitHub relie le commit de fusion à sa PR."""
     apps = apps or {}
     nom, depot = fiche["nom"], fiche.get("depot")
     # Apps en pause comprises : leur nouvelle version s'affiche aussi.
@@ -248,20 +269,35 @@ def suivre(fiche, jeton, jeton_actions=None, apps=None):
             os.remove(suivi)
         return
     deja = json.load(open(suivi)) if os.path.exists(suivi) else {}
-    # Déjà notée et vérifiée : rien à revérifier. Un commit hors PR le reste ; une erreur se retente.
+
+    def relu_pret(tout_de_suite):  # le dernier commit est-il maintenant relié à une PR fusionnée ?
+        for essai in range(RELECTURES if insister else 1):
+            if essai or not tout_de_suite:
+                attendre()
+            if issu_de_pr(depot, commit, jeton):
+                return True
+        return False
+
+    # Déjà notée et vérifiée : une version prête part (une fois) ; une version pas prête se relit, sur
+    # son dernier commit seulement, et se revérifie en entier s'il est désormais relié à une PR
+    # fusionnée ; une erreur se retente en entier.
     if deja.get("commit") == commit and "valide" in deja and not deja.get("erreur"):
         if deja.get("valide") is True:
             lancer_auto(fiche, commit, deja, jeton_actions, apps)
-        return
+            return
+        if not relu_pret(True):
+            return
     en_ligne = fiche.get("commit")
     if isinstance(en_ligne, str) and re.fullmatch(r"[0-9a-f]{40}", en_ligne):
         verif = verifier_prs(depot, en_ligne, commit, jeton)
+        if insister and verif.get("valide") is False and not verif.get("erreur") and relu_pret(False):
+            verif = verifier_prs(depot, en_ligne, commit, jeton)
     else:
         verif = {"valide": False, "erreur": "version en ligne inconnue dans la fiche du catalogue"}
     quand = deja["quand"] if deja.get("commit") == commit and isinstance(deja.get("quand"), (int, float)) else time.time()
     ecrire(suivi, {"commit": commit, "quand": quand, **verif})
-    if not (deja.get("commit") == commit and deja.get("erreur") == verif.get("erreur") and "valide" in deja):
-        # (même erreur qu'au passage précédent : pas de ligne en plus dans le journal)
+    if not (deja.get("commit") == commit and deja.get("erreur") == verif.get("erreur") and deja.get("valide") == verif.get("valide")):
+        # (même verdict qu'au passage précédent : pas de ligne en plus dans le journal)
         if verif.get("erreur"):
             detail = f"pas encore vérifiée ({verif['erreur']})"
         elif verif["valide"]:
@@ -286,7 +322,7 @@ def main(noms=()):
                 continue
             try:
                 fiche = json.load(open(chemin))
-                suivre(fiche, jeton, jeton_actions, apps)
+                suivre(fiche, jeton, jeton_actions, apps, insister=bool(noms))
                 if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", fiche.get("nom") or ""):
                     suivre_lancement(fiche, jeton_actions, apps)
             except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:

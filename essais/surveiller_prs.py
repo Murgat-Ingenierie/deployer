@@ -150,7 +150,18 @@ with tempfile.TemporaryDirectory() as dossier:
     verifier("push direct noté", (json.load(open(suivi))["valide"], json.load(open(suivi))["nb_hors_pr"]), (False, 1))
     verifier("journal : pas encore déclarée prête", "pas encore déclarée prête" in journal, True)
     appels.clear()
-    verifier("hors PR : pas revérifié", (lancer(), appels), ("", []))
+    relecture = [f"/repos/{DEPOT}", f"/repos/{DEPOT}/commits/{sha(2)}/pulls"]
+    verifier("pas prête : seul le dernier commit est relu, sans journal", (lancer(), appels), ("", relecture))
+    github(comparaisons={1: comp([sha(1), sha(2)])}, prs={sha(1): (200, [pr(12)]), sha(2): (200, [pr(13, base="dev")])})
+    appels.clear()
+    verifier("relié à une PR d'une autre branche : toujours pas prête", (lancer(), appels, json.load(open(suivi))["valide"]), ("", relecture, False))
+    # GitHub relie le commit de fusion à sa PR après coup (fusion juste avant le passage) : prête ensuite.
+    github(comparaisons={1: comp([sha(1), sha(2)])}, prs={sha(1): (200, [pr(12)]), sha(2): (200, [pr(13, "Pontes")])})
+    journal = lancer()
+    note = json.load(open(suivi))
+    verifier("relié après coup : prête", (note["valide"], [p["numero"] for p in note["prs"]], note["quand"]), (True, [12, 13], quand))
+    verifier("journal : la PR est citée", "PR #12, #13" in journal, True)
+    github(comparaisons={1: comp([sha(1), sha(2)])}, prs={sha(1): (200, [pr(12)])})
 
     json.dump({"commit": sha(2), "quand": 1.0}, open(suivi, "w"))  # noté avant cette règle : revérifié
     lancer()
@@ -164,6 +175,64 @@ with tempfile.TemporaryDirectory() as dossier:
     fiche["commit"] = "pas-un-commit"
     lancer()
     verifier("fiche sans commit lisible", json.load(open(suivi)).get("erreur", "").startswith("version en ligne inconnue"), True)
+
+# 9 bis. Webhook (insister) : juste après la fusion, GitHub ne relie pas encore le commit à sa PR ; la
+#        relecture insiste un peu, et la synchro (sans insister) ne fait jamais attendre.
+with tempfile.TemporaryDirectory() as dossier:
+    s.SUIVI = dossier
+    suivi = os.path.join(dossier, "essai.json")
+    fiche = {"nom": "essai", "depot": DEPOT, "commit": BASE}
+    s.tete = lambda depot, jeton: sha(5)
+    relie = {"appels": 0, "apres": 2}
+
+    def api_webhook(chemin, jeton, corps=None):
+        if chemin == f"/repos/{DEPOT}":
+            return 200, {"default_branch": "main"}
+        if "/compare/" in chemin:
+            return comp([sha(5)])
+        if chemin.endswith(f"/commits/{sha(5)}/pulls"):
+            relie["appels"] += 1
+            return 200, [pr(2, "Pontes")] if relie["appels"] > relie["apres"] else []
+        return 404, None
+    s.api = api_webhook
+    pauses = []
+    s.attendre = lambda: pauses.append(1)
+    with contextlib.redirect_stdout(io.StringIO()):
+        s.suivre(fiche, "j", insister=True)
+    note = json.load(open(suivi))
+    verifier("webhook : relié après deux pauses, prête", (note["valide"], [p["numero"] for p in note["prs"]], len(pauses)), (True, [2], 2))
+
+    os.remove(suivi)
+    relie.update(appels=0, apres=99)
+    pauses.clear()
+    with contextlib.redirect_stdout(io.StringIO()):
+        s.suivre(fiche, "j", insister=True)
+    verifier("webhook : jamais relié, abandon après 3 relectures", (json.load(open(suivi))["valide"], len(pauses)), (False, s.RELECTURES))
+    pauses.clear()
+    with contextlib.redirect_stdout(io.StringIO()):
+        s.suivre(fiche, "j")
+    verifier("synchro : une relecture, sans attendre", (len(pauses), relie["appels"]), (0, 1 + s.RELECTURES + 1))
+    relie.update(appels=0, apres=1)
+    with contextlib.redirect_stdout(io.StringIO()):
+        s.suivre(fiche, "j", insister=True)
+    verifier("webhook sur un verdict déjà noté : relu, puis prête", (json.load(open(suivi))["valide"], len(pauses)), (True, 1))
+
+    # main() : insiste pour une app nommée (demande du webhook), pas pour la synchro (toutes les apps).
+    os.makedirs(os.path.join(dossier, "racine", "catalogue"))
+    json.dump(fiche, open(os.path.join(dossier, "racine", "catalogue", "essai.json"), "w"))
+    vrais = (s.RACINE, s.VERROU, s.LANCEMENTS, s.lire_jeton, s.lire_env, s.lire_json, s.suivre, s.suivre_lancement)
+    s.RACINE, s.VERROU, s.LANCEMENTS = os.path.join(dossier, "racine"), os.path.join(dossier, "verrou"), os.path.join(dossier, "lancements")
+    s.lire_jeton, s.lire_env, s.lire_json = (lambda: "j"), (lambda c: {}), (lambda c: {})
+    vus = []
+    s.suivre = lambda fiche, jeton, jeton_actions=None, apps=None, insister=False: vus.append((fiche["nom"], insister))
+    s.suivre_lancement = lambda *a: None
+    s.main(["essai"])
+    s.main(["autre"])
+    s.main()
+    (s.RACINE, s.VERROU, s.LANCEMENTS, s.lire_jeton, s.lire_env, s.lire_json, s.suivre, s.suivre_lancement) = vrais
+    verifier("main : webhook insiste, synchro non", vus, [("essai", True), ("essai", False)])
+    s.attendre = lambda: None
+
 
 # 10. Le jeton ne suit pas une redirection de l'API vers un autre serveur.
 recus = []
