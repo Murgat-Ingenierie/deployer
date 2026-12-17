@@ -13,7 +13,7 @@ on:
         required: true
         type: string
       commit:
-        description: "Commit attendu (facultatif) : celui que le tableau a montré ; refus si le dépôt a avancé depuis"
+        description: "Commit attendu : SHA complet (40 caractères) du dernier commit de la branche principale de l'app ; obligatoire pour une app déjà publiée, facultatif pour une nouvelle ; refus si le dépôt a avancé depuis"
         required: false
         type: string
 
@@ -38,6 +38,32 @@ jobs:
         with:
           persist-credentials: false # aucun jeton sur le disque pendant que Claude travaille
 
+      - name: Vérifier la demande
+        # Étape à part : un refus ici n'est pas annoncé comme « dépôt introuvable » (alertes.py).
+        run: |
+          # Une app déjà publiée ne se met à jour que par le tableau (fusion d'une PR, ou bouton de sa
+          # page), qui vérifie qu'elle est prête et épingle le commit. Lancé à la main ici sans commit,
+          # ce workflow mettrait en ligne le dernier commit de main, prêt ou pas : il faut alors le donner.
+          if [ -z "$ATTENDU" ]; then
+            deja=$(python3 -I - <<'PY'
+          import glob, json, os
+          depot = os.environ["DEPOT"].lower()
+          for chemin in sorted(glob.glob("catalogue/*.json")):
+              try:
+                  fiche = json.load(open(chemin))
+              except (OSError, ValueError):
+                  continue
+              if isinstance(fiche, dict) and str(fiche.get("depot") or "").lower() == depot:
+                  print(fiche.get("nom") or os.path.basename(chemin)[:-5])
+                  break
+          PY
+            )
+            if [ -n "$deja" ]; then
+              raison="« $deja » est déjà au catalogue. Si un autre déploiement vient de la publier, il n'y a rien à faire. Sinon, sa mise à jour part toute seule à la fusion d'une PR, ou par le bouton de sa page du tableau, qui vérifie qu'elle est prête ; pour la forcer d'ici, donner dans « Commit attendu » le SHA complet (40 caractères) du dernier commit de sa branche principale."
+              echo "::error::$raison"; echo "## $raison" >>"$GITHUB_STEP_SUMMARY"; exit 1
+            fi
+          fi
+
       - name: Récupérer l'app
         env:
           JETON: ${{ secrets.APPS_TOKEN }}
@@ -54,7 +80,9 @@ jobs:
           # Commit épinglé par le tableau : on déploie ce qui a été montré (et relu), pas un commit
           # arrivé entre le clic et ce clone.
           if [ -n "$ATTENDU" ]; then
-            [[ "$ATTENDU" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Commit attendu invalide : « $ATTENDU »"; exit 1; }
+            [[ "$ATTENDU" =~ ^[0-9a-f]{40}$ ]] || {
+              raison="Commit attendu invalide : « $ATTENDU » (attendu : le SHA complet, 40 caractères)"
+              echo "::error::$raison"; echo "## $raison" >>"$GITHUB_STEP_SUMMARY"; exit 1; }
             tete=$(git -C "$app" rev-parse HEAD)
             if [ "$tete" != "$ATTENDU" ]; then
               raison="Le dépôt $DEPOT a reçu une version plus récente (${tete:0:12}) que celle montrée par le tableau (${ATTENDU:0:12}) : la regarder dans le tableau (« Voir les changements »), puis relancer."
@@ -89,6 +117,9 @@ jobs:
           print(d.get("result") or "(pas de réponse)")
           print(f"\nCoût : {d.get('total_cost_usd') or 0:.3f} $\n")
           PY
+          # Ligne « Mise à jour : une branche et une PR par sujet » du CLAUDE.md, posée mot pour mot
+          # sans dépendre de Claude : sans elle, le Claude de l'app pousse sur main et rien ne part.
+          python3 -I plateforme/consigne_claude_md.py "$APP/CLAUDE.md" CONSIGNE.md >>"$GITHUB_STEP_SUMMARY" || true
 
       - name: Vérification indépendante
         run: |
@@ -176,8 +207,16 @@ jobs:
           fi
           git add "catalogue/$nom.json"
           git diff --cached --quiet || git commit -q -m "Déploie $nom ($DEPOT@${commit:0:12})"
-          git -c "$(auth "$JETON_DEPLOYER")" pull -q --rebase origin main
-          git -c "$(auth "$JETON_DEPLOYER")" push -q origin HEAD
+          # Le catalogue peut avancer entre pull et push (déploiement d'une autre app) : 3 essais. Sinon la
+          # préparation, déjà envoyée sur l'app, y attendrait comme des changements de la personne.
+          for essai in 1 2 3; do
+            git -c "$(auth "$JETON_DEPLOYER")" pull -q --rebase origin main &&
+              git -c "$(auth "$JETON_DEPLOYER")" push -q origin HEAD && break
+            [ "$essai" != 3 ] || {
+              raison="Envoi au catalogue impossible : la préparation est enregistrée sur $DEPOT, mais pas publiée ; un administrateur la met en ligne depuis la page de l'app du tableau (« Mettre en ligne quand même »)."
+              echo "::error::$raison"; echo "## $raison" >>"$GITHUB_STEP_SUMMARY"; exit 1; }
+            sleep 5
+          done
           # En pause (depuis le tableau) : la pause tient, l'étape d'attente est sautée.
           [ "$pause" = pause ] || echo "APP_URL=https://$nom.$DOMAINE_INTERNE" >>"$GITHUB_ENV"
           echo "SANTE_URL=https://tableau.$DOMAINE_INTERNE/api/sante/$nom" >>"$GITHUB_ENV"

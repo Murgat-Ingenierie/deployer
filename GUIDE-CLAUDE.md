@@ -299,8 +299,8 @@ reste celui qui tourne :
 3. les fichiers que le script chargeait dans la base (schéma, données de départ) vont dans
    `base_initiale` ; ce qu'il y faisait autrement (autres bases, requêtes écrites dans le
    script), l'app le fait au démarrage (voir « Créer le reste au démarrage ») ;
-4. déclare `base` (et `base_initiale`) dans `deploy.json`, pousse, puis la personne qui gère
-   l'app clique « Mettre en ligne la nouvelle version » dans sa page du tableau de bord ;
+4. déclare `base` (et `base_initiale`) dans `deploy.json`, dans une PR (partie 5) : fusionnée quand
+   la personne dit que c'est prêt, elle part en ligne toute seule ;
 5. les données de l'ancien serveur ne suivent pas seules : exporte-les et mets l'export dans
    `base_initiale` (coupé s'il le faut) ; si la base existe déjà sur la plateforme, change aussi
    `recharger_base` (voir « La base fournie par le projet »).
@@ -372,9 +372,11 @@ reste celui qui tourne :
 
   La fusion suffit : la nouvelle version part en ligne toute seule, en 5 à 10 minutes (recherche
   de secrets, préparation et vérification d'abord). La personne qui gère l'app reçoit un message
-  dans le chat quand c'est fait, ou si ça a échoué (l'ancienne version reste alors en ligne, et le
-  bouton « Mettre en ligne la nouvelle version » de sa page du tableau relance). Ne fusionne donc
-  jamais une PR que la personne n'a pas déclarée prête.
+  dans le chat quand c'est fait, ou si ça a échoué : le message dit alors ce qui reste en ligne et
+  quoi faire (bouton de relance de sa page du tableau, ou prévenir un administrateur). Ne fusionne donc
+  jamais une PR que la personne n'a pas déclarée prête. Des changements poussés sans PR qui
+  attendent depuis plus d'une heure lui sont signalés une fois dans le chat, avec la phrase à te
+  dire ; la préparation remet d'office la ligne « Mise à jour » dans le `CLAUDE.md` de l'app.
 
 ## 6. Dire à la personne ce qui reste à faire
 
@@ -386,7 +388,9 @@ reste celui qui tourne :
    nouvelle version » de sa page du tableau ne sert qu'à relancer après un échec (base comprise). Le compte `claude-murgat` n'a que la lecture sur
    `Murgat-Ingenierie/deployer` (l'écriture y donnerait la main sur le serveur) : il ne lance rien.
    Un compte GitHub administrateur peut aussi le lancer :
-   `gh workflow run deployer.yml -R Murgat-Ingenierie/deployer -f depot=claude-murgat/<nom>`,
+   `gh workflow run deployer.yml -R Murgat-Ingenierie/deployer -f depot=claude-murgat/<nom>`
+   (pour une app déjà en ligne, il refuse sans `-f commit=<sha>`, le SHA complet du dernier commit
+   de sa branche principale : celui-ci part alors sans vérifier qu'il vient d'une PR),
    puis le suivre (`gh run list -R Murgat-Ingenierie/deployer --workflow deployer.yml`,
    `gh run watch <id> -R Murgat-Ingenierie/deployer`) ; son résumé dit la base repérée, ce que
    Claude a fait, et l'erreur exacte en cas d'échec (l'app n'a alors pas de gestionnaire : un

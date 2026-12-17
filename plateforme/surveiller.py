@@ -15,7 +15,9 @@
 # relit à chaque passage, sur son seul dernier commit : GitHub relie un commit de fusion à sa PR
 # quelques secondes après la fusion, et le webhook arrive avant (il insiste alors, 30 s au plus). La
 # liste des PR depuis la version en ligne sert à l'affichage. Lu avec l'API GitHub et le jeton de lecture (permissions « Contents »
-# et « Pull requests » en lecture seule).
+# et « Pull requests » en lecture seule). Des changements qui attendent sans être déclarés prêts
+# depuis plus d'une heure (pushes directs : un Claude qui suit un ancien CLAUDE.md) sont signalés une
+# fois au gestionnaire dans le chat, avec la phrase à dire à Claude : le tableau seul ne se voit pas.
 #
 # Mise en ligne automatique : une version prête part en ligne sans clic (workflow « Déployer une
 # app », commit épinglé, avec le jeton du tableau), une seule fois par commit : après un échec, le
@@ -34,6 +36,11 @@ DEPOT_PLATEFORME = "Murgat-Ingenierie/deployer"
 PAGES_MAX = 10  # 1 000 commits d'écart au plus : au-delà, un administrateur regarde
 DELAI_MAX = 45 * 60  # mise en ligne automatique sans issue au-delà : le gestionnaire est prévenu
 RELECTURES, PAUSE = 3, 10  # webhook : le commit de fusion relu jusqu'à 3 fois, 10 s d'écart
+ATTENTE_MAX = 60 * 60  # changements pas déclarés prêts depuis plus longtemps : le gestionnaire est prévenu, une fois
+GRACE = 90  # secondes après un lancement : son run n'existe peut-être pas encore sur GitHub, aucun échec n'est jugé
+SONDES = 3  # « en ligne » : /healthz de la nouvelle version essayé jusqu'à 3 fois, PAUSE d'écart
+# Phrase à dire au Claude de l'app (la même que dans tableau.py et index.html).
+PHRASE_PRET = "C'est prêt : fais passer ces changements par une PR et fusionne-la."
 
 
 def lire_jeton():
@@ -62,8 +69,13 @@ def tete(depot, jeton):  # dernier commit de la branche principale
     if jeton:
         entete = "Authorization: Basic " + base64.b64encode(f"x-access-token:{jeton}".encode()).decode()
         env.update({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.extraHeader", "GIT_CONFIG_VALUE_0": entete})
-    sortie = subprocess.run(["git", "ls-remote", f"https://github.com/{depot}.git", "HEAD"],
-                            env=env, capture_output=True, text=True, timeout=30).stdout.split()
+    r = subprocess.run(["git", "ls-remote", f"https://github.com/{depot}.git", "HEAD"],
+                       env=env, capture_output=True, text=True, timeout=30)
+    sortie = r.stdout.split()
+    if not sortie:  # jeton expiré ou sans accès, GitHub injoignable : dit à chaque passage, sinon rien ne le montre
+        raison = (r.stderr.strip().splitlines() or ["réponse vide"])[-1][:200]
+        print(f"{depot} : dernier commit illisible ({raison}) ; nouvelles versions pas suivies"
+              + ("" if jeton else " (pas de jeton de lecture)"), flush=True)
     return sortie[0] if sortie else None
 
 
@@ -180,13 +192,39 @@ def lien_tableau(nom):
 
 
 def titres(prs):  # « Titre 1 », « Titre 2 » : ce qui part en ligne, dit avec les mots de la PR
-    return ", ".join(f"« {p.get('titre')} »" for p in (prs or [])[:5] if p.get("titre"))
+    liste, texte = [f"« {p.get('titre')} »" for p in (prs or [])[:5] if p.get("titre")], ""
+    for i, titre in enumerate(liste):  # 250 caractères au plus : le chat coupe le message à 500
+        if texte and len(texte) + len(titre) > 248:
+            reste = len(liste) - i
+            return f"{texte} et {reste} autre{'s' if reste > 1 else ''}"
+        texte += (", " if texte else "") + titre
+    return texte
 
 
 def conteneur(nom):  # (image, état) du conteneur de l'app, ("", "") s'il n'existe pas
     r = subprocess.run(["docker", "inspect", "-f", "{{.Config.Image}} {{.State.Status}}", f"app-{nom}"],
                        capture_output=True, text=True, timeout=30)
     return tuple(r.stdout.split()) if r.returncode == 0 and len(r.stdout.split()) == 2 else ("", "")
+
+
+def repond(nom):
+    """/healthz de l'app répond-il 2xx ? Même sonde que le tableau (etat.py) : un conteneur qui tourne
+    peut encore démarrer, ou planter en boucle. Essayé SONDES fois, PAUSE d'écart."""
+    for essai in range(SONDES):
+        if essai:
+            attendre()
+        r = subprocess.run(["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", f"app-{nom}"],
+                           capture_output=True, text=True, timeout=30)
+        ip = next(iter(r.stdout.split()), None) if r.returncode == 0 else None
+        if not ip:
+            continue
+        try:
+            with OUVREUR.open(f"http://{ip}:8080/healthz", timeout=3) as reponse:
+                if 200 <= reponse.status < 300:
+                    return True
+        except (OSError, ValueError, http.client.HTTPException):
+            pass
+    return False
 
 
 def lancer_auto(fiche, commit, verif, jeton_actions, apps):
@@ -208,18 +246,43 @@ def lancer_auto(fiche, commit, verif, jeton_actions, apps):
           "mise en ligne automatique lancée", flush=True)
 
 
-def echec_github(lancement, jeton_actions):  # True si le workflow lancé pour cette version a échoué
+def echec_github(lancement, jeton_actions):
+    """True si le workflow lancé pour cette version a échoué. Le titre d'un run ne dit que le dépôt : on
+    juge le DERNIER run de ce dépôt créé depuis le lancement (30 s de marge d'horloge), pas n'importe
+    lequel. Un run plus ancien qui échoue (fusion précédente arrêtée par celle-ci, clic sur
+    « Redéployer » juste avant) n'est donc pas pris pour celui-ci, qui est créé après lui. Rien n'est
+    jugé dans les GRACE premières secondes : le run lancé peut ne pas encore exister."""
+    if time.time() - lancement.get("quand", 0) < GRACE:
+        return False
     code, runs = api(f"/repos/{DEPOT_PLATEFORME}/actions/workflows/deployer.yml/runs?event=workflow_dispatch&per_page=30", jeton_actions)
     liste = (runs or {}).get("workflow_runs") if code == 200 and isinstance(runs, dict) else None
+    candidats = []
     for run in liste if isinstance(liste, list) else []:
         try:
             cree = datetime.datetime.fromisoformat(run["created_at"].replace("Z", "+00:00")).timestamp()
         except (KeyError, ValueError, AttributeError):
             continue
-        if run.get("display_title") == f"Déployer {lancement['depot']}" and cree >= lancement["quand"] - 30 \
-                and run.get("status") == "completed" and run.get("conclusion") not in ("success", "skipped", "neutral"):
-            return True
-    return False
+        if run.get("display_title") == f"Déployer {lancement['depot']}" and cree >= lancement["quand"] - 30:
+            candidats.append((cree, run.get("id") or 0, run))
+    if not candidats:
+        return False
+    dernier = max(candidats, key=lambda c: (c[0], c[1]))[2]
+    return dernier.get("status") == "completed" and dernier.get("conclusion") not in ("success", "skipped", "neutral")
+
+
+def apres_echec(nom, lancement):
+    """Ce que le gestionnaire peut faire après l'échec d'une mise en ligne automatique pas publiée,
+    d'après ce que montre le tableau (suivi de surveiller.py) : le bouton n'est là que si la version
+    lancée est toujours la dernière, et prête."""
+    note = lire_json(f"{SUIVI}/{nom}.json")
+    if note.get("commit") == lancement.get("commit") and note.get("valide") is True:
+        return "le bouton « Mettre en ligne la nouvelle version » de sa page du tableau la relance."
+    if note.get("commit") and note.get("valide") is True:
+        return "une version plus récente, déclarée prête, est arrivée entre-temps : elle part en ligne toute seule."
+    if note.get("commit") and note.get("valide") is False and not note.get("erreur"):
+        return ("des changements pas encore déclarés prêts sont arrivés entre-temps : tout repartira en ligne quand ils "
+                "le seront (sa page du tableau dit quoi faire).")
+    return "sa page du tableau dit quoi faire."
 
 
 def suivre_lancement(fiche, jeton_actions, apps):
@@ -230,16 +293,31 @@ def suivre_lancement(fiche, jeton_actions, apps):
     if not lancement.get("commit") or lancement.get("fin"):
         return
     en_ligne, pause = fiche.get("commit"), fiche.get("active") is False
+    # Publiée = sa fiche est au catalogue : la VM a remplacé l'ancien conteneur, ou va le faire.
+    publiee = isinstance(en_ligne, str) and en_ligne != lancement.get("avant")
     image, etat_conteneur = conteneur(nom)
-    if isinstance(en_ligne, str) and en_ligne != lancement.get("avant") \
-            and (pause or (image == f"local/{nom}:{en_ligne[:12]}" and etat_conteneur == "running")):
+    if publiee and (pause or (image == f"local/{nom}:{en_ligne[:12]}" and etat_conteneur == "running" and repond(nom))):
         fin, texte = "en ligne", f"Nouvelle version de {nom} en ligne" + (f", avec {titres(lancement.get('prs'))}" if titres(lancement.get("prs")) else "") \
             + ". Elle est partie automatiquement après la fusion de la PR." + (" L'app reste en pause." if pause else "")
     elif echec_github(lancement, jeton_actions):
-        fin, texte = "echec", (f"La mise en ligne automatique de {nom} a échoué : l'ancienne version reste en ligne. "
-                               "Les administrateurs sont prévenus ; le bouton « Mettre en ligne la nouvelle version » du tableau la relance.")
+        # Publiée, la version a quitté GitHub : c'est le serveur qui a échoué. synchro.sh ne retire
+        # l'ancien conteneur qu'une fois la nouvelle image construite et sa base lancée.
+        if not publiee:
+            texte = (f"La mise en ligne automatique de {nom} a échoué : l'ancienne version reste en ligne. "
+                     f"Les administrateurs sont prévenus ; {apres_echec(nom, lancement)}")
+        elif image == f"local/{nom}:{en_ligne[:12]}":
+            # (pas d'alerte aux administrateurs ici : le serveur n'a rien vu d'anormal)
+            texte = f"La nouvelle version de {nom} a été installée, mais elle ne répond pas : l'app est peut-être hors service. Prévenir un administrateur."
+        elif image:
+            texte = f"La nouvelle version de {nom} n'a pas pu être installée sur le serveur : l'ancienne version reste en ligne. Les administrateurs sont prévenus."
+        else:
+            texte = f"La nouvelle version de {nom} n'a pas pu démarrer sur le serveur : l'app est hors service. Les administrateurs sont prévenus."
+        fin = "echec"
     elif time.time() - lancement.get("quand", 0) > DELAI_MAX:
-        fin, texte = "sans issue", (f"La mise en ligne automatique de {nom} n'a pas abouti en 45 minutes : l'ancienne version "
+        fin, texte = "sans issue", (f"La nouvelle version de {nom} n'est toujours pas en service au bout de 45 minutes. "
+                                    "Voir le tableau de bord, ou prévenir un administrateur."
+                                    if publiee else
+                                    f"La mise en ligne automatique de {nom} n'a pas abouti en 45 minutes : l'ancienne version "
                                     "est peut-être encore en ligne. Voir le tableau de bord, ou prévenir un administrateur.")
     else:
         return
@@ -286,6 +364,8 @@ def suivre(fiche, jeton, jeton_actions=None, apps=None, insister=False):
             lancer_auto(fiche, commit, deja, jeton_actions, apps)
             return
         if not relu_pret(True):
+            if not insister:  # appel du webhook : une PR vient d'être fusionnée, la synchro suivante jugera
+                signaler_attente(fiche, suivi, deja, apps)
             return
     en_ligne = fiche.get("commit")
     if isinstance(en_ligne, str) and re.fullmatch(r"[0-9a-f]{40}", en_ligne):
@@ -295,7 +375,15 @@ def suivre(fiche, jeton, jeton_actions=None, apps=None, insister=False):
     else:
         verif = {"valide": False, "erreur": "version en ligne inconnue dans la fiche du catalogue"}
     quand = deja["quand"] if deja.get("commit") == commit and isinstance(deja.get("quand"), (int, float)) else time.time()
-    ecrire(suivi, {"commit": commit, "quand": quand, **verif})
+    # Attente de changements pas déclarés prêts : depuis quand, à travers les commits qui s'ajoutent tant
+    # que rien n'est prêt ni en ligne (le suivi est effacé à la mise en ligne), et si c'est déjà dit.
+    attente = {}
+    if verif.get("valide") is not True and deja.get("valide") is not True:
+        attente = {k: deja[k] for k in ("attente_depuis", "attente_prevenue", "attente_essais") if isinstance(deja.get(k), (int, float))}
+    if verif.get("valide") is False and not verif.get("erreur"):
+        attente.setdefault("attente_depuis", quand)
+    note = {"commit": commit, "quand": quand, **verif, **attente}
+    ecrire(suivi, note)
     if not (deja.get("commit") == commit and deja.get("erreur") == verif.get("erreur") and deja.get("valide") == verif.get("valide")):
         # (même verdict qu'au passage précédent : pas de ligne en plus dans le journal)
         if verif.get("erreur"):
@@ -307,6 +395,37 @@ def suivre(fiche, jeton, jeton_actions=None, apps=None, insister=False):
         print(f"{nom} : nouvelle version {commit[:12]} sur {depot}, {detail}", flush=True)
     if verif.get("valide") is True:
         lancer_auto(fiche, commit, verif, jeton_actions, apps)
+    elif not insister:  # appel du webhook : une PR vient d'être fusionnée, la synchro suivante jugera
+        signaler_attente(fiche, suivi, note, apps)
+
+
+def signaler_attente(fiche, chemin, note, apps):
+    """Changements pas déclarés prêts depuis plus d'ATTENTE_MAX (le Claude de l'app a poussé sans PR,
+    souvent parce que son CLAUDE.md date d'avant la règle) : rien ne part, et seul le tableau le montre.
+    Le gestionnaire est prévenu une fois dans le chat, avec la phrase à dire à Claude (chat injoignable :
+    réessayé aux passages suivants, 3 fois au plus) ; plus rien ensuite jusqu'à la mise en ligne
+    suivante (ou une version prête). Rien pendant un déploiement de l'app ou sa suppression."""
+    depuis = note.get("attente_depuis", note.get("quand"))  # suivi noté avant cette règle : depuis son repérage
+    if note.get("valide") is not False or note.get("erreur") or note.get("attente_prevenue") \
+            or not isinstance(depuis, (int, float)) or time.time() - depuis < ATTENTE_MAX:
+        return
+    nom = fiche["nom"]
+    app = apps.get(nom) or {}
+    if app.get("deploiement_en_cours") or app.get("forcage") == "supprimer":
+        return  # mise en ligne forcée par un administrateur, ou app retirée : ce serait faux
+    gestionnaire = app.get("gestionnaire")
+    texte = (f"Des changements de {nom} attendent depuis plus d'une heure sans avoir été déclarés prêts : ils ne sont pas "
+             "en ligne. Si le travail est fini, il suffit de dire à Claude, dans la conversation où l'app est faite : "
+             f"« {PHRASE_PRET} » "
+             + ("Ils sont alors enregistrés tout seuls (l'app reste en pause)." if fiche.get("active") is False
+                else "Ils partent alors en ligne tout seuls.") + " Sinon, rien à faire.")
+    livre = prevenir(gestionnaire, texte, lien_tableau(nom))
+    essais = (note.get("attente_essais") or 0) + 1
+    fini = livre or not gestionnaire or essais >= 3
+    ecrire(chemin, {**note, "attente_depuis": depuis, **({"attente_prevenue": time.time()} if fini else {"attente_essais": essais})})
+    print(f"{nom} : changements pas déclarés prêts depuis plus d'une heure, "
+          + (f"{gestionnaire} prévenu dans le chat" if livre else
+             "personne prévenu (pas de gestionnaire ou chat injoignable)" + ("" if fini else ", réessayé au passage suivant")), flush=True)
 
 
 def main(noms=()):

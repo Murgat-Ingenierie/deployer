@@ -97,7 +97,7 @@ for chemin in glob.glob(f"{DEMANDES}/*.json"):
             print(f"{nom} : {action}, appliqué tout de suite", flush=True)
         elif action == "verifier":
             r = subprocess.run(["/usr/bin/python3", "-I", f"{RACINE}/plateforme/surveiller.py", nom],
-                               capture_output=True, text=True, timeout=75)  # sous les 90 s de systemd pour ce service
+                               capture_output=True, text=True, timeout=75)  # au-delà, la synchro (5 min) prend le relais
             print((r.stdout + r.stderr).strip() or f"{nom} : vérifiée après une PR fusionnée, rien de nouveau", flush=True)
         elif action == "acces":
             poser_acces(nom, demande)
@@ -123,7 +123,7 @@ for chemin in glob.glob(f"{DEMANDES}/*.json"):
         else:
             raise ValueError("action inconnue")
         appliquees += 1
-    except (OSError, ValueError, AttributeError, TypeError) as e:
+    except (OSError, ValueError, AttributeError, TypeError, subprocess.SubprocessError) as e:
         print(f"{os.path.basename(chemin)} : ignorée ({e})", flush=True)
     finally:
         try:

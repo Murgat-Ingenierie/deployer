@@ -1,12 +1,15 @@
 # Contrôle de la règle « prêt = arrivé par une PR fusionnée », sans GitHub ni serveur :
 # python3 -I essais/surveiller_prs.py. Un faux GitHub (réponses écrites ici) remplace l'API pour
-# plateforme/surveiller.py ; refus_version de plateforme/tableau/tableau.py est appelée directement.
-# Sortie 1 s'il y a un écart.
-import contextlib, importlib.util, io, json, os, sys, tempfile, threading, time
+# plateforme/surveiller.py ; refus_version de plateforme/tableau/tableau.py est appelée directement ;
+# plateforme/consigne_claude_md.py est essayé sur des CLAUDE.md écrits ici. Sortie 1 s'il y a un écart.
+import base64, contextlib, importlib.util, io, json, os, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ecarts = []
+for variable in ("http_proxy", "https_proxy", "all_proxy", "no_proxy"):  # les faux serveurs sont locaux
+    os.environ.pop(variable, None)
+    os.environ.pop(variable.upper(), None)
 
 
 def charger(nom, chemin):
@@ -23,6 +26,8 @@ def verifier(titre, obtenu, attendu):
 
 s = charger("surveiller", "plateforme/surveiller.py")
 t = charger("tableau", "plateforme/tableau/tableau.py")
+s.prevenir = lambda email, texte, lien=None: False  # jamais de vrai chat ; les sections qui l'observent le remplacent
+s.repond = lambda nom: True  # ni Docker ni réseau
 
 DEPOT, BASE = "claude-murgat/essai", "b" * 40
 sha = lambda n: f"{n:040x}"  # noqa: E731
@@ -346,7 +351,7 @@ with tempfile.TemporaryDirectory() as dossier:
 # 13. Issue d'une mise en ligne automatique (suivre_lancement) : dite une fois au gestionnaire.
 with tempfile.TemporaryDirectory() as dossier:
     s.LANCEMENTS = dossier
-    messages, livrer, runs, image = [], {"ok": True}, {"liste": []}, {"valeur": ("", "")}
+    messages, livrer, runs, image, sonde = [], {"ok": True}, {"liste": []}, {"valeur": ("", "")}, {"ok": True}
 
     def prevenir(email, texte, lien=None):
         messages.append((email, texte, lien))
@@ -354,12 +359,15 @@ with tempfile.TemporaryDirectory() as dossier:
     s.prevenir = prevenir
     s.lien_tableau = lambda nom: f"https://tableau.exemple/#/apps/{nom}"
     s.conteneur = lambda nom: image["valeur"]
+    s.repond = lambda nom: sonde["ok"]
+    s.SUIVI = os.path.join(dossier, "suivi")
+    os.makedirs(s.SUIVI)
     s.api = lambda chemin, jeton, corps=None: (200, {"workflow_runs": runs["liste"]}) if "/runs?" in chemin else (404, None)
     apps = {"essai": {"gestionnaire": "gabin@exemple.fr"}}
     NOUVEAU_EN_LIGNE = "e" * 40
 
     def lancement(**autres):
-        json.dump({"commit": sha(1), "depot": DEPOT, "avant": BASE, "quand": time.time() - 60,
+        json.dump({"commit": sha(1), "depot": DEPOT, "avant": BASE, "quand": time.time() - s.GRACE - 30,
                    "prs": [{"numero": 12, "titre": "Messages du chat"}], **autres}, open(os.path.join(dossier, "essai.json"), "w"))
 
     def issue(fiche):
@@ -367,11 +375,14 @@ with tempfile.TemporaryDirectory() as dossier:
             s.suivre_lancement(fiche, "jeton-actions", apps)
         return json.load(open(os.path.join(dossier, "essai.json"))).get("fin")
 
+    def dit():  # texte du premier message ("" s'il n'y en a pas : l'écart est dit, la suite continue)
+        return messages[0][1] if messages else ""
+
     lancement()
     verifier("en cours : rien à dire", (issue({"nom": "essai", "commit": BASE}), messages), (None, []))
     image["valeur"] = (f"local/essai:{NOUVEAU_EN_LIGNE[:12]}", "running")
     verifier("en ligne", issue({"nom": "essai", "commit": NOUVEAU_EN_LIGNE}), "en ligne")
-    verifier("en ligne : gestionnaire prévenu", (messages[0][0], "« Messages du chat »" in messages[0][1], messages[0][2]),
+    verifier("en ligne : gestionnaire prévenu", (messages[0][0], "« Messages du chat »" in dit(), messages[0][2]),
              ("gabin@exemple.fr", True, "https://tableau.exemple/#/apps/essai"))
     verifier("en ligne : une seule fois", (issue({"nom": "essai", "commit": NOUVEAU_EN_LIGNE}), len(messages)), ("en ligne", 1))
 
@@ -380,7 +391,7 @@ with tempfile.TemporaryDirectory() as dossier:
     image["valeur"] = (f"local/essai:{BASE[:12]}", "running")  # fiche changée, conteneur pas encore remplacé
     verifier("fiche changée, conteneur ancien : en cours", issue({"nom": "essai", "commit": NOUVEAU_EN_LIGNE}), None)
     verifier("app en pause : en ligne sans conteneur", issue({"nom": "essai", "commit": NOUVEAU_EN_LIGNE, "active": False}), "en ligne")
-    verifier("app en pause : dit", "reste en pause" in messages[0][1], True)
+    verifier("app en pause : dit", "reste en pause" in dit(), True)
 
     messages.clear()
     lancement()
@@ -394,7 +405,7 @@ with tempfile.TemporaryDirectory() as dossier:
     runs["liste"].pop()
     runs["liste"].append({"display_title": f"Déployer {DEPOT}", "created_at": iso(time.time() - 30), "status": "completed", "conclusion": "failure"})
     verifier("échec", issue({"nom": "essai", "commit": BASE}), "echec")
-    verifier("échec : dit", ("a échoué" in messages[0][1], "ancienne version reste en ligne" in messages[0][1]), (True, True))
+    verifier("échec : dit", ("a échoué" in dit(), "ancienne version reste en ligne" in dit()), (True, True))
 
     messages.clear()
     runs["liste"] = []
@@ -412,6 +423,82 @@ with tempfile.TemporaryDirectory() as dossier:
     lancement()
     apps["essai"] = {}
     verifier("sans gestionnaire : issue notée quand même", issue({"nom": "essai", "commit": NOUVEAU_EN_LIGNE}), "en ligne")
+
+    # « En ligne » seulement si la nouvelle version répond (/healthz) : un conteneur qui démarre encore,
+    # ou plante en boucle, n'est pas annoncé ; un échec après publication ne dit pas « l'ancienne reste ».
+    apps["essai"] = {"gestionnaire": "gabin@exemple.fr"}
+    messages.clear()
+    lancement()
+    image["valeur"] = (f"local/essai:{NOUVEAU_EN_LIGNE[:12]}", "running")
+    sonde["ok"] = False
+    runs["liste"] = []
+    verifier("publiée, ne répond pas encore : rien de dit", (issue({"nom": "essai", "commit": NOUVEAU_EN_LIGNE}), messages), (None, []))
+    runs["liste"] = [{"id": 9, "display_title": f"Déployer {DEPOT}", "created_at": iso(time.time() - 100), "status": "completed", "conclusion": "failure"}]
+    verifier("publiée, ne répond pas, run en échec", issue({"nom": "essai", "commit": NOUVEAU_EN_LIGNE}), "echec")
+    verifier("publiée en échec : ne dit pas que l'ancienne reste", ("ne répond pas" in dit(), "ancienne version reste" in dit()), (True, False))
+    verifier("ne répond pas : ne promet pas d'alerte (le serveur n'en envoie pas)",
+             ("Prévenir un administrateur" in dit(), "administrateurs sont prévenus" in dit()), (True, False))
+    messages.clear()
+    lancement()
+    image["valeur"] = (f"local/essai:{NOUVEAU_EN_LIGNE[:12]}", "restarting")  # redémarre en boucle
+    verifier("publiée, redémarre en boucle : échec", issue({"nom": "essai", "commit": NOUVEAU_EN_LIGNE}), "echec")
+    verifier("publiée, redémarre en boucle : message", ("ne répond pas" in dit(), "ancienne version reste" in dit()), (True, False))
+    sonde["ok"] = True
+    for conteneur_vu, attendu in (((f"local/essai:{BASE[:12]}", "running"), "ancienne version reste en ligne"),  # construction ratée sur la VM
+                                  (("", ""), "hors service")):  # ancien conteneur retiré, le nouveau ne démarre pas
+        messages.clear()
+        lancement()
+        image["valeur"] = conteneur_vu
+        verifier(f"publiée, conteneur {conteneur_vu[0] or 'absent'} : échec", issue({"nom": "essai", "commit": NOUVEAU_EN_LIGNE}), "echec")
+        verifier(f"publiée, conteneur {conteneur_vu[0] or 'absent'} : message", (attendu in dit(), "pas pu" in dit()), (True, True))
+    messages.clear()
+    lancement(quand=time.time() - 46 * 60)
+    runs["liste"] = []
+    verifier("publiée, 45 minutes sans issue", issue({"nom": "essai", "commit": NOUVEAU_EN_LIGNE}), "sans issue")
+    verifier("publiée, 45 minutes : ne dit pas que l'ancienne reste", "ancienne version" in dit(), False)
+
+    # Échec avant publication : le bouton n'est promis que si le tableau l'affiche.
+    suivi_essai = os.path.join(s.SUIVI, "essai.json")
+    for note, attendu in (({"commit": sha(1), "valide": True}, "la relance"),
+                          ({"commit": sha(2), "valide": False, "nb_hors_pr": 1}, "pas encore déclarés prêts"),
+                          ({"commit": sha(2), "valide": True}, "part en ligne toute seule"),
+                          ({}, "dit quoi faire")):
+        messages.clear()
+        lancement()
+        runs["liste"] = [{"id": 9, "display_title": f"Déployer {DEPOT}", "created_at": iso(time.time() - 100), "status": "completed", "conclusion": "failure"}]
+        if note:
+            json.dump(note, open(suivi_essai, "w"))
+        elif os.path.exists(suivi_essai):
+            os.remove(suivi_essai)
+        verifier(f"échec, tableau {note or 'vide'} : issue", issue({"nom": "essai", "commit": BASE}), "echec")
+        verifier(f"échec, tableau {note or 'vide'} : message", (attendu in dit(), "ancienne version reste en ligne" in dit()), (True, True))
+        verifier(f"échec, tableau {note or 'vide'} : bouton promis seulement s'il est là",
+                 "« Mettre en ligne la nouvelle version »" in dit(), note.get("commit") == sha(1))
+        verifier(f"échec, tableau {note or 'vide'} : sans jargon", [m for m in (" PR", "commit", "push", "main") if m in dit()], [])
+
+    # Le dernier run du dépôt fait foi : un run plus ancien en échec (fusion précédente arrêtée, clic sur
+    # « Redéployer » juste avant) n'est pas pris pour celui-ci ; rien n'est jugé pendant le délai de grâce.
+    messages.clear()
+    lancement()
+    runs["liste"] = [{"id": 2, "display_title": f"Déployer {DEPOT}", "created_at": iso(time.time() - 110), "status": "queued", "conclusion": None},
+                     {"id": 1, "display_title": f"Déployer {DEPOT}", "created_at": iso(time.time() - 140), "status": "completed", "conclusion": "failure"}]
+    verifier("run précédent en échec, le nôtre en file : pas un échec", (issue({"nom": "essai", "commit": BASE}), messages), (None, []))
+    lancement(quand=time.time() - 30)
+    runs["liste"] = [{"id": 3, "display_title": f"Déployer {DEPOT}", "created_at": iso(time.time() - 40), "status": "completed", "conclusion": "failure"}]
+    verifier("délai de grâce : rien de jugé", issue({"nom": "essai", "commit": BASE}), None)
+    # Marge d'horloge : un run créé jusqu'à 30 s avant le lancement est le sien ; bien avant, non.
+    quand = time.time() - s.GRACE - 30
+    for ecart, attendu in ((10, "echec"), (60, None)):
+        lancement(quand=quand)
+        runs["liste"] = [{"id": 4, "display_title": f"Déployer {DEPOT}", "created_at": iso(quand - ecart), "status": "completed", "conclusion": "failure"}]
+        verifier(f"run créé {ecart} s avant le lancement", issue({"nom": "essai", "commit": BASE}), attendu)
+    runs["liste"] = []
+    # Beaucoup de titres longs : le message tient dans les 500 caractères du chat, fin comprise.
+    messages.clear()
+    lancement(prs=[{"numero": n, "titre": "T" * 118} for n in range(5)])
+    image["valeur"] = (f"local/essai:{NOUVEAU_EN_LIGNE[:12]}", "running")
+    verifier("titres longs : en ligne", issue({"nom": "essai", "commit": NOUVEAU_EN_LIGNE, "active": False}), "en ligne")
+    verifier("titres longs : message entier", (len(dit()) <= 500, "autres" in dit(), dit().endswith("L'app reste en pause.")), (True, True, True))
 
 # 14. prevenir() : message privé du compte « tableau », par la route du relais du chat.
 recus_chat = []
@@ -488,6 +575,243 @@ verifier("webhook PR non fusionnée", (envoyer_webhook("pull_request", charge(me
 verifier("webhook autre dépôt", (envoyer_webhook("pull_request", {**charge(), "repository": {"full_name": "claude-murgat/inconnue", "default_branch": "main"}}), deposes), (202, []))
 verifier("webhook PR fusionnée", (envoyer_webhook("pull_request", charge()), deposes), (202, [{"action": "verifier", "nom": "essai"}]))
 serveur.shutdown()
+
+# 17. Changements pas déclarés prêts qui attendent : le gestionnaire est prévenu une fois, au bout
+#     d'une heure, avec la phrase à dire à Claude. L'attente court à travers les pushes suivants et
+#     s'arrête à une version prête ou en ligne ; une erreur de vérification n'en est pas une.
+with tempfile.TemporaryDirectory() as dossier:
+    s.SUIVI, s.LANCEMENTS = dossier, os.path.join(dossier, "lancements")
+    os.makedirs(s.LANCEMENTS)
+    suivi = os.path.join(dossier, "essai.json")
+    fiche = {"nom": "essai", "depot": DEPOT, "commit": BASE}
+    apps = {"essai": {"gestionnaire": "gabin@exemple.fr"}}
+    tete = {"valeur": sha(1)}
+    s.tete = lambda depot, jeton: tete["valeur"]
+    dits = []
+    s.prevenir = lambda email, texte, lien=None: dits.append((email, texte)) or True
+    s.lien_tableau = lambda nom: None
+    historique, prs_par_commit = [], {}
+
+    def api_attente(chemin, jeton, corps=None):
+        if chemin == f"/repos/{DEPOT}":
+            return 200, {"default_branch": "main"}
+        if "/compare/" in chemin:
+            return comp(historique)
+        if chemin.endswith("/pulls"):
+            return 200, prs_par_commit.get(chemin.split("/")[-2], [])
+        return 404, None
+    s.api = api_attente
+
+    def passage():
+        sortie = io.StringIO()
+        with contextlib.redirect_stdout(sortie):
+            s.suivre(fiche, "j", None, apps)
+        return sortie.getvalue()
+
+    def pousser(n, *prs):
+        historique.append(sha(n))
+        tete["valeur"] = sha(n)
+        if prs:
+            prs_par_commit[sha(n)] = list(prs)
+
+    pousser(1)
+    passage()
+    note = json.load(open(suivi))
+    verifier("attente : notée dès le premier push", (note["valide"], isinstance(note.get("attente_depuis"), float), dits), (False, True, []))
+    passage()
+    verifier("attente de moins d'une heure : rien de dit", dits, [])
+    note = json.load(open(suivi))
+    note["attente_depuis"] = time.time() - s.ATTENTE_MAX - 1
+    json.dump(note, open(suivi, "w"))
+    journal = passage()
+    verifier("plus d'une heure : gestionnaire prévenu", [d[0] for d in dits], ["gabin@exemple.fr"])
+    verifier("message : la phrase à dire à Claude", bool(dits) and s.PHRASE_PRET in dits[0][1], True)
+    verifier("message : pour un non-développeur", bool(dits) and any(m in dits[0][1].replace(s.PHRASE_PRET, "") for m in ("commit", "PR", "push", "main")), False)
+    verifier("message : assez court pour le chat", bool(dits) and len(dits[0][1]) <= 500, True)
+    verifier("journal : dit", "prévenu dans le chat" in journal, True)
+    passage()
+    verifier("dit une seule fois", len(dits), 1)
+    pousser(2)  # autre push direct : même attente, déjà dite
+    passage()
+    note = json.load(open(suivi))
+    verifier("nouveau push : attente gardée, pas redite", (note["commit"], note["attente_depuis"] < time.time() - s.ATTENTE_MAX, len(dits)), (sha(2), True, 1))
+    pousser(3, pr(5, "Prêt"))  # une PR fusionnée : la version est prête
+    passage()
+    note = json.load(open(suivi))
+    verifier("version prête : attente close", (note["valide"], "attente_depuis" in note, "attente_prevenue" in note), (True, False, False))
+    pousser(4)  # push direct après une version prête : nouvelle attente, qui repart de zéro
+    passage()
+    note = json.load(open(suivi))
+    verifier("après une version prête : nouvelle attente", (note["valide"], time.time() - note["attente_depuis"] < 60, "attente_prevenue" in note), (False, True, False))
+    tete["valeur"] = BASE  # tout est en ligne : suivi effacé, attente oubliée
+    passage()
+    verifier("en ligne : attente oubliée", os.path.exists(suivi), False)
+    json.dump({"commit": sha(5), "quand": 1.0}, open(suivi, "w"))  # suivi d'avant cette règle, pas prête
+    pousser(5)
+    passage()
+    verifier("suivi ancien sans « attente_depuis » : compte depuis son repérage", len(dits), 2)
+    tete["valeur"] = sha(6)  # vérification impossible : pas une attente, rien de dit
+    json.dump({"commit": sha(5), "quand": 1.0, "valide": False, "attente_depuis": 1.0}, open(suivi, "w"))
+    s.api = lambda chemin, jeton, corps=None: (0, None)
+    passage()
+    note = json.load(open(suivi))
+    verifier("erreur de vérification : rien de dit", (bool(note.get("erreur")), len(dits)), (True, 2))
+
+    # Version pas prête notée, en attente depuis plus d'une heure, pas encore dite.
+    s.api, s.attendre = api_attente, (lambda: None)
+    pousser(7)
+
+    def attente_vieille():
+        json.dump({"commit": tete["valeur"], "quand": 1.0, "valide": False, "nb_hors_pr": 1, "attente_depuis": time.time() - s.ATTENTE_MAX - 1},
+                  open(suivi, "w"))
+
+    def passer(fiche_=fiche, apps_=apps, insister=False):
+        with contextlib.redirect_stdout(io.StringIO()):
+            s.suivre(fiche_, "j", None, apps_, insister=insister)
+        return json.load(open(suivi))
+
+    dits.clear()
+    attente_vieille()
+    note = passer(insister=True)
+    verifier("webhook (une PR vient d'être fusionnée) : rien de dit", (dits, "attente_prevenue" in note), ([], False))
+    for titre, autre in (("déploiement en cours", {"deploiement_en_cours": True}), ("suppression demandée", {"forcage": "supprimer"})):
+        note = passer(apps_={"essai": {"gestionnaire": "gabin@exemple.fr", **autre}})
+        verifier(f"{titre} : rien de dit, rien de noté", (dits, "attente_prevenue" in note), ([], False))
+    note = passer(fiche_={**fiche, "active": False})
+    verifier("app en pause : dit qu'elle reste en pause", (len(dits), bool(dits) and "reste en pause" in dits[0][1],
+                                                          bool(dits) and "partent alors en ligne" in dits[0][1]), (1, True, False))
+    tentatives = []
+    s.prevenir = lambda email, texte, lien=None: tentatives.append(email) and False
+    attente_vieille()
+    passer()
+    pousser(8)  # un autre push direct entre deux tentatives : le compte des tentatives suit
+    for _ in range(4):
+        note = passer()
+    verifier("chat injoignable : 3 tentatives, puis plus rien", (len(tentatives), "attente_prevenue" in note), (3, True))
+    tentatives.clear()
+    attente_vieille()
+    for _ in range(3):
+        note = passer(apps_={"essai": {}})
+    verifier("sans gestionnaire : une seule tentative", (tentatives, "attente_prevenue" in note), ([None], True))
+    s.prevenir = lambda email, texte, lien=None: False
+
+# 18. Pendant un déploiement de l'app, le serveur refuse tout, la version en ligne comprise (formulaire
+#     « Déployer une app ») : le run échouerait derrière celui en cours.
+verifier("déploiement en cours : version en ligne refusée aussi", "déjà en cours" in (t.refus_version(
+    {"nom": "essai", "commit": "a" * 40, "deploiement_en_cours": True}, "a" * 40, True, True) or ""), True)
+
+# 19. CLAUDE.md : la ligne « Mise à jour : une branche et une PR par sujet » posée sans dépendre de Claude.
+c = charger("consigne", "plateforme/consigne_claude_md.py")
+CONSIGNE = os.path.join(RACINE, "CONSIGNE.md")
+LIGNE = c.ligne_consigne(open(CONSIGNE, encoding="utf-8").read())
+verifier("ligne lue dans CONSIGNE.md", (LIGNE or "").startswith("- Mise à jour : une branche et une PR par sujet"), True)
+verifier("déjà là : rien", c.poser("# App\n\n- Mise à jour : une branche et une PR par sujet, etc.\n", LIGNE), None)
+ancien = ("# App\n\nIntro.\n\n## Plateforme Charles Murgat\n\nCette app est mise en ligne par la plateforme.\n- Connexion : fournie.\n"
+          "- Mise à jour : pousser sur ce dépôt suffit, la plateforme redéploie seule.\n- Base : rien.\n\n## Historique\n\n"
+          "- Mise à jour : 2026-12-01, nouvelles couleurs.\n")
+nouveau = c.poser(ancien, LIGNE) or ""
+verifier("ancienne ligne remplacée", ("pousser sur ce dépôt suffit" in nouveau, LIGNE in nouveau, "- Base : rien." in nouveau), (False, True, True))
+verifier("autre section intacte", "- Mise à jour : 2026-12-01, nouvelles couleurs." in nouveau, True)
+verifier("section sans ligne : ajoutée à sa fin", c.poser("## Plateforme Charles Murgat\n\n- Connexion : fournie.\n\n## Autre\n\nTexte.\n", LIGNE),
+         f"## Plateforme Charles Murgat\n\n- Connexion : fournie.\n{LIGNE}\n\n## Autre\n\nTexte.\n")
+verifier("sans section : ajoutée", c.poser("# App\n", LIGNE), f"# App\n\n## Plateforme Charles Murgat\n\n{LIGNE}\n")
+verifier("pas de CLAUDE.md : créé", c.poser("", LIGNE), f"## Plateforme Charles Murgat\n\n{LIGNE}\n")
+verifier("ligne absente de la consigne : rien", c.poser("# App\n", None), None)
+for titre, texte, garde, parti in (
+        ("ancienne et nouvelle ligne", f"## Plateforme Charles Murgat\n\n- Mise à jour : pousser suffit.\n{LIGNE}\n", [], "pousser suffit"),
+        ("marque ailleurs dans le fichier", "Note : une branche et une PR par sujet.\n\n## Plateforme Charles Murgat\n\n- Mise à jour : pousser suffit.\n",
+         ["Note : une branche et une PR par sujet."], "pousser suffit"),
+        ("ligne d'avant, déjà « une branche et une PR »",
+         "## Plateforme Charles Murgat\n\n- Mise à jour : une branche et une PR par sujet ; mise en ligne d'un clic.\n", [], "d'un clic"),
+        ("titre à un autre niveau", "### Plateforme Charles Murgat (deployer)\n\n- Mise à jour : pousser suffit.\n", [], "pousser suffit"),
+        ("bloc de code dans la section", "## Plateforme Charles Murgat\n\n```bash\n# lancer en local\n- Mise à jour : exemple\n```\n\n"
+         "- Mise à jour : pousser suffit.\n\n## Autre\n", ["# lancer en local\n- Mise à jour : exemple\n```", "\n## Autre\n"], "pousser suffit"),
+        ("puce sur deux lignes", "## Plateforme Charles Murgat\n\n- Mise à jour : pousser suffit,\n  la plateforme redéploie seule.\n- Base : rien.\n",
+         ["- Base : rien."], "redéploie seule"),
+        ("historique avant la section", "## Historique\n\n- Mise à jour : 2026-12-01.\n\n## Plateforme Charles Murgat\n\n- Connexion.\n",
+         ["## Historique\n\n- Mise à jour : 2026-12-01.\n"], None),
+        ("section sans ligne, historique après", "## Plateforme Charles Murgat\n\n- Connexion.\n\n## Historique\n\n- Mise à jour : 2026-12-01.\n",
+         ["- Mise à jour : 2026-12-01."], None),
+        ("caractère U+2028 gardé", "## Plateforme Charles Murgat\n\nTexte\u2028suite\n", ["Texte\u2028suite"], None)):
+    nouveau = c.poser(texte, LIGNE) or ""
+    verifier(f"CLAUDE.md, {titre}", (nouveau.count(LIGNE), all(g in nouveau for g in garde), bool(parti) and parti in nouveau,
+                                     nouveau.count("Plateforme Charles Murgat")), (1, True, False, 1))
+crlf = "# App\r\n\r\n## Plateforme Charles Murgat\r\n\r\n- Mise à jour : pousser suffit.\r\n- Base : rien."
+nouveau = c.poser(crlf, LIGNE) or ""
+verifier("CLAUDE.md en CRLF : fins de ligne gardées", (LIGNE in nouveau, nouveau.count("\n"), nouveau.count("\r\n")), (True, 5, 5))
+nouveau = c.poser("## Plateforme Charles Murgat\r\n\r\n- Base : rien.", LIGNE) or ""
+verifier("CRLF, sans saut de ligne final : ligne ajoutée en CRLF", nouveau, f"## Plateforme Charles Murgat\r\n\r\n- Base : rien.\r\n{LIGNE}\r\n")
+with tempfile.TemporaryDirectory() as dossier:
+    chemin, cible = os.path.join(dossier, "CLAUDE.md"), os.path.join(dossier, "verifier.sh")
+    open(cible, "w").write("#!/bin/sh\n")
+    os.symlink(cible, chemin)
+    sortie = io.StringIO()
+    with contextlib.redirect_stdout(sortie):
+        c.main(chemin, CONSIGNE)
+    verifier("lien : rien écrit à travers", (open(cible).read(), "lien" in sortie.getvalue()), ("#!/bin/sh\n", True))
+    os.remove(chemin)
+    open(chemin, "w").write(ancien)
+    sortie = io.StringIO()
+    with contextlib.redirect_stdout(sortie):
+        c.main(chemin, CONSIGNE)
+    verifier("fichier corrigé, résumé écrit", (LIGNE in open(chemin).read(), "posé la ligne" in sortie.getvalue()), (True, True))
+    sortie = io.StringIO()
+    with contextlib.redirect_stdout(sortie):
+        c.main(chemin, CONSIGNE)
+    verifier("second passage : rien", sortie.getvalue(), "")
+    open(chemin, "w", newline="").write(crlf)
+    with contextlib.redirect_stdout(io.StringIO()):
+        c.main(chemin, CONSIGNE)
+    corrige = open(chemin, newline="").read()
+    verifier("fichier CRLF corrigé en CRLF", (LIGNE in corrige, corrige.count("\n") == corrige.count("\r\n")), (True, True))
+
+# 20. Dernier commit illisible (jeton expiré, sans accès, GitHub injoignable) : dit dans le journal, sans
+#     jamais y écrire le jeton.
+import types  # noqa: E402
+v = charger("surveiller_tete", "plateforme/surveiller.py")
+v.subprocess = types.SimpleNamespace(run=lambda *a, **k: types.SimpleNamespace(stdout="", stderr="fatal: could not read Username\n", returncode=128))
+sortie = io.StringIO()
+with contextlib.redirect_stdout(sortie):
+    r = v.tete(DEPOT, "SECRET-123")
+verifier("dépôt illisible : dit", (r, "dernier commit illisible" in sortie.getvalue(), "could not read Username" in sortie.getvalue()), (None, True, True))
+verifier("dépôt illisible : jeton jamais écrit", ("SECRET-123" in sortie.getvalue(),
+         base64.b64encode(b"x-access-token:SECRET-123").decode() in sortie.getvalue()), (False, False))
+
+# 21. Sonde de la nouvelle version (repond) : /healthz de l'IP du conteneur, port 8080, 3 essais.
+v = charger("surveiller_sonde", "plateforme/surveiller.py")
+v.attendre = lambda: None
+urls, reponses = [], []
+
+
+class Reponse:
+    def __init__(self, status):
+        self.status = status
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *erreur):
+        return False
+
+
+def ouvrir(url, timeout=None):
+    urls.append(url)
+    if not reponses:
+        raise OSError("connexion refusée")
+    return Reponse(reponses.pop(0))
+
+
+inspection = {"r": types.SimpleNamespace(stdout="172.18.0.5 \n", stderr="", returncode=0)}
+v.OUVREUR = types.SimpleNamespace(open=ouvrir)
+v.subprocess = types.SimpleNamespace(run=lambda *a, **k: inspection["r"])
+for titre, suite, attendu, nb in (("200", [200], True, 1), ("503 puis 204", [503, 204], True, 2), ("injoignable", [], False, v.SONDES)):
+    urls.clear()
+    reponses[:] = suite
+    verifier(f"sonde {titre}", (v.repond("essai"), len(urls)), (attendu, nb))
+verifier("sonde : adresse", urls[0], "http://172.18.0.5:8080/healthz")
+urls.clear()
+inspection["r"] = types.SimpleNamespace(stdout="", stderr="No such object", returncode=1)
+verifier("sonde sans conteneur : faux, sans appel", (v.repond("essai"), urls), (False, []))
 
 if ecarts:
     print("\n".join(ecarts))

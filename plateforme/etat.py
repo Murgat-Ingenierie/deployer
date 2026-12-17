@@ -221,7 +221,7 @@ for chemin in sorted(glob.glob(os.path.join(RACINE, "catalogue", "*.json"))):
     if "gestionnaire" not in app:  # par défaut : qui l'a déployée depuis le tableau quand elle était nouvelle
         qui = deployeurs.get(str(fiche.get("depot") or "").lower())
         app["gestionnaire"] = qui.get("email") if isinstance(qui, dict) else qui  # ancien format : l'e-mail seul
-    try:  # nouvelle version repérée sur GitHub, à mettre en ligne d'un clic (surveiller.py) si « valide » :
+    try:  # nouvelle version repérée sur GitHub (surveiller.py), partie en ligne toute seule si « valide » :
         # dernier commit issu d'une PR fusionnée (prs : celles depuis la version en ligne) ; sinon,
         # travail poussé hors PR (en attente d'une fusion), vérification en cours ou erreur.
         suivi = json.load(open(f"/var/lib/deployer/auto/{nom}.json"))
