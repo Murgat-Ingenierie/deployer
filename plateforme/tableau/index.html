@@ -492,8 +492,8 @@
   }
   const manquantes = app => (app.variables || []).filter(v => v.obligatoire && !(app.renseignees || []).includes(v.nom)).map(v => v.nom);
   const phraseManque = noms => `À renseigner : ${noms.join(', ')}. Sans ${noms.length > 1 ? 'ces réglages' : 'ce réglage'}, l'app ne peut pas fonctionner (page de l'app, « Clés et réglages »).`;
-  // Nouvelle version poussée sur GitHub (surveiller.py) : rien ne part tout seul, qui gère l'app la met
-  // en ligne d'un clic, dans sa page. Effacée dès que cette version est en ligne.
+  // Nouvelle version poussée sur GitHub (surveiller.py) : déclarée prête (PR fusionnée), elle part en ligne
+  // toute seule ; sinon elle attend. Effacée dès que cette version est en ligne.
   const nouvelle = app => Boolean(app.nouvelle_version) && !deploiementEnCours(app);
   // Prête quand son dernier changement est une PR fusionnée (« valide », surveiller.py) : elle part alors en
   // ligne toute seule (nv.auto : lancée, ou son issue), le bouton ne servant qu'à la relancer après un échec ;
@@ -585,7 +585,7 @@
       blocs.push(el('h2', {}, titres[g], ' ', el('span', { class: 'nombre' }, `(${groupes[g].length})`)),
                  el('ul', { class: 'apps' }, groupes[g].map(app => ligneApp(app, demandes[app.nom]))));
     }
-    blocs.push(el('p', { class: 'note espace' }, "Une nouvelle version envoyée sur le dépôt d'une app est signalée ici ; la personne qui gère l'app la met en ligne d'un clic, dans sa page. Pour publier une nouvelle app : ",
+    blocs.push(el('p', { class: 'note espace' }, "Une nouvelle version envoyée sur le dépôt d'une app est signalée ici. Dès que la personne qui gère l'app a dit à Claude que c'est prêt, elle part en ligne toute seule, et cette personne en est prévenue dans le chat. Pour publier une nouvelle app : ",
       el('a', { href: '#/deployer' }, 'Déployer une app'), '.'));
     return blocs;
   }
@@ -1318,8 +1318,8 @@
           el('li', {}, 'Permissions : Actions, en lecture et écriture. Expiration : 1 an.'),
           el('li', {}, 'Le transmettre à un référent, qui le pose sur le serveur (fichier /etc/deployer/secrets/tableau.env).'))],
       [r.mises_a_jour_auto, 'Mises à jour des apps', r.mises_a_jour_auto
-        ? "Un envoi sur le dépôt d'une app est signalé dans le tableau ; rien ne part tout seul : qui la gère la met en ligne d'un clic, dans sa page."
-        : "Pas branchées : sans le jeton du tableau, une nouvelle version est signalée, mais se met en ligne par GitHub (Actions, « Déployer une app »)."],
+        ? "Une nouvelle version déclarée prête à Claude part en ligne toute seule, et qui gère l'app en est prévenu dans le chat ; une version pas prête attend, et il est prévenu si elle attend plus d'une heure."
+        : "Pas branchées : sans le jeton du tableau, une nouvelle version est signalée, mais seul un administrateur la met en ligne, sur GitHub (Actions, « Déployer une app », avec le commit à mettre en ligne)."],
       [r.chat === 'ok', 'Alertes dans le chat (salon support-dev)', chat[r.chat]
         || (r.chat ? `Le chat répond par une erreur (${r.chat}).` : "Pas branchées : il manque l'adresse et le secret du chat (/etc/deployer/secrets/chat.env).")],
       [!manquent.length, 'Clés des apps', manquent.length

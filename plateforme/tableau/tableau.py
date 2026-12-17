@@ -115,11 +115,12 @@ def refus_version(app, commit, admin, forcer):
     Redéployer la version en ligne reste permis. Sinon, seule part la nouvelle version que montre le
     tableau, et seulement si son dernier commit vient d'une PR fusionnée (« valide », surveiller.py) :
     un commit poussé directement après est du travail en cours. Un administrateur
-    peut la forcer (forcer), pour ne jamais rester bloqué."""
-    if commit == app.get("commit"):
-        return None
+    peut la forcer (forcer), pour ne jamais rester bloqué. Pendant un déploiement de l'app, rien ne
+    part, pas même la version en ligne (formulaire « Déployer une app ») : il échouerait derrière."""
     if app.get("deploiement_en_cours"):
         return f"un déploiement de {app['nom']} est déjà en cours : attendre qu'il finisse"
+    if commit == app.get("commit"):
+        return None
     nouvelle = app.get("nouvelle_version") or {}
     if commit != nouvelle.get("commit"):
         return f"cette version de {app['nom']} n'est pas celle que montre le tableau : recharger la page"

@@ -17,7 +17,9 @@ Stratégie : [document partagé](https://claude.ai/artifact/5SdrWhAVJyC9ZmNaBusm
 2. Dans le [tableau de bord](https://tableau.apps.charlesmurgat.com/#/deployer), bouton **Déployer une app**
    (tout compte Keycloak pour une nouvelle app d'un dépôt `claude-murgat/…` ; une app déjà publiée, seulement
    son gestionnaire et les administrateurs), ou sur GitHub [Actions → Déployer une app](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/deployer.yml),
-   **Run workflow** : saisir le nom du dépôt, valider. L'app est sur
+   **Run workflow** : saisir le nom du dépôt, valider (une app déjà publiée y demande aussi le commit à
+   mettre en ligne : le dernier commit de sa branche principale, en entier (40 caractères) ; il part alors
+   sans vérifier qu'il vient d'une PR). L'app est sur
    `https://<nom du dépôt>.apps.charlesmurgat.com`, toujours derrière Keycloak (depuis Internet, sans
    VPN) : pour tous les comptes, ou ceux que choisit la personne qui la gère (voir Tableau de bord).
 3. Le code est d'abord passé à gitleaks (un secret écrit dans le code bloque le déploiement).
@@ -98,7 +100,14 @@ Une version prête part en ligne sans clic, une fois (workflow « Déployer une 
 elle est en ligne 5 à 10 minutes plus tard, et le gestionnaire de l'app reçoit un message privé
 dans le chat (compte « tableau ») quand c'est fait, si ça a échoué, ou si rien n'a abouti en 45
 minutes. Le compte GitHub `claude-murgat` étant partagé, ce message est la trace de ce qui part en
-ligne. Après un échec, le bouton « Mettre en ligne la nouvelle version » de la page de l'app relance.
+ligne. Un échec avant la publication laisse l'ancienne version en ligne : le bouton « Mettre en ligne la
+nouvelle version » de la page de l'app relance, si elle est toujours la dernière et prête. Après la
+publication (image construite, ou app qui ne répond pas), un administrateur regarde.
+Des changements poussés sans PR (version « pas prête ») qui attendent depuis plus d'une heure sont
+signalés une fois au gestionnaire, avec la phrase à dire à Claude ; la préparation pose d'office, dans
+le `CLAUDE.md` de l'app, la ligne « Mise à jour : une branche et une PR par sujet »
+(`plateforme/consigne_claude_md.py`). « En ligne » n'est annoncé qu'une fois la nouvelle version
+répondant sur `/healthz`.
 Une app en pause le reste après une mise à jour.
 
 **« Prêt » = fusion d'une PR.** Fusionner une PR dans la branche principale veut dire « ce qui
@@ -316,7 +325,9 @@ Actions en écriture).
   `/proc`. Limites : un compte de même UID peut encore lui envoyer des signaux (arrêt) ; et rien de
   tout cela ne tient face à un compte qui a sudo.
 - `essais/` : apps d'essai, script de test de la consigne (`lancer.sh`) et contrôle des bases
-  (variables, filtres d'import : `python3 -I essais/controle_bases.py`).
+  (variables, filtres d'import : `python3 -I essais/controle_bases.py`). Règle « prête » et mise en
+  ligne automatique : `python3 -I essais/surveiller_prs.py` ; garde-fous du workflow « Déployer une
+  app » : `python3 -I essais/deployer_yml.py` (sans GitHub ni serveur).
 
 Sur la VM (172.16.1.213), `/srv/deployer` est un clone de ce dépôt : `plateforme/synchro.sh`
 fait `git pull` toutes les 5 minutes et applique le catalogue. Après une modification de
