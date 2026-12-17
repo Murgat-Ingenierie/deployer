@@ -1,7 +1,7 @@
 {
   "nom": "factures",
   "depot": "claude-murgat/factures",
-  "commit": "efe0b17c732d06cb659fc703c23043a411baa49c",
+  "commit": "86af941137b2a64599d86f9a1198ffbe65486c44",
   "voie": "auto",
   "donnees": true,
   "proprietaire": "MurgatAdmin",
