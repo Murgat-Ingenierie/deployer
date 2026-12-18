@@ -1,9 +1,11 @@
 # Contrôle des apps faites avec le socle, sans GitHub, sans docker ni réseau : python3 -I essais/controler_socle.py.
 # 1. controler_socle.sh joué avec un faux socle (cadrage.py et controler.sh qui répondent ce qu'on leur
-#    dit) : ordre des étapes, verdict, rapport (texte de l'app seulement dans des blocs de code, taille
-#    bornée), commandes de workflow suspendues, refus d'une amorce à la mise en ligne.
+#    dit ; le faux controler.sh écrit son résumé SOCLE_RESUME avec le vrai socle/outillage/resume.py) :
+#    ordre des étapes, verdict, rapport (texte de l'app seulement dans des blocs de code, taille bornée),
+#    commandes de workflow suspendues, refus d'une amorce à la mise en ligne.
 # 2. .github/workflows/controler.yml : « Récupérer l'app à ce commit » (faux git), l'app chiffrée d'un job à
-#    l'autre, la publication (faux gh) ; aucun secret dans le job qui contrôle, aucun ${{ }} dans un
+#    l'autre, la publication (faux gh) ; aucun secret dans le job qui contrôle. socle-ci.yml : jobs de la
+#    CI du socle recopiés tels quels, témoin par controler_socle.sh. Partout : aucun ${{ }} dans un
 #    script, actions épinglées.
 # 3. APP_URL de verifier.sh : l'hôte commence par le nom de l'app (règle du socle, reglages.py). Avec
 #    SOCLE_PYTHON_ESSAIS=<interpréteur qui a les dépendances du socle>, aussi par socle.reglages lui-même.
@@ -29,12 +31,24 @@ sys.exit(scenario["code"])
 '''
 FAUX_CONTROLER = r'''#!/usr/bin/env bash
 python3 -I - "$@" <<'PY'
-import json, os, sys
-etape = sys.argv[1]
+import json, os, sys, tempfile
+etape, socle = sys.argv[1], sys.argv[2]
 scenario = json.load(open(os.environ["FAUX_SCENARIO"])).get(etape, {"code": 0, "sortie": ""})
+resume = os.environ.get("SOCLE_RESUME")
 open(os.environ["FAUX_APPELS"], "a").write(json.dumps({"etape": etape, "args": sys.argv[2:], "format": os.environ.get("SOCLE_FORMAT"),
-                                                       "depot": os.environ.get("SOCLE_DEPOT")}) + "\n")
+                                                       "depot": os.environ.get("SOCLE_DEPOT"), "resume": resume,
+                                                       "resume_vide": bool(resume) and os.path.getsize(resume) == 0}) + "\n")
 print(scenario["sortie"])
+sys.path.insert(0, os.path.join(socle, "outillage"))
+import resume as module_resume  # le vrai, celui du socle de ce dépôt
+for controle, journal, message in scenario.get("resume", []):  # comme resumer et signaler de controler.sh
+    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
+        f.write(journal or "")
+    module_resume.principal(["--resume", resume, "--etape", etape, "--controle", controle]
+                            + (["--journal", f.name] if journal else []) + (["--message", message] if message else []))
+    os.unlink(f.name)
+if "resume_brut" in scenario:
+    open(resume, "a").write(scenario["resume_brut"])
 sys.exit(scenario["code"])
 PY
 '''
@@ -49,6 +63,7 @@ def jouer(scenario, mode="pr", depot="claude-murgat/essai", github=False, app=Tr
         open(f"{d}/racine/socle/VERSION", "w").write("0.1.0\n")
         open(f"{d}/racine/socle/outillage/cadrage.py", "w").write(FAUX_CADRAGE)
         open(f"{d}/racine/socle/outillage/controler.sh", "w").write(FAUX_CONTROLER)
+        shutil.copy(os.path.join(RACINE, "socle/outillage/resume.py"), f"{d}/racine/socle/outillage/")
         os.makedirs(f"{d}/app/.squelette")
         open(f"{d}/scenario.json", "w").write(json.dumps({**VERT, **scenario}))
         os.makedirs(f"{d}/tmp")
@@ -59,20 +74,27 @@ def jouer(scenario, mode="pr", depot="claude-murgat/essai", github=False, app=Tr
         rapport = open(f"{d}/rapport.md").read() if os.path.exists(f"{d}/rapport.md") else None
         appels = [json.loads(l) for l in open(f"{d}/appels")] if os.path.exists(f"{d}/appels") else []
         verifier(f"{mode} : dossier de travail effacé", os.listdir(f"{d}/tmp"), [])
+        resumes = [a["resume"] for a in appels if a["etape"] != "porte"]
+        verifier(f"{mode} : SOCLE_RESUME vide au départ, un par étape, hors de l'app et du socle",
+                 ([a["resume_vide"] for a in appels if a["etape"] != "porte"], len(set(resumes)),
+                  [r for r in resumes if r.startswith((f"{d}/app/", f"{d}/racine/"))]),
+                 ([True] * len(resumes), len(resumes), []))
         return r.returncode, r.stdout, rapport, appels
 
 
-def hors_blocs(texte):  # lignes du Markdown hors des blocs de code (barrière de 3 accents graves ou plus)
+def hors_blocs(texte, fermes=False):
+    """Lignes du Markdown hors des blocs de code (barrière de 3 accents graves ou plus, fermée par une ligne
+    d'au moins autant d'accents graves) ; avec fermes=True : tous les blocs sont-ils fermés ?"""
     dehors, barriere = [], None
     for ligne in texte.splitlines():
         m = re.match(r"(`{3,})", ligne)
         if barriere is None and m:
             barriere = m.group(1)
-        elif barriere is not None and ligne.strip() == barriere:
+        elif barriere is not None and re.fullmatch(f"`{{{len(barriere)},}}", ligne.strip()):
             barriere = None
         elif barriere is None:
             dehors.append(ligne)
-    return dehors
+    return barriere is None if fermes else dehors
 
 
 # 1a. Tout est vert : les cinq étapes dans l'ordre, en texte, avec le dépôt ; « OK » en dernière ligne.
@@ -93,18 +115,24 @@ verifier("porte rouge : code et étapes", (code, [a["etape"] for a in appels]), 
 verifier("porte rouge : raison", sortie.strip().splitlines()[-1], "ECHEC : contrôles du socle en échec : cadrage pour la mise en ligne")
 verifier("porte rouge : constat cité", ("C05" in rapport, "Pour la personne : Un dev le remet en état." in rapport), (True, True))
 
-# 1c. Statique rouge : ni tests ni exécution ; la sortie de l'outil en échec est citée, celle des autres non.
+# 1c. Statique rouge : ni tests ni exécution ; le résumé du socle (sortie de l'outil en échec) est repris, la
+#     sortie des outils passés non.
 statique = "\n".join(["=== ruff check ===", "app/x.py:3:1: F401 `os` imported but unused", "=== djlint --lint ===", "tout va bien",
                       "ÉCHEC Étape statique : en échec : ruff check"])
-code, sortie, rapport, appels = jouer({"statique": {"code": 1, "sortie": statique}})
+resume = [["ruff check", "app/x.py:3:1: F401 `os` imported but unused", None], ["Étape statique", None, "en échec : ruff check"]]
+code, sortie, rapport, appels = jouer({"statique": {"code": 1, "sortie": statique, "resume": resume}})
 verifier("statique rouge : étapes", [a["etape"] for a in appels], ["porte", "cadrage", "statique"])
 verifier("statique rouge : raison", sortie.strip().splitlines()[-1], "ECHEC : contrôles du socle en échec : contrôles statiques (ruff check)")
-verifier("statique rouge : sortie de ruff citée, pas celle de djlint", ("F401" in rapport, "tout va bien" in rapport), (True, False))
+verifier("statique rouge : résumé du socle repris, sortie de djlint absente",
+         ("### Étape statique : ruff check" in rapport, "F401" in rapport, "### Étape statique : bilan" in rapport, "tout va bien" in rapport),
+         (True, True, True, False))
 
 # 1d. Tests rouges : l'exécution tourne quand même (comme les deux jobs de la CI du socle).
-code, sortie, rapport, appels = jouer({"tests": {"code": 1, "sortie": "=== mypy ===\nerreur\nÉCHEC Étape tests : en échec : mypy"}})
+code, sortie, rapport, appels = jouer({"tests": {"code": 1, "sortie": "=== mypy ===\nerreur\nÉCHEC Étape tests : en échec : mypy",
+                                                 "resume": [["mypy (dans le conteneur, sans réseau)", "app/x.py:1: error: erreur", None]]}})
 verifier("tests rouges : exécution lancée", (code, [a["etape"] for a in appels][-1]), (1, "execution"))
 verifier("tests rouges : raison", sortie.strip().splitlines()[-1], "ECHEC : contrôles du socle en échec : tests (mypy)")
+verifier("tests rouges : détail de mypy", ("<summary>Détail : tests</summary>" in rapport, "app/x.py:1: error" in rapport), (True, True))
 
 # 1e. Amorce : refusée à la mise en ligne (rien à publier), contrôlée sur une PR.
 amorce = {"porte": {"code": 0, "sortie": "stack=amorce\nversion=0.1.0"}}
@@ -117,10 +145,14 @@ verifier("amorce sur une PR : contrôlée", (code, len(appels)), (0, 5))
 piege = "<img src=x onerror=alert(1)> @quelquun [lien](https://exemple.invalid) ```` fin"
 statique = "\n".join([f"app/pages/a.py:2: S11 [bloquant] {piege} — Pour la personne : {piege}", "=== ruff check ===", "::warning::pirate",
                       piege, "ÉCHEC Étape statique : en échec : ruff check"])
-code, sortie, rapport, appels = jouer({"statique": {"code": 1, "sortie": statique}}, github=True)
+journal = "\n".join(["::warning::pirate", piege, "````", "### Étape statique : pirate", "</details>", piege])
+code, sortie, rapport, appels = jouer({"statique": {"code": 1, "sortie": statique, "resume": [["ruff check", journal, None]]}}, github=True)
+dehors = hors_blocs(rapport)
 verifier("injection : rien de l'app hors des blocs de code",
-         [l for l in hors_blocs(rapport) if any(m in l for m in ("<img", "@quelquun", "](https", "pirate"))], [])
-verifier("injection : texte bien cité", rapport.count("onerror") >= 2, True)
+         ([l for l in dehors if any(m in l for m in ("<img", "@quelquun", "](https", "pirate"))], dehors.count("</details>")),
+         ([], sum("<details>" in l for l in dehors)))
+verifier("injection : texte bien cité", (rapport.count("onerror") >= 3, "### Étape statique : pirate" in rapport), (True, True))
+verifier("injection : blocs fermés", hors_blocs(rapport, fermes=True), True)
 lignes = sortie.splitlines()
 pirate = lignes.index("::warning::pirate")
 arret = max(i for i, l in enumerate(lignes[:pirate]) if l.startswith("::stop-commands::"))
@@ -130,11 +162,19 @@ verifier("injection : commandes suspendues autour de la sortie du socle", (bool(
 
 # 1g. Rapport borné (commentaire GitHub : 65 536 caractères au plus).
 beaucoup = "\n".join(f"app/x{i}.py:{i}: S20 [bloquant] {'message ' * 60} — Pour la personne : phrase" for i in range(2000))
-sorties = "\n".join(f"=== outil {i} ===\n" + "\n".join("y" * 500 for _ in range(100)) for i in range(20))
+resume = [[f"outil {i}", "\n".join("y" * 500 for _ in range(100)), None] for i in range(20)]
 liste = " ; ".join(f"outil {i}" for i in range(20))
-code, _, rapport, _ = jouer({"statique": {"code": 1, "sortie": f"{beaucoup}\n{sorties}\nÉCHEC Étape statique : en échec : {liste}"}})
-verifier("rapport borné", (len(rapport) <= 56000, "autre(s)" in rapport, "coupées" in rapport), (True, True, True))
-verifier("rapport borné : blocs fermés", len(re.findall(r"^`{3,}", rapport, re.M)) % 2, 0)
+code, _, rapport, _ = jouer({"statique": {"code": 1, "sortie": f"{beaucoup}\nÉCHEC Étape statique : en échec : {liste}", "resume": resume}})
+verifier("rapport borné", (len(rapport) <= 56000, "autre(s)" in rapport, "coupée(s)" in rapport, "### Étape statique : outil 0" in rapport),
+         (True, True, True, True))
+verifier("rapport borné : blocs fermés", hors_blocs(rapport, fermes=True), True)
+
+# 1i. Résumé resté ouvert (bloc non fermé) : refermé ; porte en erreur (socle invalide, code 2) sans constat ni
+#     résumé : la fin de sa sortie dit pourquoi.
+code, _, rapport, _ = jouer({"statique": {"code": 1, "sortie": "ÉCHEC Étape statique : en échec : x", "resume_brut": "### Étape statique : x\n\n```text\nouvert"}})
+verifier("résumé ouvert : refermé", (code, "ouvert" in rapport, hors_blocs(rapport, fermes=True)), (1, True, True))
+code, sortie, rapport, appels = jouer({"porte": {"code": 2, "sortie": "Socle invalide : référentiel du socle : illisible"}})
+verifier("porte en erreur : la sortie dit pourquoi", (code, len(appels), "Socle invalide : référentiel" in rapport), (1, 1, True))
 
 # 1h. Usage : mode, dépôt et dossier vérifiés avant tout.
 verifier("usage : mode inconnu", jouer({}, mode="tout")[0], 2)
@@ -212,6 +252,23 @@ verifier("controler.yml : commentaire avant statut", publier.index("issues/$PR/c
 verifier("controler.yml : un seul commentaire mis à jour", "-X PATCH \"repos/$DEPOT/issues/comments/$id\"" in publier, True)
 verifier("controler.yml : une poussée annule les contrôles d'avant",
          bool(re.search(r"group: controler-\$\{\{ inputs\.depot \}\}-\$\{\{ inputs\.pr \}\}\n  cancel-in-progress: true", CONTROLER)), True)
+# CI du socle : unitaires, pièges et verdict recopiés de la CI du socle (sans commentaires), lancés depuis socle/ ;
+# le témoin passe par controler_socle.sh.
+def sans_commentaires(texte):
+    return [l for l in texte.splitlines() if l.strip() and not l.strip().startswith("#")]
+
+
+SOCLE_CI, CI_SOCLE = jobs(WORKFLOWS["socle-ci.yml"]), jobs(open(os.path.join(RACINE, "socle/.github/workflows/ci-socle.yml"), encoding="utf-8").read())
+verifier("socle-ci.yml : mêmes jobs que la CI du socle", sorted(SOCLE_CI), sorted(CI_SOCLE))
+for nom in ("unitaires", "pieges", "verdict"):
+    verifier(f"socle-ci.yml : job {nom} recopié tel quel", sans_commentaires(SOCLE_CI.get(nom, "")), sans_commentaires(CI_SOCLE[nom]))
+verifier("socle-ci.yml : lancée depuis socle/, aussi quand controler_socle.sh change",
+         ("defaults:\n  run:\n    shell: bash\n    working-directory: socle\n" in WORKFLOWS["socle-ci.yml"],
+          '      - "controler_socle.sh"\n' in WORKFLOWS["socle-ci.yml"]), (True, True))
+verifier("socle-ci.yml : témoin contrôlé par controler_socle.sh",
+         ('../controler_socle.sh pr "$app" claude-murgat/temoin ' in SOCLE_CI.get("temoin", ""),
+          "--preparer-temoin" in SOCLE_CI.get("temoin", ""), "secrets." in WORKFLOWS["socle-ci.yml"]), (True, True, False))
+
 for nom, texte in WORKFLOWS.items():
     scripts = re.findall(r"run: \|\n((?:(?: {10,}.*)?\n)+)", texte)
     verifier(f"{nom} : aucun ${{{{ }}}} dans un script", [s for s in scripts if "${{" in s], [])

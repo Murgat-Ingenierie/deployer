@@ -8,8 +8,10 @@
 # secret ne doit se trouver dans l'environnement.
 # Usage : controler_socle.sh porte|pr <dossier-de-l-app> <dépôt propriétaire/nom> <rapport.md>
 #   porte : mise en ligne (un dépôt encore à l'état d'amorce, sans code, est refusé) ; pr : une PR.
-# Le rapport (Markdown) dit ce qui ne va pas et où, avec les consignes du socle ; ce qui vient de l'app
-# n'y est cité que dans des blocs de code. Sortie : dernière ligne OK, ou ECHEC : raison (code 1) ;
+# Le rapport (Markdown) dit ce qui ne va pas et où : les constats du socle (format texte, une ligne
+# chacun, avec la phrase pour la personne), puis le résumé que controler.sh écrit pour chaque contrôle
+# en échec (SOCLE_RESUME, un fichier par étape, fait par socle/outillage/resume.py). Ce qui vient de
+# l'app n'y est cité que dans des blocs de code. Sortie : dernière ligne OK, ou ECHEC : raison (code 1) ;
 # code 2 : erreur d'usage.
 set -euo pipefail
 
@@ -37,12 +39,15 @@ suspendre() {  # sous GitHub Actions, aucune commande de workflow (::…::) venu
 reprendre() { [ -z "$jeton" ] || echo "::$jeton::"; jeton=""; }
 
 faites=()  # « nom:code » de chaque étape lancée, dans l'ordre
-etape() {  # etape <nom> <commande…> : sortie montrée et gardée dans $travail/<nom>.log
+# etape <nom> <commande…> : sortie montrée et gardée dans $travail/<nom>.log ; résumé du socle (une section
+# par contrôle en échec, SOCLE_RESUME) dans $travail/<nom>.md, vide au départ.
+etape() {
   local nom=$1 code=0
   shift
   printf '\n##### Socle : %s #####\n' "$nom"
+  : >"$travail/$nom.md"
   suspendre
-  "$@" 2>&1 | tee "$travail/$nom.log" || code=$?
+  SOCLE_RESUME="$travail/$nom.md" "$@" 2>&1 | tee "$travail/$nom.log" || code=$?
   reprendre
   faites+=("$nom:$code")
   return "$code"
@@ -75,10 +80,10 @@ CONSTAT = re.compile(r"(?P<chemin>\S.{0,300}?):(?P<ligne>\d+): (?P<code>[A-Z]{1,
                      r"(?P<message>.*?)(?: — Pour la personne : (?P<phrase>.*))?")
 ECHEC = re.compile(r"ÉCHEC (?P<titre>[^:]{1,80}) : (?P<message>.+)")
 BILAN = re.compile(r"ÉCHEC Étape (?P<etape>[a-z]+) : en échec : (?P<liste>.+)")
-TITRE = re.compile(r"=== (?P<titre>.{1,200}) ===")
+OUVERTURE = re.compile(r"(`{3,})[a-z]*")  # bloc de code du résumé du socle (resume.py : ```text … ```)
 COMMANDE = re.compile(r"::(stop-commands::)?[0-9a-f]{32}::?")  # suspension des commandes de workflow
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
-BUDGET, BUDGET_CONSTATS, LIGNES = 55000, 30000, 40
+BUDGET, BUDGET_CONSTATS, LIGNES, RESERVE = 55000, 30000, 40, 200
 
 
 def propre(texte, limite):
@@ -92,7 +97,25 @@ def bloc(lignes):  # bloc de code : ni HTML, ni lien, ni mention n'y agissent
     return f"{barriere}text\n" + "\n".join(lignes) + f"\n{barriere}\n"
 
 
-rouges, constats, sorties = [], [], []
+def sections(resume):
+    """Sections « ### Étape … » du résumé du socle, coupées hors de ses blocs de code (le texte de l'app,
+    dans ces blocs, ne peut ni en ouvrir une ni fermer un bloc). Un bloc resté ouvert est refermé."""
+    parties, barriere = [], None
+    for ligne in (propre(l, 1000) for l in resume.splitlines()):
+        if barriere is None:
+            if ligne.startswith("### ") or not parties:
+                parties.append([])
+            if m := OUVERTURE.fullmatch(ligne):
+                barriere = m[1]
+        elif re.fullmatch(f"`{{{len(barriere)},}}", ligne):
+            barriere = None
+        parties[-1].append(ligne)
+    if barriere is not None:
+        parties[-1].append(barriere)
+    return ["\n".join(p).strip("\n") + "\n" for p in parties if "".join(p).strip()]
+
+
+rouges, constats, details = [], [], []  # details : (titre, sections) de chaque étape en échec
 for nom, code in faites:
     if code == "0":
         continue
@@ -110,17 +133,14 @@ for nom, code in faites:
             constats.append((m["niveau"] != "bloquant", m))
         elif (m := ECHEC.fullmatch(ligne)) and not m["titre"].startswith("Étape "):
             constats.append((False, m))
-    sections, courante = {}, None  # sortie de chaque contrôle en échec (titre « === nom === » de controler.sh)
-    for ligne in lignes:
-        if m := TITRE.fullmatch(ligne):
-            courante = sections.setdefault(m["titre"], [])
-        elif courante is not None:
-            courante.append(ligne)
-    for echec in echecs:  # sortie d'un outil (ruff, mypy, pytest…) ; celle de socle_check est déjà dans les constats
-        if sections.get(echec) and not any(CONSTAT.fullmatch(l) for l in sections[echec]):
-            sorties.append((f"{TITRES[nom]} : {echec}", sections[echec]))
-    if not echecs and len(constats) == avant:  # ni contrôle nommé ni constat : la fin de la sortie dit pourquoi
-        sorties.append((TITRES[nom], lignes))
+    try:  # résumé du socle : une section par contrôle en échec, la fin de sa sortie dans un bloc de code
+        resume = open(os.path.join(travail, f"{nom}.md"), encoding="utf-8", errors="replace").read()
+    except OSError:
+        resume = ""
+    if parties := sections(resume):
+        details.append((TITRES[nom], parties))
+    elif len(constats) == avant:  # ni résumé ni constat (socle invalide, erreur d'usage) : la fin de la sortie
+        details.append((TITRES[nom], ["Fin de la sortie :\n\n" + bloc([propre(l, 300) for l in lignes[-LIGNES:]])]))
 
 if not rouges:
     texte = "Tous les contrôles du socle sont passés : " + ", ".join(TITRES[n] for n, _ in faites) + ".\n"
@@ -135,11 +155,11 @@ else:
         for _, m in sorted(constats, key=lambda c: c[0]):
             if "code" in m.groupdict():
                 entree = [f"{propre(m['chemin'], 200)}:{m['ligne']} · {m['code']}" + (" (avertissement)" if m["niveau"] != "bloquant" else ""),
-                          f"  Ce qui ne va pas : {propre(m['message'], 700)}"]
+                          f"  Ce qui ne va pas : {propre(m['message'], 2000)}"]
                 if m["phrase"]:
-                    entree.append(f"  Pour la personne : {propre(m['phrase'], 300)}")
+                    entree.append(f"  Pour la personne : {propre(m['phrase'], 500)}")
             else:
-                entree = [f"{propre(m['titre'], 80)}", f"  Ce qui ne va pas : {propre(m['message'], 700)}"]
+                entree = [f"{propre(m['titre'], 80)}", f"  Ce qui ne va pas : {propre(m['message'], 2000)}"]
             if taille + sum(len(l) + 1 for l in entree) > BUDGET_CONSTATS:
                 restants += 1
                 continue
@@ -148,13 +168,18 @@ else:
         texte += "\n#### À corriger\n\n" + bloc(lignes[:-1])
         if restants:
             texte += f"\n… et {restants} autre(s) : la liste complète est dans le journal de la vérification.\n"
-    for titre, lignes in sorties:
-        extrait = [propre(l, 300) for l in lignes[-LIGNES:]]
-        morceau = f"\n<details><summary>Sortie : {html.escape(titre)}</summary>\n\n" + bloc(extrait) + "\n</details>\n"
-        if len(texte) + len(morceau) > BUDGET:
-            texte += "\n(Sorties suivantes coupées : elles sont dans le journal de la vérification.)\n"
-            break
-        texte += morceau
+    coupees = 0
+    for titre, parties in details:
+        entete, corps = f"\n<details><summary>Détail : {html.escape(titre)}</summary>\n\n", ""
+        for partie in parties:
+            if len(texte) + len(entete) + len(corps) + len(partie) + RESERVE > BUDGET:
+                coupees += 1
+                continue
+            corps += partie + "\n"
+        if corps:
+            texte += entete + corps + "</details>\n"
+    if coupees:
+        texte += f"\n({coupees} section(s) du détail coupée(s) : elles sont dans le journal de la vérification.)\n"
 with open(rapport, "w", encoding="utf-8") as f:
     f.write(texte)
 print(f"ECHEC : {raison}" if raison else "OK")

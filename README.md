@@ -157,10 +157,13 @@ Les contrôles viennent toujours du socle de ce dépôt, jamais de celui de l'ap
 `socle/outillage/controler.sh` (cadrage, statique, puis tests et exécution). Le code de l'app ne
 tourne que dans des conteneurs, dans un job ou une étape sans secret ; dans « Contrôler une PR »,
 l'app passe au job de contrôle chiffrée. Les journaux de ces runs sont publics (dépôt public) : ils
-citent des chemins et des extraits de code de l'app en échec. Essais : `python3 -I
-essais/controler_socle.py`. CI du socle (tests et pièges statiques) sur toute PR qui touche `socle/` :
-[CI du socle](.github/workflows/socle-ci.yml). `APPS_TOKEN` doit aussi pouvoir écrire les statuts de
-commit et les commentaires de PR des dépôts d'apps.
+citent des chemins et des extraits de code de l'app en échec. Le commentaire de la PR reprend les
+constats du socle (avec la phrase pour la personne), puis le résumé que `controler.sh` écrit pour chaque
+contrôle en échec (`SOCLE_RESUME`). Essais : `python3 -I essais/controler_socle.py`. CI du socle sur
+toute PR qui touche `socle/` ou `controler_socle.sh` : [CI du socle](.github/workflows/socle-ci.yml),
+mêmes jobs que celle du dépôt socle d'origine (tests, pièges et mutants en 8 tranches), et le témoin
+contrôlé par `controler_socle.sh` comme une PR d'app. `APPS_TOKEN` doit aussi pouvoir écrire les
+statuts de commit et les commentaires de PR des dépôts d'apps.
 
 ## Connexion Keycloak dans une app
 
