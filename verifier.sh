@@ -83,9 +83,10 @@ docker image inspect -f '{{json .Config.Labels}}' "$image" | grep -qi traefik &&
 . "$racine/plateforme/groupe.sh"
 groupes=$(groupes_origine "$image" "$utilisateur") || echec "groupes de l'image illisibles (USER « $utilisateur »)"
 
-# Mêmes contraintes que sur le serveur.
+# Mêmes contraintes que sur le serveur. APP_URL a la forme du serveur (https://<nom>.<domaine>) : une app du
+# socle refuse de démarrer si le premier mot de l'hôte n'est pas son nom.
 args=(--read-only --tmpfs /tmp:rw,size=64m --cap-drop ALL --security-opt no-new-privileges --user "${utilisateur%%:*}:$GID_APPS"
-      --memory "${memoire}m" --cpus 1 -e PORT=8080 -e APP_URL=https://verification.apps.exemple.invalid -p 127.0.0.1::8080)
+      --memory "${memoire}m" --cpus 1 -e PORT=8080 -e "APP_URL=https://$nom.verification.invalid" -p 127.0.0.1::8080)
 for groupe in $groupes; do args+=(--group-add "$groupe"); done
 [ -n "$donnees" ] && args+=(-v "$data:/data")
 for e in "${envs[@]}"; do args+=(-e "$e=valeur-de-test"); done

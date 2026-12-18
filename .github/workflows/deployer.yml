@@ -2,6 +2,9 @@
 # Recherche de secrets, préparation par Claude (preparer.sh), verifier.sh tranche, la préparation
 # est enregistrée dans le dépôt de l'app, puis sa fiche (dépôt + commit figé) entre au catalogue :
 # la VM construit l'image et publie l'app à sa synchronisation suivante (5 minutes au plus).
+# App faite avec le socle (dossier .squelette/ à la racine de son dépôt) : pas de préparation par
+# Claude ; à la place, la porte (controler_socle.sh, socle de ce dépôt) passe les contrôles du socle sur
+# le commit à publier. En échec, rien n'est publié et la raison va sur la PR fusionnée.
 name: Déployer une app
 run-name: Déployer ${{ inputs.depot }}
 
@@ -93,12 +96,40 @@ jobs:
           mv "$app/.git" "$RUNNER_TEMP/app.git"
           echo "APP=$app" >>"$GITHUB_ENV"
 
+      - name: Reconnaître une app du socle
+        # Marqueur : .squelette/ à la racine (dossier, fichier ou lien : la porte refuse ensuite tout ce qui
+        # n'est pas le socle). Une app publiée comme app du socle (« socle » dans sa fiche) le reste : sans
+        # le marqueur, elle sortirait des contrôles du socle.
+        run: |
+          socle=""
+          if [ -e "$APP/.squelette" ] || [ -L "$APP/.squelette" ]; then socle=1; fi
+          deja=$(python3 -I - <<'PY'
+          import glob, json, os
+          depot = os.environ["DEPOT"].lower()
+          for chemin in sorted(glob.glob("catalogue/*.json")):
+              try:
+                  fiche = json.load(open(chemin))
+              except (OSError, ValueError):
+                  continue
+              if isinstance(fiche, dict) and str(fiche.get("depot") or "").lower() == depot and fiche.get("socle") is True:
+                  print(fiche.get("nom") or os.path.basename(chemin)[:-5])
+                  break
+          PY
+          )
+          if [ -n "$deja" ] && [ -z "$socle" ]; then
+            raison="« $deja » est une app faite avec le socle : son dépôt doit garder le dossier .squelette/ à sa racine. Le remettre (par une PR), puis relancer."
+            echo "::error::$raison"; echo "## $raison" >>"$GITHUB_STEP_SUMMARY"; exit 1
+          fi
+          echo "SOCLE=$socle" >>"$GITHUB_ENV"
+          [ -z "$socle" ] || echo "## App faite avec le socle : pas de préparation par Claude, les contrôles du socle décident." >>"$GITHUB_STEP_SUMMARY"
+
       - name: Chercher des secrets dans le code
         # Avant Claude : ce qu'il écrit ensuite ne peut pas désactiver la recherche. Règles de la
         # plateforme seulement (gitleaks.toml) : rien dans l'app ne peut les régler.
         run: ./chercher_secrets.sh "$APP" avant
 
       - name: Claude prépare l'app
+        if: env.SOCLE != '1'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           DISABLE_AUTOUPDATER: 1
@@ -120,6 +151,61 @@ jobs:
           # Ligne « Mise à jour : une branche et une PR par sujet » du CLAUDE.md, posée mot pour mot
           # sans dépendre de Claude : sans elle, le Claude de l'app pousse sur main et rien ne part.
           python3 -I plateforme/consigne_claude_md.py "$APP/CLAUDE.md" CONSIGNE.md >>"$GITHUB_STEP_SUMMARY" || true
+
+      - name: Installer Python 3.13 (socle)
+        if: env.SOCLE == '1'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Contrôles du socle
+        id: porte
+        if: env.SOCLE == '1'
+        timeout-minutes: 25
+        # Aucun secret ici : le code de l'app tourne (dans des conteneurs). Socle de ce dépôt, jamais celui
+        # de l'app ; sur une copie du commit à publier, avec son historique (gitleaks le parcourt aussi).
+        run: |
+          cp -a "$APP" "$RUNNER_TEMP/porte"
+          cp -a "$RUNNER_TEMP/app.git" "$RUNNER_TEMP/porte/.git"
+          set -o pipefail
+          if ! ./controler_socle.sh porte "$RUNNER_TEMP/porte" "$DEPOT" "$RUNNER_TEMP/rapport.md" | tee "$RUNNER_TEMP/porte.txt"; then
+            raison=$(tail -n 1 "$RUNNER_TEMP/porte.txt")
+            echo "::error::${raison//%/%25} ; rien n'est publié (détail dans le résumé et sur la PR fusionnée)"
+            { echo "## Contrôles du socle en échec : rien n'est publié"; echo; cat "$RUNNER_TEMP/rapport.md" 2>/dev/null; } >>"$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          { echo "## Contrôles du socle"; echo; cat "$RUNNER_TEMP/rapport.md"; } >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Dire pourquoi sur la PR
+        if: failure() && steps.porte.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ secrets.APPS_TOKEN }}
+        run: |
+          # La PR fusionnée qui a amené ce commit (squash : le commit de fusion est relié à sa PR).
+          commit=$(git --git-dir="$RUNNER_TEMP/app.git" rev-parse HEAD)
+          pr=$(gh api "repos/$DEPOT/commits/$commit/pulls" --jq '[.[] | select(.merged_at != null)][0].number // empty' 2>/dev/null || true)
+          if ! [[ "$pr" =~ ^[0-9]+$ ]]; then
+            echo "## Aucune PR fusionnée ne correspond à ce commit : la raison reste dans ce résumé." >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          {
+            echo "<!-- socle-mise-en-ligne -->"
+            echo "## Mise en ligne refusée : contrôles du socle en échec"
+            echo
+            echo "Commit \`${commit:0:12}\`, fusionné par cette PR : l'ancienne version reste en ligne. [Détail de la vérification]($run)"
+            echo
+            cat "$RUNNER_TEMP/rapport.md" 2>/dev/null || echo "(rapport absent : voir le détail de la vérification)"
+            echo
+            echo "### Quoi faire"
+            echo
+            echo "1. Corrige ces points dans l'app (« make verifier » montre les mêmes constats sur ton poste)."
+            echo "2. Ouvre une nouvelle PR avec la correction : les contrôles du socle y tournent tout seuls."
+            echo "3. Quand le statut « socle / contrôles » de cette PR est vert, fusionne-la (\`gh pr merge --squash --delete-branch\`) : la mise en ligne repart."
+          } >"$RUNNER_TEMP/commentaire.md"
+          jq -n --rawfile body "$RUNNER_TEMP/commentaire.md" '{body: $body}' |
+            gh api "repos/$DEPOT/issues/$pr/comments" --input - >/dev/null
+          echo "## Raison écrite en commentaire sur la PR #$pr de $DEPOT." >>"$GITHUB_STEP_SUMMARY"
 
       - name: Vérification indépendante
         run: |
@@ -143,11 +229,14 @@ jobs:
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           . plateforme/config.env
 
-          # 1. Préparation enregistrée dans le dépôt de l'app, historique remis en place.
+          # 1. Préparation enregistrée dans le dépôt de l'app, historique remis en place. Une app du socle
+          #    n'est pas préparée : le commit contrôlé part tel quel, rien n'est écrit dans son dépôt.
           git_app=(git --git-dir="$RUNNER_TEMP/app.git" --work-tree="$APP")
-          "${git_app[@]}" add -A
-          "${git_app[@]}" diff --cached --quiet ||
-            "${git_app[@]}" commit -q -m "Préparation pour la plateforme" -m "Co-Authored-By: Claude <noreply@anthropic.com>"
+          if [ "$SOCLE" != 1 ]; then
+            "${git_app[@]}" add -A
+            "${git_app[@]}" diff --cached --quiet ||
+              "${git_app[@]}" commit -q -m "Préparation pour la plateforme" -m "Co-Authored-By: Claude <noreply@anthropic.com>"
+          fi
           commit=$("${git_app[@]}" rev-parse HEAD)
 
           # 2. Fiche du catalogue : dépôt et commit figés, publiée sans relecture. Adresse
@@ -165,6 +254,9 @@ jobs:
               with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as s:
                   s.write(f"## {message}\n")
               sys.exit(f"::error::{message}")
+          socle = os.environ.get("SOCLE") == "1"  # app du socle : contrôlée par la porte, jamais préparée
+          if ancienne.get("socle") is True and not socle:  # déjà refusé plus haut (Reconnaître une app du socle)
+              sys.exit(f"::error::« {nom} » est une app du socle : son dépôt doit garder le dossier .squelette/.")
           fiche = {
               "nom": nom,
               "depot": depot,
@@ -182,6 +274,8 @@ jobs:
               "recharger_base": d.get("recharger_base"),  # nouvelle valeur : base_initiale remplace les données en service
               "revue_avant": (datetime.date.today() + datetime.timedelta(days=182)).isoformat(),
           }
+          if socle:  # le reste toujours : sans le marqueur .squelette/, son dépôt est refusé
+              fiche["socle"] = True
           if ancienne.get("active") is False:  # une pause survit au redéploiement : « Remettre en ligne » seule la lève
               fiche["active"] = False
           with open(chemin, "w") as f:
@@ -192,8 +286,9 @@ jobs:
           PY
           read -r nom pause a_poser <"$RUNNER_TEMP/fiche.txt"
 
-          # 3. Envoi : l'app d'abord (la VM y récupère ce commit), puis le catalogue.
-          if ! envoi=$("${git_app[@]}" -c "$(auth "$JETON_APP")" push -q origin HEAD 2>&1); then
+          # 3. Envoi : l'app d'abord (la VM y récupère ce commit), puis le catalogue. Une app du socle n'a
+          #    rien à envoyer : le commit publié est déjà sur GitHub.
+          if [ "$SOCLE" != 1 ] && ! envoi=$("${git_app[@]}" -c "$(auth "$JETON_APP")" push -q origin HEAD 2>&1); then
             # Rejeté = un commit est arrivé sur l'app pendant la run : le code contrôlé plus
             # haut n'est plus le dernier. Pas de rebase ici, il mettrait en ligne du code que
             # gitleaks et verifier.sh n'ont pas vu.
