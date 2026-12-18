@@ -544,15 +544,18 @@ verifier("autre événement", t.depot_fusionne("push", charge()), None)
 verifier("dépôt au nom bizarre", t.depot_fusionne("pull_request", {**charge(), "repository": {"full_name": "a/b c", "default_branch": "main"}}), None)
 verifier("charge illisible", (t.depot_fusionne("pull_request", None), t.depot_fusionne("pull_request", {"action": "closed", "pull_request": "x"})), (None, None))
 # PR ouverte, mise à jour ou rouverte vers la branche principale : contrôles du socle sur son dernier commit.
-ouverte = lambda action="opened", **pr: {"action": action, "repository": {"full_name": DEPOT, "default_branch": "main"},  # noqa: E731
-                                          "pull_request": {"number": 7, "state": "open", "base": {"ref": "main"}, "head": {"sha": "f" * 40}, **pr}}
+ouverte = lambda action="opened", depot=DEPOT, source=None, **pr: {  # noqa: E731
+    "action": action, "repository": {"full_name": depot, "default_branch": "main"},
+    "pull_request": {"number": 7, "state": "open", "base": {"ref": "main"}, "head": {"sha": "f" * 40, "repo": {"full_name": source or depot}}, **pr}}
 for action in ("opened", "synchronize", "reopened"):
     verifier(f"PR {action} : à contrôler", t.pr_a_controler("pull_request", ouverte(action)), (DEPOT, 7, "f" * 40))
+verifier("PR d'une branche du dépôt, autre casse : à contrôler", t.pr_a_controler("pull_request", ouverte(source=DEPOT.upper())), (DEPOT, 7, "f" * 40))
 for titre, donnees in (("PR fermée", ouverte("closed")), ("PR éditée (titre)", ouverte("edited")), ("PR vers une autre branche", ouverte(base={"ref": "dev"})),
                       ("PR déjà fermée", ouverte("synchronize", state="closed")), ("commit de tête invalide", ouverte(head={"sha": "abc"})),
                       ("numéro invalide", ouverte(number="7")), ("numéro booléen", ouverte(number=True)), ("sans tête", ouverte(head=None)),
-                      ("dépôt au nom bizarre", {**ouverte(), "repository": {"full_name": "a/b c", "default_branch": "main"}}),
-                      ("dépôt qui commence par un point", {**ouverte(), "repository": {"full_name": "a/.b", "default_branch": "main"}}),
+                      ("dépôt au nom bizarre", ouverte(depot="a/b c")), ("dépôt qui commence par un point", ouverte(depot="a/.b")),
+                      ("PR venue d'un fork", ouverte(source="inconnu/essai")), ("PR d'un fork supprimé", ouverte(head={"sha": "f" * 40, "repo": None})),
+                      ("tête sans dépôt", ouverte(head={"sha": "f" * 40})),
                       ("autre événement", None), ("charge illisible", {"action": "opened", "pull_request": "x"})):
     verifier(f"{titre} : rien à contrôler", t.pr_a_controler("pull_request" if donnees is not None else "push", donnees or ouverte()), None)
 verifier("PR fusionnée : pas un contrôle, une vérification", (t.pr_a_controler("pull_request", charge()), t.depot_fusionne("pull_request", charge())), (None, DEPOT))
@@ -602,11 +605,12 @@ verifier("webhook PR ouverte : contrôles du socle lancés, rien déposé", (env
 lances.clear()
 verifier("webhook PR ouverte mal signée : rien lancé", (envoyer_webhook("pull_request", ouverte(), "sha256=" + "0" * 64), lances), (401, []))
 verifier("webhook PR ouverte d'un dépôt non suivi : rien lancé",
-         (envoyer_webhook("pull_request", {**ouverte(), "repository": {"full_name": "claude-murgat/inconnue", "default_branch": "main"}}), lances), (202, []))
+         (envoyer_webhook("pull_request", ouverte(depot="claude-murgat/inconnue")), lances), (202, []))
+verifier("webhook PR venue d'un fork : rien lancé", (envoyer_webhook("pull_request", ouverte(source="inconnu/essai")), lances), (202, []))
 verifier("webhook PR fermée sans fusion : rien lancé", (envoyer_webhook("pull_request", ouverte("closed")), lances, deposes), (202, [], []))
 t.lire_etat = lambda: {"apps": [], "depots": ["claude-murgat/nouvelle"], "depots_retires": []}
 verifier("webhook PR d'une nouvelle app (dépôt lu par le serveur) : contrôles lancés",
-         (envoyer_webhook("pull_request", {**ouverte(), "repository": {"full_name": "claude-murgat/nouvelle", "default_branch": "main"}}), [l[1]["depot"] for l in lances]),
+         (envoyer_webhook("pull_request", ouverte(depot="claude-murgat/nouvelle")), [l[1]["depot"] for l in lances]),
          (202, ["claude-murgat/nouvelle"]))
 serveur.shutdown()
 

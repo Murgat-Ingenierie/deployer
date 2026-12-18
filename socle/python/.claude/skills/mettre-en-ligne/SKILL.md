@@ -23,9 +23,10 @@ ligne : ce sont eux qui décident. Tu ne pousses jamais sur `main` et tu ne forc
    s'appelle « socle / contrôles » ; c'est la plateforme qui le pose sur la demande de fusion
    (l'app n'a aucun workflow). Il prend quelques minutes. Si gh répond qu'aucun contrôle n'est
    encore annoncé, attends une minute (`sleep 60`) puis relance la même commande. Toujours rien
-   au bout de 10 minutes, ou contrôles « pas allés au bout » (souci passager de la plateforme) :
-   relance-les par un commit vide, `git commit --allow-empty -m 'Relance des contrôles'` puis
-   `git push`, et reviens à l'étape 6. Si cela recommence, dis-le à la personne.
+   au bout de 10 minutes, toujours « en cours » au bout de 45 minutes, ou contrôles « pas allés
+   au bout » (souci passager de la plateforme) : relance-les par un commit vide,
+   `git commit --allow-empty -m 'Relance des contrôles'` puis `git push`, et reviens à
+   l'étape 6. Si cela recommence, dis-le à la personne.
 7. Rouge : la plateforme écrit pourquoi dans un commentaire de la demande de fusion :
    `gh pr view <n> --comments` (le commentaire « Contrôles du socle » de la plateforme, mis à
    jour à chaque poussée). Corrige sur la même branche (`make verifier` vert d'abord), commit,
@@ -33,7 +34,8 @@ ligne : ce sont eux qui décident. Tu ne pousses jamais sur `main` et tu ne forc
    Recommence jusqu'au vert. Si la raison sort du cadre (paquet hors de la liste, accès réseau,
    secret, fichier du socle à changer) : skill `hors-cadre`, et tu ne fusionnes pas.
 8. Vert : fusionne, si la personne a dit que c'est prêt : `gh pr merge <n> --squash
-   --delete-branch`. Puis `git switch main` et `git pull`, pour repartir de la version en ligne.
+   --delete-branch`. Si gh répond que la demande est un brouillon (draft), `gh pr ready <n>`
+   d'abord. Puis `git switch main` et `git pull`, pour repartir de la version en ligne.
 9. Dis à la personne, simplement : « C'est parti : ce sera en ligne dans 5 à 10 minutes. La
    personne qui gère l'app est prévenue dans le chat. »
 

@@ -11,8 +11,10 @@
 # Le rapport (Markdown) dit ce qui ne va pas et où : les constats du socle (format texte, une ligne
 # chacun, avec la phrase pour la personne), puis le résumé que controler.sh écrit pour chaque contrôle
 # en échec (SOCLE_RESUME, un fichier par étape, fait par socle/outillage/resume.py). Ce qui vient de
-# l'app n'y est cité que dans des blocs de code. Sortie : dernière ligne OK, ou ECHEC : raison (code 1) ;
-# code 2 : erreur d'usage.
+# l'app n'y est cité que dans des blocs de code. Sortie : dernière ligne OK ; ECHEC : raison (code 1, l'app
+# est à corriger) ; ERREUR : raison (code 3, les contrôles ne sont pas allés au bout pour une raison de la
+# plateforme : socle invalide, docker absent, outils de CI ou référentiel du socle impossibles à
+# préparer) ; code 2 : erreur d'usage.
 set -euo pipefail
 
 racine=$(cd "$(dirname "$0")" && pwd)
@@ -69,7 +71,8 @@ if etape porte python3 -I -B "$socle/outillage/cadrage.py" --socle "$socle" --ap
   fi
 fi
 
-python3 -I - "$rapport" "$travail" "${faites[@]}" <<'PY'
+code=0
+python3 -I - "$rapport" "$travail" "${faites[@]}" <<'PY' || code=$?
 import html, os, re, sys
 
 rapport, travail, faites = sys.argv[1], sys.argv[2], [f.split(":") for f in sys.argv[3:]]
@@ -83,6 +86,9 @@ BILAN = re.compile(r"ÉCHEC Étape (?P<etape>[a-z]+) : en échec : (?P<liste>.+)
 OUVERTURE = re.compile(r"(`{3,})[a-z]*")  # bloc de code du résumé du socle (resume.py : ```text … ```)
 COMMANDE = re.compile(r"::(stop-commands::)?[0-9a-f]{32}::?")  # suspension des commandes de workflow
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+# Échecs de la plateforme, pas de l'app (messages fixes de controler.sh) : titres de « ÉCHEC titre : … » et
+# noms de son bilan. Une étape n'est « plateforme » que si elle n'a aucun autre échec ni constat.
+PLATEFORME_TITRES, PLATEFORME_BILAN = {"Docker", "Référentiel"}, {"installation des outils"}
 BUDGET, BUDGET_CONSTATS, LIGNES, RESERVE = 55000, 30000, 40, 200
 
 
@@ -116,6 +122,7 @@ def sections(resume):
 
 
 rouges, constats, details = [], [], []  # details : (titre, sections) de chaque étape en échec
+plateforme, pas_au_bout = [], False  # étapes en échec pour une raison de la plateforme seulement
 for nom, code in faites:
     if code == "0":
         continue
@@ -128,11 +135,18 @@ for nom, code in faites:
     derniere = BILAN.fullmatch(lignes[-1]) if lignes else None  # écrite par controler.sh, après tout le reste
     echecs = [n.strip() for n in derniere["liste"].split(" ; ")] if derniere else []
     rouges.append((nom, echecs))
+    titres, trouves = [], False
     for ligne in lignes:
         if m := CONSTAT.fullmatch(ligne):
             constats.append((m["niveau"] != "bloquant", m))
+            trouves = True
         elif (m := ECHEC.fullmatch(ligne)) and not m["titre"].startswith("Étape "):
             constats.append((False, m))
+            titres.append(m["titre"])
+    # Code 2 : socle invalide ou erreur d'usage (cadrage.py, controler.sh), jamais la faute de l'app.
+    if code == "2" or ((titres or echecs) and not trouves and set(titres) <= PLATEFORME_TITRES
+                       and set(echecs) <= PLATEFORME_BILAN):
+        plateforme.append(nom)
     try:  # résumé du socle : une section par contrôle en échec, la fin de sa sortie dans un bloc de code
         resume = open(os.path.join(travail, f"{nom}.md"), encoding="utf-8", errors="replace").read()
     except OSError:
@@ -148,8 +162,13 @@ if not rouges:
 else:
     texte = "".join(f"- **{TITRES[nom]}** : en échec" + (f" ({html.escape(' ; '.join(e))})" if e else "") + "\n"
                     for nom, e in rouges)
-    raison = propre("contrôles du socle en échec : " + " ; ".join(
+    pas_au_bout = len(plateforme) == len(rouges)
+    raison = propre(("contrôles du socle pas allés au bout (souci de la plateforme) : " if pas_au_bout else
+                     "contrôles du socle en échec : ") + " ; ".join(
         TITRES[nom] + (f" ({' ; '.join(e)})" if e else "") for nom, e in rouges), 300)
+    if pas_au_bout:
+        texte = ("Les contrôles n'ont pas pu aller au bout, pour une raison de la plateforme (rien à corriger "
+                 "dans l'app) :\n\n") + texte
     if constats:
         lignes, taille, restants = [], 0, 0
         for _, m in sorted(constats, key=lambda c: c[0]):
@@ -165,7 +184,7 @@ else:
                 continue
             lignes += entree + [""]
             taille += sum(len(l) + 1 for l in entree) + 1
-        texte += "\n#### À corriger\n\n" + bloc(lignes[:-1])
+        texte += ("\n#### Ce qui a bloqué\n\n" if pas_au_bout else "\n#### À corriger\n\n") + bloc(lignes[:-1])
         if restants:
             texte += f"\n… et {restants} autre(s) : la liste complète est dans le journal de la vérification.\n"
     coupees = 0
@@ -182,6 +201,8 @@ else:
         texte += f"\n({coupees} section(s) du détail coupée(s) : elles sont dans le journal de la vérification.)\n"
 with open(rapport, "w", encoding="utf-8") as f:
     f.write(texte)
-print(f"ECHEC : {raison}" if raison else "OK")
+print(("ERREUR" if pas_au_bout else "ECHEC") + f" : {raison}" if raison else "OK")
+sys.exit(3 if pas_au_bout else 0)
 PY
+[ "$code" = 0 ] || exit "$code"  # 3 : pas allés au bout (plateforme) ; sinon, le code des étapes décide
 for fait in "${faites[@]}"; do [ "${fait#*:}" = 0 ] || exit 1; done

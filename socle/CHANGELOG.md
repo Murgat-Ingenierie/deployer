@@ -27,6 +27,14 @@ Une section par version publiée. Les changements à venir s'écrivent sous « N
   `release`, `run`…). Claude supprime lui-même (`rm`) un fichier de consignes ou un lien
   signalé hors de sa place. Une panne de la garde laisse passer l'action en prévenant la
   personne ; un refus reste un refus.
+- Garde, après relecture : `git push` seul refusé dès qu'un réglage que git suit avant
+  `push.default` est posé (`remote.<d>.push`, `remote.<d>.mirror`, `branch.<b>.pushRemote`,
+  `remote.pushDefault`, configuration globale comprise) ; `gh pr ready` admis (gh ne fusionne
+  pas une PR en brouillon) ; un chemin signalé avec une espace se supprime entre apostrophes ou
+  guillemets ; une app trop grosse pour être parcourue (plus de 200 000 entrées) laisse Claude
+  vider `.cache` et `.venv`, comme le message le dit. Contrôles toujours « en cours » au bout de
+  45 minutes : relancés comme ceux qui ne sont pas allés au bout. Le gabarit `docs/besoin.md`
+  de l'amorce note les rôles par fonction, sans nom ni e-mail (demandés pour `app/acces.py`).
 - Aucun réglage de poste supposé : bloc `sandbox` et `onFailure` retirés des réglages de l'app
   et de l'amorce ; `docs/sessions-claude.md` ne demande plus de réglages gérés ni de compte
   dédié ; `make remettre` demande un dev si le poste refuse l'écriture.

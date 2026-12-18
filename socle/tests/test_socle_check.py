@@ -33,6 +33,7 @@ from socle_check.commandes import principal  # noqa: E402
 from socle_check.constats import Constat, ErreurSocleCheck  # noqa: E402
 from socle_check.liste_blanche import lire_liste_blanche  # noqa: E402
 from socle_check.manifeste import calculer_manifeste  # noqa: E402
+from socle_check.messages import FICHIER_SENSIBLE  # noqa: E402
 from socle_check.sortie import formater  # noqa: E402
 from socle_check.structure import (  # noqa: E402
     charger_structure,
@@ -312,6 +313,10 @@ class TestS01(AppEssai):
                 self.assertIn("Rien à ranger", message)
                 self.assertNotIn("Range le fichier", message)
                 self.assertNotIn("make page", message)
+                self.assertNotIn("dev relira", message)  # aucune relecture humaine imposée
+        # ARCHITECTURE §7.4 cite ce message mot pour mot.
+        architecture = " ".join((RACINE / "ARCHITECTURE.md").read_text(encoding="utf-8").split())
+        self.assertIn(f"« {FICHIER_SENSIBLE.remede} »", architecture)
 
 
 class TestS02(AppEssai):

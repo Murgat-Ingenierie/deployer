@@ -77,13 +77,19 @@ de fusion, puis sur le commit fusionné avant la mise en ligne (docs/prerequis-p
   programme, détour de git, voir plus bas) : tant qu'il est abîmé, toute commande est refusée et
   Claude ne pousse rien. Une seule commande reste admise tant qu'un fichier de consignes ou un
   lien est hors de sa place : `rm` (`-r`, `-f` permis) des seuls chemins signalés, écrits en
-  toutes lettres, sans « / » final (`rm -r lien/` viderait le dossier visé) ; Claude le supprime
-  lui-même, puisque la personne n'a pas toujours de terminal.
+  toutes lettres (ou entiers entre apostrophes ou guillemets, pour un chemin avec une espace),
+  sans « / » final (`rm -r lien/` viderait le dossier visé) ; Claude le supprime lui-même,
+  puisque la personne n'a pas toujours de terminal. Au-delà de 200 000 entrées (le cache de uv
+  grossit), la recherche s'arrête et tout est refusé de même, sauf vider `.cache` et `.venv`
+  (`rm -rf .cache .venv`), qui se refont seuls.
 
   Mise en ligne : la garde admet `git push -u origin <branche>` et `git push` seul (jamais vers
-  `main`, jamais forcé ; seul, seulement hors de `main` et avec `push.default` à `simple` ou
-  `current`), et, de gh, `gh pr create|view|list|status|checks|diff|comment|merge`,
-  `gh repo view` et `gh auth status`, options en liste fermée. `gh pr merge` n'est admis
+  `main`, jamais forcé ; seul, seulement hors de `main`, avec `push.default` à `simple` ou
+  `current`, et sans réglage que git suit avant lui : `remote.<d>.push`, `remote.<d>.mirror`,
+  `branch.<b>.pushRemote`, `remote.pushDefault`, configuration globale comprise), et, de gh,
+  `gh pr create|view|list|status|checks|diff|comment|ready|merge` (`ready` sort une PR du
+  brouillon, que gh ne fusionne pas ; jamais `--undo`), `gh repo view` et `gh auth status`,
+  options en liste fermée. `gh pr merge` n'est admis
   qu'avec `--squash` (et `--delete-branch`), jamais `--admin`, `--auto` ni `--merge`. Tout autre
   gh est refusé : `gh api`, `gh repo delete`, `gh secret`, `gh workflow run`, `gh release`,
   `gh run`, `gh pr edit`...

@@ -1,7 +1,8 @@
 # Contrôle des étapes « Vérifier la demande » et « Récupérer l'app » de .github/workflows/deployer.yml,
 # jouées en local comme sur le runner (bash -e), avec un faux catalogue et un faux git :
 # python3 -I essais/deployer_yml.py. Aussi « Reconnaître une app du socle », le choix du chemin (app du socle
-# ou non) et « Publier » (faux git) : une app actuelle garde exactement son chemin. Sortie 1 s'il y a un écart.
+# ou non), « Dire pourquoi sur la PR » (faux gh) et « Publier » (faux git) : une app actuelle garde exactement
+# son chemin. Sortie 1 s'il y a un écart.
 import json, os, re, shutil, subprocess, sys, tempfile
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -90,8 +91,9 @@ verifier("catalogue : envoi réessayé", bool(re.search(r"for essai in 1 2 3; do
 def reconnaitre(depot, marqueur, fiches):
     """(code, ligne SOCLE= écrite pour les étapes suivantes, résumé) de « Reconnaître une app du socle »."""
     with tempfile.TemporaryDirectory() as d:
-        for sous in ("ws/catalogue", "app"):
+        for sous in ("ws/catalogue", "ws/plateforme", "app"):
             os.makedirs(f"{d}/{sous}")
+        shutil.copy(os.path.join(RACINE, "plateforme/fiche_socle.py"), f"{d}/ws/plateforme/")
         for fichier, contenu in fiches.items():
             open(f"{d}/ws/catalogue/{fichier}.json", "w").write(json.dumps(contenu))
         if marqueur == "dossier":
@@ -138,13 +140,51 @@ verifier("étapes et conditions", [(n, condition(n)[0]) for n in noms], [
     ("Récupérer la plateforme", None), ("Vérifier la demande", None), ("Récupérer l'app", None),
     ("Reconnaître une app du socle", None), ("Chercher des secrets dans le code", None),
     ("Claude prépare l'app", "env.SOCLE != '1'"), ("Installer Python 3.13 (socle)", "env.SOCLE == '1'"),
-    ("Contrôles du socle", "env.SOCLE == '1'"), ("Dire pourquoi sur la PR", "failure() && steps.porte.outcome == 'failure'"),
+    ("Contrôles du socle", "env.SOCLE == '1'"),
+    ("Dire pourquoi sur la PR", "failure() && (steps.reconnaitre.outcome == 'failure' || steps.porte.outcome == 'failure')"),
     ("Vérification indépendante", None), ("Publier", None), ("Attendre la mise en ligne", "env.APP_URL != ''")])
 porte = condition("Contrôles du socle")[1]
 verifier("porte : aucun secret, script partagé, socle de ce dépôt",
          ("secrets." in porte, "env:" in porte, './controler_socle.sh porte "$RUNNER_TEMP/porte" "$DEPOT"' in porte), (False, False, True))
 verifier("porte : aucun secret au niveau du job",
          re.search(r"    env:\n((?:      .*\n)+)    steps:", WORKFLOW).group(1).count("secrets."), 0)
+
+
+verifier("porte : code de controler_socle.sh gardé pour dire pourquoi", ("id: porte" in porte, 'echo "code=$code" >>"$GITHUB_OUTPUT"' in porte), (True, True))
+
+
+# 6. « Dire pourquoi sur la PR » (faux gh, faux jq) : la raison écrite sur la PR fusionnée dépend de la cause. Marqueur
+#    .squelette/ perdu : un dev le remet. Code 1 avec rapport : l'app est à corriger. Autre code, ou rien (délai dépassé),
+#    ou rapport absent : les contrôles ne sont pas allés au bout, rien à corriger dans l'app.
+def dire_pourquoi(sans_marqueur, code, rapport):
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(f"{d}/bin")
+        os.makedirs(f"{d}/tmp/app.git")
+        open(f"{d}/bin/git", "w").write("#!/bin/sh\necho " + "e" * 40 + "\n")
+        open(f"{d}/bin/gh", "w").write(f'#!/bin/sh\ncase "$*" in *"/pulls"*) echo 12 ;; *) cat >{d}/corps.json ;; esac\n')
+        open(f"{d}/bin/jq", "w").write("#!/usr/bin/env python3\nimport json, sys\nprint(json.dumps({'body': open(sys.argv[sys.argv.index('--rawfile') + 2]).read()}))\n")
+        for nom in ("git", "gh", "jq"):
+            os.chmod(f"{d}/bin/{nom}", 0o755)
+        if rapport is not None:
+            open(f"{d}/tmp/rapport.md", "w").write(rapport)
+        env = {"PATH": f"{d}/bin:/usr/bin:/bin", "HOME": d, "DEPOT": "claude-murgat/essai", "RUNNER_TEMP": f"{d}/tmp", "GH_TOKEN": "x",
+               "SANS_MARQUEUR": sans_marqueur, "CODE": code, "GITHUB_STEP_SUMMARY": f"{d}/resume", "GITHUB_SERVER_URL": "https://github.com",
+               "GITHUB_REPOSITORY": "Murgat-Ingenierie/deployer", "GITHUB_RUN_ID": "42"}
+        r = subprocess.run(["bash", "--noprofile", "--norc", "-e", "-c", etape("Dire pourquoi sur la PR")], env=env, capture_output=True,
+                           text=True, timeout=60)
+        corps = json.load(open(f"{d}/corps.json"))["body"] if os.path.exists(f"{d}/corps.json") else ""
+        return r.returncode, corps
+
+
+for titre, args, attendus, absents in (
+        ("marqueur perdu", ("true", "", None), ["le dossier .squelette/ manque", "un dev doit remettre"], ["Corrige"]),
+        ("app à corriger", ("false", "1", "- **statique** : en échec\n"), ["contrôles du socle en échec", "**statique**", "1. Corrige"], ["pas allés au bout"]),
+        ("délai dépassé (aucun code)", ("false", "", None), ["pas allés au bout", "rien à y corriger", "Rien dans l'app"], ["Corrige"]),
+        ("plateforme (code 3)", ("false", "3", "Les contrôles n'ont pas pu aller au bout\n"), ["pas allés au bout", "Les contrôles n'ont pas pu"], ["Corrige"]),
+        ("code 1 sans rapport", ("false", "1", None), ["pas allés au bout"], ["Corrige"])):
+    code, corps = dire_pourquoi(*args)
+    verifier(f"dire pourquoi, {titre}", (code, corps.startswith("<!-- socle-mise-en-ligne -->"), [a for a in attendus if a not in corps],
+                                         [a for a in absents if a in corps]), (0, True, [], []))
 
 
 def publier(socle, fiches=None):

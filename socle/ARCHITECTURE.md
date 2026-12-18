@@ -1447,7 +1447,8 @@ rangée, rendue ou passée à `map`).
 
 Avertissements (non bloquants) : > `avertissement.part` d'un seuil de taille ou de complexité ;
 fichier « sensible » modifié (avec `--fichiers`) : « Rien à ranger ni à déplacer : le fichier
-est à sa place ; un dev relira ce changement avant la mise en ligne. »
+est à sa place ; les contrôles de la plateforme le jugent sur la demande de fusion, et le message
+de commit dit ce qui change. »
 
 Raison de la plupart de ces règles : le code métier peut être maladroit ou piloté par une
 injection de prompt ; chaque détour trouvé devient un refus, et l'exécution (§5.11) double ce qui
@@ -2088,7 +2089,9 @@ d'atteinte : `docs/sessions-claude.md`.
     commande n'écrit que là où Write le pourrait ; ni poussée forcée ou vers `main`, ni
     `--no-verify`, ni changement de la configuration git, ni `pip install`. Mise en ligne :
     `git push -u origin <branche>` et `git push` seul (hors de `main`, `push.default` à `simple`
-    ou `current`) ; de gh, `pr create|view|list|status|checks|diff|comment`,
+    ou `current`, sans `remote.<d>.push`, `remote.<d>.mirror`, `branch.<b>.pushRemote` ni
+    `remote.pushDefault`, qui passent avant lui) ; de gh,
+    `pr create|view|list|status|checks|diff|comment|ready`,
     `pr merge [<n>] --squash [--delete-branch]`, `repo view`, `auth status`, options en liste
     fermée ; tout autre gh est refusé (`api`, `repo delete`, `secret`, `variable`, `workflow`,
     `release`, `run`, `pr edit`, `pr merge --admin`…). Une option n'est lue

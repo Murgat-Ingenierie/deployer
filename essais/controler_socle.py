@@ -2,15 +2,16 @@
 # 1. controler_socle.sh joué avec un faux socle (cadrage.py et controler.sh qui répondent ce qu'on leur
 #    dit ; le faux controler.sh écrit son résumé SOCLE_RESUME avec le vrai socle/outillage/resume.py) :
 #    ordre des étapes, verdict, rapport (texte de l'app seulement dans des blocs de code, taille bornée),
-#    commandes de workflow suspendues, refus d'une amorce à la mise en ligne.
-# 2. .github/workflows/controler.yml : « Récupérer l'app à ce commit » (faux git), l'app chiffrée d'un job à
-#    l'autre, la publication (faux gh) ; aucun secret dans le job qui contrôle. socle-ci.yml : jobs de la
-#    CI du socle recopiés tels quels, témoin par controler_socle.sh. Partout : aucun ${{ }} dans un
-#    script, actions épinglées.
+#    commandes de workflow suspendues, refus d'une amorce à la mise en ligne, échecs de la plateforme (code 3).
+# 2. .github/workflows/controler.yml : « Récupérer l'app à ce commit » (faux git, faux catalogue), la
+#    publication (faux gh, qui peut échouer) ; aucun secret dans l'étape qui contrôle, ni artefact ni sortie
+#    sensible (dépôt public). socle-ci.yml : jobs de la CI du socle recopiés tels quels, témoin par
+#    controler_socle.sh. Partout : aucun ${{ }} dans un script, actions épinglées. alertes.py suit les deux
+#    workflows.
 # 3. APP_URL de verifier.sh : l'hôte commence par le nom de l'app (règle du socle, reglages.py). Avec
 #    SOCLE_PYTHON_ESSAIS=<interpréteur qui a les dépendances du socle>, aussi par socle.reglages lui-même.
 # Sortie 1 s'il y a un écart.
-import base64, json, os, re, shutil, subprocess, sys, tempfile
+import json, os, re, shutil, subprocess, sys, tempfile
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ecarts = []
@@ -174,7 +175,26 @@ verifier("rapport borné : blocs fermés", hors_blocs(rapport, fermes=True), Tru
 code, _, rapport, _ = jouer({"statique": {"code": 1, "sortie": "ÉCHEC Étape statique : en échec : x", "resume_brut": "### Étape statique : x\n\n```text\nouvert"}})
 verifier("résumé ouvert : refermé", (code, "ouvert" in rapport, hors_blocs(rapport, fermes=True)), (1, True, True))
 code, sortie, rapport, appels = jouer({"porte": {"code": 2, "sortie": "Socle invalide : référentiel du socle : illisible"}})
-verifier("porte en erreur : la sortie dit pourquoi", (code, len(appels), "Socle invalide : référentiel" in rapport), (1, 1, True))
+verifier("porte en erreur : la sortie dit pourquoi, pas allés au bout (code 3)", (code, len(appels), "Socle invalide : référentiel" in rapport,
+         sortie.strip().splitlines()[-1].startswith("ERREUR : contrôles du socle pas allés au bout")), (3, 1, True, True))
+
+# 1j. Échecs de la plateforme seulement (outils de CI, docker, référentiel) : code 3, « ERREUR », rien à corriger dans
+#     l'app ; un échec de l'app à côté (constat, autre contrôle) garde le code 1.
+INSTALLATION = {"code": 1, "sortie": "=== Installation des outils de CI ===\npip : réseau coupé\nÉCHEC Étape statique : en échec : installation des outils",
+                "resume": [["Installation des outils de CI", "pip : réseau coupé", None]]}
+DOCKER = {"code": 1, "sortie": "ÉCHEC Docker : docker est indisponible : cette étape lance l'app dans un conteneur."}
+for titre, scenario, attendu in (
+        ("outils de CI impossibles à installer", {"statique": INSTALLATION}, 3),
+        ("docker absent", {"tests": DOCKER, "execution": DOCKER}, 3),
+        ("référentiel du socle impossible à préparer", {"statique": {"code": 1, "sortie": "ÉCHEC Référentiel : scripts/referentiel.py a échoué."}}, 3),
+        ("outils de CI et gitleaks", {"statique": {**INSTALLATION, "sortie": INSTALLATION["sortie"] + " ; gitleaks"}}, 1),
+        ("outils de CI et un constat", {"statique": {**INSTALLATION, "sortie": "app/x.py:1: S11 [bloquant] Interdit. — Pour la personne : Non.\n"
+                                                    + INSTALLATION["sortie"]}}, 1),
+        ("docker absent pour les tests, exécution de l'app en échec", {"tests": DOCKER, "execution": {"code": 1, "sortie": "ÉCHEC Étape execution : en échec : boîte noire"}}, 1)):
+    code, sortie, rapport, _ = jouer(scenario)
+    derniere = sortie.strip().splitlines()[-1]
+    verifier(f"{titre} : code, dernière ligne, rapport", (code, derniere.split(" : ")[0], rapport.startswith("Les contrôles n'ont pas pu aller au bout"),
+             attendu == 3 and "#### À corriger" in rapport), (attendu, "ERREUR" if attendu == 3 else "ECHEC", attendu == 3, False))
 
 # 1h. Usage : mode, dépôt et dossier vérifiés avant tout.
 verifier("usage : mode inconnu", jouer({}, mode="tout")[0], 2)
@@ -207,10 +227,15 @@ def jobs(texte):  # {nom du job : son texte}
     return dict(zip(morceaux[1::2], morceaux[2::2]))
 
 
-def recuperer(depot, pr, commit, tete, squelette):
-    """(code, git appelé, sorties) de « Récupérer l'app à ce commit », avec un faux git."""
+def recuperer(depot, pr, commit, tete, squelette, fiches=None):
+    """(code, git appelé, sorties) de « Récupérer l'app à ce commit », avec un faux git et un faux catalogue."""
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(f"{d}/bin")
+        os.makedirs(f"{d}/ws/catalogue")
+        os.makedirs(f"{d}/ws/plateforme")
+        shutil.copy(os.path.join(RACINE, "plateforme/fiche_socle.py"), f"{d}/ws/plateforme/")
+        for nom, fiche in (fiches or {}).items():
+            open(f"{d}/ws/catalogue/{nom}.json", "w").write(json.dumps(fiche))
         open(f"{d}/bin/git", "w").write(
             f'#!/bin/sh\necho "$@" >>{d}/git.log\n'
             'for a; do last=$a; done\n'
@@ -224,7 +249,8 @@ def recuperer(depot, pr, commit, tete, squelette):
         open(f"{d}/etape.sh", "w").write(etape(CONTROLER, "Récupérer l'app à ce commit"))
         env = {"PATH": f"{d}/bin:/usr/bin:/bin", "HOME": d, "DEPOT": depot, "PR": pr, "COMMIT": commit, "JETON": "x",
                "GITHUB_STEP_SUMMARY": f"{d}/resume", "GITHUB_OUTPUT": f"{d}/sorties", "RUNNER_TEMP": d}
-        r = subprocess.run(["bash", "--noprofile", "--norc", "-e", f"{d}/etape.sh"], env=env, capture_output=True, text=True, timeout=60)
+        r = subprocess.run(["bash", "--noprofile", "--norc", "-e", f"{d}/etape.sh"], cwd=f"{d}/ws", env=env, capture_output=True,
+                           text=True, timeout=60)
         git = open(f"{d}/git.log").read() if os.path.exists(f"{d}/git.log") else ""
         return r.returncode, git, open(f"{d}/sorties").read() if os.path.exists(f"{d}/sorties") else ""
 
@@ -240,13 +266,44 @@ code, git, sorties = recuperer("claude-murgat/essai", "3", C, tete=C, squelette=
 verifier("controler.yml, app sans .squelette : rien à poster", (code, sorties), (0, "socle=\n"))
 code, git, sorties = recuperer("claude-murgat/essai", "3", C, tete=C, squelette=1)
 verifier("controler.yml, app du socle", (code, sorties, "refs/pull/3/head" in git), (0, "socle=1\n", True))
+PUBLIEE = {"essai": {"nom": "essai", "depot": "claude-murgat/essai", "socle": True}, "autre": {"nom": "autre", "depot": "claude-murgat/autre"}}
+code, git, sorties = recuperer("Claude-Murgat/Essai", "3", C, tete=C, squelette=0, fiches=PUBLIEE)
+verifier("controler.yml, app du socle publiée qui perd .squelette : refus dit sur la PR", (code, sorties), (0, "socle=manque\n"))
+code, git, sorties = recuperer("claude-murgat/autre", "3", C, tete=C, squelette=0, fiches=PUBLIEE)
+verifier("controler.yml, app actuelle publiée sans .squelette : rien à poster", (code, sorties), (0, "socle=\n"))
+
+
+def secrets_par_etape(texte):
+    """{nom de l'étape : secrets qu'elle reçoit}, et les secrets posés au niveau du job (texte entre « env: » et « steps: »)."""
+    morceaux = re.split(r"^      - name: (.+)$", texte, flags=re.M)
+    return ({nom: sorted(set(re.findall(r"secrets\.(\w+)", corps))) for nom, corps in zip(morceaux[1::2], morceaux[2::2])},
+            re.findall(r"secrets\.\w+", morceaux[0].split("\n    steps:")[0].split("\njobs:\n", 1)[-1]))
+
 
 par_job = jobs(CONTROLER)
-verifier("controler.yml : trois jobs", sorted(par_job), ["controler", "publier", "recuperer"])
-verifier("controler.yml : aucun secret dans le job qui contrôle", "secrets." in par_job["controler"], False)
-verifier("controler.yml : contrôles par le script partagé", "./controler_socle.sh pr " in par_job["controler"], True)
-verifier("controler.yml : publication sauf annulation (un contrôle sauté ou en échec laisse « erreur »)",
-         "if: ${{ !cancelled() && needs.recuperer.outputs.socle == '1' }}" in par_job["publier"], True)
+verifier("controler.yml : un seul job, comme deployer.yml", sorted(par_job), ["controler"])
+par_etape, au_job = secrets_par_etape(CONTROLER)
+verifier("controler.yml : APPS_TOKEN seulement là où l'on lit l'app et écrit sur la PR, aucun secret au niveau du job",
+         ({n: s for n, s in par_etape.items() if s}, au_job),
+         ({"Récupérer l'app à ce commit": ["APPS_TOKEN"], "Statut « en cours »": ["APPS_TOKEN"], "Commentaire et statut sur la PR": ["APPS_TOKEN"]}, []))
+noms = list(par_etape)
+verifier("controler.yml : ordre des étapes", noms, ["Récupérer la plateforme", "Récupérer l'app à ce commit", "Statut « en cours »",
+                                                    "Installer Python 3.13 (socle)", "Contrôles du socle", "Commentaire et statut sur la PR"])
+# Ce dépôt est public : ni artefact (téléchargeable par tout compte GitHub), ni clé ou contenu de l'app par une sortie
+# (affichée en clair dans le journal dès qu'une étape la reçoit en env:). Seules ces sorties, sans secret, circulent.
+for nom, texte in WORKFLOWS.items():
+    if nom != "socle-ci.yml":
+        verifier(f"{nom} : aucun artefact", re.findall(r"uses: actions/(?:upload|download)-artifact\S*", texte), [])
+    verifier(f"{nom} : seules des sorties sans secret circulent", sorted(set(re.findall(r"(?:steps|needs)\.[\w-]+\.outputs\.([\w-]+)", texte)) - {"socle", "verdict", "code"}), [])
+    verifier(f"{nom} : pas de sortie de job", re.findall(r"^    outputs:", texte, re.M), [])
+verifier("controler.yml : contrôles par le script partagé, sans aucun env", (
+         "./controler_socle.sh pr " in etape(CONTROLER, "Contrôles du socle"), re.search(r"- name: Contrôles du socle\n(?:(?!      - name:).*\n)*?        env:", CONTROLER)),
+         (True, None))
+delais = re.findall(r"timeout-minutes: (\d+)", CONTROLER)
+verifier("controler.yml : délai des contrôles plus court que celui du job (la publication dit encore « pas allés au bout »)",
+         (len(delais), int(delais[1]) + 5 <= int(delais[0])) if len(delais) == 2 else delais, (2, True))
+verifier("controler.yml : publication sauf annulation, aussi après un échec, aussi pour un marqueur qui manque",
+         "if: ${{ !cancelled() && (steps.app.outputs.socle == '1' || steps.app.outputs.socle == 'manque') }}" in CONTROLER, True)
 publier = etape(CONTROLER, "Commentaire et statut sur la PR")
 verifier("controler.yml : commentaire avant statut", publier.index("issues/$PR/comments") < publier.index("statuses/$COMMIT"), True)
 verifier("controler.yml : un seul commentaire mis à jour", "-X PATCH \"repos/$DEPOT/issues/comments/$id\"" in publier, True)
@@ -274,22 +331,9 @@ for nom, texte in WORKFLOWS.items():
     verifier(f"{nom} : aucun ${{{{ }}}} dans un script", [s for s in scripts if "${{" in s], [])
     verifier(f"{nom} : actions épinglées par SHA", [u for u in re.findall(r"uses: (\S+)", texte) if not re.search(r"@[0-9a-f]{40}$", u)], [])
 
-# Passage de l'app chiffrée d'un job à l'autre : aller-retour exact, rien de lisible dans l'artefact.
-with tempfile.TemporaryDirectory() as d:
-    os.makedirs(f"{d}/app/.squelette")
-    open(f"{d}/app/secret-metier.txt", "w").write("texte-de-l-app-en-clair\n")
-    env = {"PATH": "/usr/bin:/bin", "HOME": d, "RUNNER_TEMP": d, "GITHUB_OUTPUT": f"{d}/sorties"}
-    subprocess.run(["bash", "-e", "-c", etape(CONTROLER, "Chiffrer l'app pour le contrôle")], env=env, check=True, timeout=60)
-    cle = open(f"{d}/sorties").read().strip().removeprefix("cle=")
-    verifier("chiffrement : clé tirée au hasard", bool(re.fullmatch(r"[0-9a-f]{64}", cle)), True)
-    verifier("chiffrement : rien de lisible", b"texte-de-l-app" in open(f"{d}/app.chiffre", "rb").read(), False)
-    shutil.rmtree(f"{d}/app")
-    subprocess.run(["bash", "-e", "-c", etape(CONTROLER, "Déchiffrer l'app")], env={**env, "CLE": cle}, check=True, timeout=60)
-    verifier("chiffrement : aller-retour", (open(f"{d}/app/secret-metier.txt").read(), os.path.isdir(f"{d}/app/.squelette"),
-                                           os.path.exists(f"{d}/app.chiffre")), ("texte-de-l-app-en-clair\n", True, False))
-
-# Publication : commentaire (créé, ou mis à jour s'il existe) puis statut ; aucun commentaire pour un
-# premier vert. Faux gh (appels notés) et faux jq (les seules formes employées ici).
+# Publication : commentaire (créé, ou mis à jour s'il existe) puis statut ; aucun commentaire pour un premier vert. Un
+# commentaire qui ne s'écrit pas n'empêche pas le statut ; la run n'échoue que pour un souci de la plateforme (alertes.py).
+# Faux gh (appels notés ; échoue sur les appels qui contiennent FAUX_GH_ECHEC) et faux jq (les seules formes employées ici).
 FAUX_JQ = r"""#!/usr/bin/env python3
 import json, re, sys
 a, valeurs, i = sys.argv[1:], {}, 0
@@ -308,40 +352,76 @@ corps=""
 for x; do [ "$prec" = "--input" ] && corps=$x; prec=$x; done
 [ "$corps" = - ] && corps=$(cat) || { [ -n "$corps" ] && corps=$(cat "$corps"); }
 printf '%s\t%s\n' "$*" "$corps" >>"$FAUX_GH_APPELS"
+if [ -n "$FAUX_GH_ECHEC" ]; then case "$*" in *"$FAUX_GH_ECHEC"*) exit 1 ;; esac; fi
 case "$*" in *"--paginate"*) [ -n "$FAUX_ID" ] && echo "$FAUX_ID" ;; esac
 exit 0
 """
 
 
-def publier_pr(verdict, rapport, existant=""):
+def publier_pr(verdict, rapport, existant="", socle="1", echec=""):
+    """(code, appels à gh sans la lecture des commentaires, corps JSON envoyés, sortie) de l'étape de publication."""
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(f"{d}/bin")
         for nom, texte in (("gh", FAUX_GH), ("jq", FAUX_JQ)):
             open(f"{d}/bin/{nom}", "w").write(texte)
             os.chmod(f"{d}/bin/{nom}", 0o755)
+        if rapport is not None:
+            open(f"{d}/rapport.md", "w", encoding="utf-8").write(rapport)
         env = {"PATH": f"{d}/bin:/usr/bin:/bin", "HOME": d, "RUNNER_TEMP": d, "GITHUB_STEP_SUMMARY": f"{d}/resume",
-               "DEPOT": "claude-murgat/essai", "PR": "7", "COMMIT": C, "GH_TOKEN": "x", "VERDICT": verdict,
-               "RAPPORT": base64.b64encode(rapport.encode()).decode(), "FAUX_GH_APPELS": f"{d}/appels", "FAUX_ID": existant,
+               "DEPOT": "claude-murgat/essai", "PR": "7", "COMMIT": C, "GH_TOKEN": "x", "VERDICT": verdict, "SOCLE": socle,
+               "FAUX_GH_APPELS": f"{d}/appels", "FAUX_ID": existant, "FAUX_GH_ECHEC": echec, "LC_ALL": "C.UTF-8",
                "GITHUB_SERVER_URL": "https://github.com", "GITHUB_REPOSITORY": "Murgat-Ingenierie/deployer", "GITHUB_RUN_ID": "42"}
         r = subprocess.run(["bash", "-e", "-c", etape(CONTROLER, "Commentaire et statut sur la PR")], env=env, capture_output=True,
                            text=True, timeout=60)
-        appels = [l.split("\t", 1) for l in open(f"{d}/appels").read().split("\n") if "\t" in l] if os.path.exists(f"{d}/appels") else []
-        return r.returncode, [(a.split()[1] if a.split()[1] != "-X" else "PATCH " + a.split()[3]) for a, _ in appels if "--paginate" not in a], \
-            [json.loads(c) for a, c in appels if c.startswith("{")]
+        appels = [l.split("\t", 1) for l in open(f"{d}/appels", encoding="utf-8").read().split("\n") if "\t" in l] if os.path.exists(f"{d}/appels") else []
+        return (r.returncode, [(a.split()[1] if a.split()[1] != "-X" else "PATCH " + a.split()[3]) for a, _ in appels if "--paginate" not in a],
+                [json.loads(c) for a, c in appels if c.startswith("{")], r.stdout)
 
 
-code, appels, corps = publier_pr("rouge", "- **tests** : en échec\n")
-verifier("publication rouge : commentaire puis statut", (code, appels), (0, ["repos/claude-murgat/essai/issues/7/comments", f"repos/claude-murgat/essai/statuses/{C}"]))
+COMMENTAIRES, STATUT = "repos/claude-murgat/essai/issues/7/comments", f"repos/claude-murgat/essai/statuses/{C}"
+code, appels, corps, _ = publier_pr("rouge", "- **tests** : en échec\n")
+verifier("publication rouge : commentaire puis statut, run réussie (l'app est à corriger, pas la plateforme)", (code, appels), (0, [COMMENTAIRES, STATUT]))
 verifier("publication rouge : marqueur, rapport, statut en échec", (corps[0]["body"].startswith("<!-- socle-controles -->"), "**tests**" in corps[0]["body"],
          "Quoi faire" in corps[0]["body"], corps[1]["state"], corps[1]["context"], corps[1]["target_url"]),
          (True, True, True, "failure", "socle / contrôles", "https://github.com/Murgat-Ingenierie/deployer/actions/runs/42"))
-verifier("publication rouge : statut court", len(corps[1]["description"]) <= 140, True)
-code, appels, corps = publier_pr("vert", "Tous passés.\n")
-verifier("premier vert : statut seul", (code, appels, corps[-1]["state"]), (0, [f"repos/claude-murgat/essai/statuses/{C}"], "success"))
-code, appels, corps = publier_pr("vert", "Tous passés.\n", existant="123")
+code, appels, corps, _ = publier_pr("vert", "Tous passés.\n")
+verifier("premier vert : statut seul", (code, appels, corps[-1]["state"]), (0, [STATUT], "success"))
+code, appels, corps, _ = publier_pr("vert", "Tous passés.\n", existant="123")
 verifier("vert après rouge : commentaire mis à jour", (appels[0], corps[0]["body"].count("gh pr merge --squash --delete-branch")), ("PATCH repos/claude-murgat/essai/issues/comments/123", 1))
-code, appels, corps = publier_pr("", "")
-verifier("contrôles pas allés au bout : erreur dite", (code, corps[-1]["state"], "pas pu aller au bout" in corps[0]["body"]), (0, "error", True))
+code, appels, corps, _ = publier_pr("", None)
+verifier("contrôles pas allés au bout (délai, étape en échec) : erreur dite, run en échec (alertes.py)",
+         (code, corps[-1]["state"], "pas pu aller au bout" in corps[0]["body"]), (1, "error", True))
+code, appels, corps, _ = publier_pr("", None, socle="manque")
+verifier("app du socle sans .squelette : statut en échec qui le dit, run réussie", (code, appels, corps[-1]["state"], ".squelette/" in corps[0]["body"],
+         ".squelette/" in corps[-1]["description"]), (0, [COMMENTAIRES, STATUT], "failure", True, True))
+# Un commentaire qui ne s'écrit pas (jeton sans « Pull requests », GitHub en panne) : le statut est quand même posé, jamais
+# « en cours » laissé en plan ; un rouge sans sa raison devient « erreur » (à relancer), et la run échoue (alertes.py).
+for titre, echec, existant in (("commentaire non posé", "issues/7/comments --input", ""), ("commentaire non mis à jour", "PATCH", "123"),
+                               ("commentaires illisibles", "--paginate", "")):
+    code, appels, corps, sortie = publier_pr("rouge", "- **tests** : en échec\n", existant=existant, echec=echec)
+    verifier(f"{titre} : statut posé quand même, « erreur », run en échec", (code, appels[-1], corps[-1]["state"], "::warning::" in sortie), (1, STATUT, "error", True))
+code, appels, corps, sortie = publier_pr("vert", "Tous passés.\n", existant="123", echec="PATCH")
+verifier("vert, ancien commentaire non mis à jour : statut réussi quand même", (code, corps[-1]["state"], "::warning::" in sortie), (0, "success", True))
+code, appels, corps, sortie = publier_pr("rouge", "- **tests** : en échec\n", echec="statuses")
+verifier("statut impossible à poser : run en échec, raison dite", (code, "::error::" in sortie), (1, True))
+for verdict, socle in (("rouge", "1"), ("vert", "1"), ("", "1"), ("", "manque")):
+    _, _, corps, _ = publier_pr(verdict, "x\n", socle=socle, echec="issues/7/comments --input")
+    verifier(f"statut court ({verdict or 'erreur'}, {socle})", len(corps[-1]["description"]) <= 140, True)
+# Rapport de 55 000 caractères de 4 octets (220 ko) : lu dans un fichier, jamais dans une variable d'environnement (128 Kio au plus).
+code, appels, corps, _ = publier_pr("rouge", "😀" * 55000)
+verifier("rapport de 220 ko : commentaire posé en entier", (code, corps[0]["body"].count("😀")), (0, 55000))
+
+# alertes.py prévient support-dev des runs en échec de deployer.yml et de controler.yml (souci de la plateforme), et
+# reconnaît le nom de leurs runs.
+import ast  # noqa: E402
+ALERTES = open(os.path.join(RACINE, "plateforme/alertes.py"), encoding="utf-8").read()
+suivis = next((ast.literal_eval(n.value) for n in ast.walk(ast.parse(ALERTES)) if isinstance(n, ast.Assign)
+               and any(isinstance(c, ast.Name) and c.id == "WORKFLOWS_SUIVIS" for c in n.targets)), {})
+verifier("alertes.py : workflows suivis", sorted(suivis), ["controler.yml", "deployer.yml"])
+for workflow, titre in (("deployer.yml", "Déployer claude-murgat/essai"), ("controler.yml", "Contrôler claude-murgat/essai#7")):
+    nom_de_run = re.search(r"^run-name: (.+)$", WORKFLOWS[workflow], re.M).group(1)
+    verifier(f"alertes.py : nom de run de {workflow}", (nom_de_run.replace("${{ inputs.depot }}", "claude-murgat/essai").replace("${{ inputs.pr }}", "7"),
+             bool(re.match(suivis.get(workflow, ("^$",))[0], titre))), (titre, True))
 
 # --- 3. APP_URL de verifier.sh --------------------------------------------------------------------------
 

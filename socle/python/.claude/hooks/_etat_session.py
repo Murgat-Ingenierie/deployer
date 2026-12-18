@@ -117,8 +117,9 @@ NOMS_CHARGES = frozenset({"claude.md", "claude.local.md", ".claude"})
 PARCOURS_MAX = 200_000  # entrées lues au plus ; au-delà, l'app est signalée comme trop grosse
 TROP_GROS = (
     "Plus de {maximum} fichiers dans l'app : la recherche de consignes de Claude cachées s'est "
-    "arrêtée. Videz les dossiers de données d'essai (donnees/, data/) et le cache de uv (rm -rf "
-    ".cache, il se refait seul), ou prévenez un dev."
+    "arrêtée. Le cache de uv et l'environnement se refont seuls : Claude peut les vider (rm -rf "
+    ".cache .venv), seule commande permise d'ici là. Si ça ne suffit pas, videz les dossiers de "
+    "données d'essai (donnees/, data/), ou prévenez un dev."
 )
 # Détours de git : objets lus ailleurs, distants à l'ancienne (fichiers que git lit quand
 # .git/config ne définit pas l'URL du distant). Un .git/branches/ vide est posé par git init.
@@ -291,10 +292,14 @@ def consignes_imbriquees(racine: Path = RACINE) -> list[str]:
 
 
 def chemins_hors_place(racine: Path = RACINE) -> list[str]:
-    """Chemins signalés (consignes et liens), relatifs à la racine : ceux que la garde laisse
-    supprimer à Claude, et eux seuls, tant qu'ils sont là."""
+    """Chemins, relatifs à la racine, que la garde laisse supprimer à Claude, et eux seuls, tant
+    qu'il y a une alerte : ceux signalés (consignes et liens) ; pour une app trop grosse pour être
+    parcourue, les dossiers d'outils de la racine (.cache, .venv), qui se refont seuls
+    (TROP_GROS)."""
     trouve = hors_place(racine)
-    return [] if trouve is None else [*trouve[0], *(chemin for chemin, _ in trouve[1])]
+    if trouve is None:
+        return sorted(DOSSIERS_OUTILS)
+    return [*trouve[0], *(chemin for chemin, _ in trouve[1])]
 
 
 def alertes_git() -> tuple[list[str], bool]:

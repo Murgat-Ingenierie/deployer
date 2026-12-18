@@ -2,6 +2,8 @@
 # - app en ligne : sa première publication seulement (les mises à jour restent silencieuses) ;
 # - déploiement en échec : sur GitHub (secret, vérification…) ou sur le serveur (construction,
 #   démarrage…), avec la raison exacte (champ detail) et les liens (détail, code, tableau) ;
+# - contrôles d'une PR (controler.yml) pas allés au bout : dépôt illisible, délai, statut ou commentaire
+#   non écrit (une app à corriger ne fait pas échouer la run : son statut rouge est sur la PR) ;
 # Lancé par synchro.sh à chaque passage, en root. Chaque événement n'est annoncé qu'une fois ; un
 # échec qui se répète à chaque passage aussi. Rien sans /etc/deployer/secrets/chat.env.
 import json, os, re, subprocess, sys, time, urllib.error, urllib.request
@@ -115,9 +117,15 @@ for ligne in lignes:
         if raison:
             echec(m.group(1), raison, detail=m.group(2))
 
-# 2. Déploiements en échec sur GitHub (avant d'arriver au serveur).
+# 2. Runs en échec sur GitHub : déploiements (avant d'arriver au serveur), contrôles d'une PR.
 jeton = lire_env(f"{SECRETS}/tableau.env").get("GITHUB_TOKEN", "")
-ETAPES = {"Récupérer l'app": "depot", "Chercher des secrets dans le code": "secret", "Vérification indépendante": "verification"}
+ETAPES = {"Récupérer l'app": "depot", "Récupérer l'app à ce commit": "depot", "Chercher des secrets dans le code": "secret",
+          "Vérification indépendante": "verification"}
+# Workflows dont les runs en échec sont annoncées : (motif de leur nom de run, début du détail).
+WORKFLOWS_SUIVIS = {
+    "deployer.yml": (r"Déployer ([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)", ""),
+    "controler.yml": (r"Contrôler ([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)#([0-9]+)", "contrôles de la PR #{pr} pas allés au bout : "),
+}
 if jeton:
     def api(chemin):
         requete = urllib.request.Request(f"https://api.github.com/repos/{DEPOT_PLATEFORME}/{chemin}",
@@ -138,30 +146,32 @@ if jeton:
         return next((l.split("##[error]", 1)[1] for l in journal.splitlines()
                      if "##[error]" in l and "Process completed with exit code" not in l), "")
     try:
-        for run in api("actions/workflows/deployer.yml/runs?status=failure&per_page=10")["workflow_runs"]:
-            if run["id"] in etat["runs"] or time.time() - time.mktime(time.strptime(run["created_at"], "%Y-%m-%dT%H:%M:%SZ")) > 86400:
-                continue
-            etat["runs"] = (etat["runs"] + [run["id"]])[-50:]
-            m = re.match(r"Déployer ([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)", run.get("display_title", ""))
-            nom = re.sub(r"[^a-z0-9-]", "-", m.group(2).lower()).strip("-")[:41] if m else ""
-            if not re.fullmatch(NOM, nom):
-                continue
-            jobs = api(f"actions/runs/{run['id']}/jobs")["jobs"]
-            etapes = [e["name"] for j in jobs for e in j.get("steps", []) if e.get("conclusion") == "failure"]
-            if etapes == ["Attendre la mise en ligne"]:
-                continue  # le serveur annonce lui-même pourquoi il n'a pas publié (construction, démarrage…)
-            raison = next((ETAPES[e] for e in etapes if e in ETAPES), "autre")
-            try:
-                detail = next((d for j in jobs if (d := raison_exacte(j["id"]))), "")
-            except (urllib.error.URLError, OSError) as e:
-                detail = ""
-            detail = detail or (f"échec à l'étape « {etapes[0]} »" if etapes else "")
-            f = fiche(nom)
-            envoyer({"event": "echec", "app": nom, "reason": raison, **({"detail": court(detail)} if detail else {}),
-                     **(liens(nom, f) if f.get("nom") else {}), "detailUrl": run["html_url"],
-                     "repoUrl": f"https://github.com/{m.group(1)}/{m.group(2)}"})
+        for workflow, (motif, debut) in WORKFLOWS_SUIVIS.items():
+            for run in api(f"actions/workflows/{workflow}/runs?status=failure&per_page=10")["workflow_runs"]:
+                if run["id"] in etat["runs"] or time.time() - time.mktime(time.strptime(run["created_at"], "%Y-%m-%dT%H:%M:%SZ")) > 86400:
+                    continue
+                etat["runs"] = (etat["runs"] + [run["id"]])[-50:]
+                m = re.match(motif, run.get("display_title", ""))
+                nom = re.sub(r"[^a-z0-9-]", "-", m.group(2).lower()).strip("-")[:41] if m else ""
+                if not re.fullmatch(NOM, nom):
+                    continue
+                jobs = api(f"actions/runs/{run['id']}/jobs")["jobs"]
+                etapes = [e["name"] for j in jobs for e in j.get("steps", []) if e.get("conclusion") == "failure"]
+                if etapes == ["Attendre la mise en ligne"]:
+                    continue  # le serveur annonce lui-même pourquoi il n'a pas publié (construction, démarrage…)
+                raison = next((ETAPES[e] for e in etapes if e in ETAPES), "autre")
+                try:
+                    detail = next((d for j in jobs if (d := raison_exacte(j["id"]))), "")
+                except (urllib.error.URLError, OSError) as e:
+                    detail = ""
+                detail = detail or (f"échec à l'étape « {etapes[0]} »" if etapes else "")
+                detail = debut.format(pr=m.group(3)) + detail if debut else detail
+                f = fiche(nom)
+                envoyer({"event": "echec", "app": nom, "reason": raison, **({"detail": court(detail)} if detail else {}),
+                         **(liens(nom, f) if f.get("nom") else {}), "detailUrl": run["html_url"],
+                         "repoUrl": f"https://github.com/{m.group(1)}/{m.group(2)}"})
     except (urllib.error.URLError, OSError, ValueError, KeyError) as e:
-        print(f"alertes : déploiements GitHub illisibles ({e})", flush=True)
+        print(f"alertes : runs GitHub illisibles ({e})", flush=True)
 
 etat["annonces"] = {n: v for n, v in etat["annonces"].items() if os.path.exists(f"{RACINE}/catalogue/{n}.json")}
 with open(f"{ETAT}.tmp", "w") as f:

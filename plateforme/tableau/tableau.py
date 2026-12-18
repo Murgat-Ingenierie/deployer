@@ -112,7 +112,9 @@ def depot_fusionne(evenement, charge):
 
 def pr_a_controler(evenement, charge):
     """(dépôt, numéro, commit de tête) d'une PR ouverte, mise à jour ou rouverte vers la branche principale,
-    d'après un webhook signé ; sinon None. Ce n'est qu'un signal : controler.yml revérifie sur GitHub que ce
+    depuis une branche du dépôt lui-même, d'après un webhook signé ; sinon None. Une PR venue d'un fork (dépôt
+    public : n'importe quel compte peut en ouvrir) ne lance rien : seul qui peut pousser dans le dépôt, donc
+    fusionner, fait tourner les contrôles. Ce n'est qu'un signal : controler.yml revérifie sur GitHub que ce
     commit est bien la tête de la PR, et ne contrôle qu'une app faite avec le socle."""
     if evenement != "pull_request" or not isinstance(charge, dict) or charge.get("action") not in ("opened", "synchronize", "reopened"):
         return None
@@ -122,6 +124,9 @@ def pr_a_controler(evenement, charge):
     if pr.get("state") != "open" or pr["base"].get("ref") != depot.get("default_branch"):
         return None
     nom, numero, tete = depot.get("full_name"), pr.get("number"), pr["head"].get("sha")
+    source = pr["head"].get("repo")  # None : fork supprimé
+    if not isinstance(source, dict) or not isinstance(nom, str) or str(source.get("full_name") or "").lower() != nom.lower():
+        return None
     if not (isinstance(nom, str) and re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*", nom)
             and type(numero) is int and 0 < numero < 10**7 and isinstance(tete, str) and re.fullmatch(r"[0-9a-f]{40}", tete)):
         return None

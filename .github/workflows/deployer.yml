@@ -97,25 +97,14 @@ jobs:
           echo "APP=$app" >>"$GITHUB_ENV"
 
       - name: Reconnaître une app du socle
+        id: reconnaitre
         # Marqueur : .squelette/ à la racine (dossier, fichier ou lien : la porte refuse ensuite tout ce qui
         # n'est pas le socle). Une app publiée comme app du socle (« socle » dans sa fiche) le reste : sans
-        # le marqueur, elle sortirait des contrôles du socle.
+        # le marqueur, elle sortirait des contrôles du socle (raison écrite aussi sur la PR fusionnée).
         run: |
           socle=""
           if [ -e "$APP/.squelette" ] || [ -L "$APP/.squelette" ]; then socle=1; fi
-          deja=$(python3 -I - <<'PY'
-          import glob, json, os
-          depot = os.environ["DEPOT"].lower()
-          for chemin in sorted(glob.glob("catalogue/*.json")):
-              try:
-                  fiche = json.load(open(chemin))
-              except (OSError, ValueError):
-                  continue
-              if isinstance(fiche, dict) and str(fiche.get("depot") or "").lower() == depot and fiche.get("socle") is True:
-                  print(fiche.get("nom") or os.path.basename(chemin)[:-5])
-                  break
-          PY
-          )
+          deja=$(python3 -I plateforme/fiche_socle.py "$DEPOT")
           if [ -n "$deja" ] && [ -z "$socle" ]; then
             raison="« $deja » est une app faite avec le socle : son dépôt doit garder le dossier .squelette/ à sa racine. Le remettre (par une PR), puis relancer."
             echo "::error::$raison"; echo "## $raison" >>"$GITHUB_STEP_SUMMARY"; exit 1
@@ -164,11 +153,16 @@ jobs:
         timeout-minutes: 25
         # Aucun secret ici : le code de l'app tourne (dans des conteneurs). Socle de ce dépôt, jamais celui
         # de l'app ; sur une copie du commit à publier, avec son historique (gitleaks le parcourt aussi).
+        # Code de controler_socle.sh gardé pour « Dire pourquoi sur la PR » : 1, l'app est à corriger ; autre
+        # chose (ou rien : délai dépassé), les contrôles ne sont pas allés au bout.
         run: |
           cp -a "$APP" "$RUNNER_TEMP/porte"
           cp -a "$RUNNER_TEMP/app.git" "$RUNNER_TEMP/porte/.git"
           set -o pipefail
-          if ! ./controler_socle.sh porte "$RUNNER_TEMP/porte" "$DEPOT" "$RUNNER_TEMP/rapport.md" | tee "$RUNNER_TEMP/porte.txt"; then
+          code=0
+          ./controler_socle.sh porte "$RUNNER_TEMP/porte" "$DEPOT" "$RUNNER_TEMP/rapport.md" | tee "$RUNNER_TEMP/porte.txt" || code=$?
+          echo "code=$code" >>"$GITHUB_OUTPUT"
+          if [ "$code" != 0 ]; then
             raison=$(tail -n 1 "$RUNNER_TEMP/porte.txt")
             echo "::error::${raison//%/%25} ; rien n'est publié (détail dans le résumé et sur la PR fusionnée)"
             { echo "## Contrôles du socle en échec : rien n'est publié"; echo; cat "$RUNNER_TEMP/rapport.md" 2>/dev/null; } >>"$GITHUB_STEP_SUMMARY"
@@ -177,9 +171,11 @@ jobs:
           { echo "## Contrôles du socle"; echo; cat "$RUNNER_TEMP/rapport.md"; } >>"$GITHUB_STEP_SUMMARY"
 
       - name: Dire pourquoi sur la PR
-        if: failure() && steps.porte.outcome == 'failure'
+        if: failure() && (steps.reconnaitre.outcome == 'failure' || steps.porte.outcome == 'failure')
         env:
           GH_TOKEN: ${{ secrets.APPS_TOKEN }}
+          SANS_MARQUEUR: ${{ steps.reconnaitre.outcome == 'failure' }}
+          CODE: ${{ steps.porte.outputs.code }}
         run: |
           # La PR fusionnée qui a amené ce commit (squash : le commit de fusion est relié à sa PR).
           commit=$(git --git-dir="$RUNNER_TEMP/app.git" rev-parse HEAD)
@@ -189,19 +185,48 @@ jobs:
             exit 0
           fi
           run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          rapport="$RUNNER_TEMP/rapport.md"
+          # Trois causes : le marqueur du socle a disparu ; l'app est à corriger (code 1, rapport écrit) ; ou
+          # les contrôles ne sont pas allés au bout (délai dépassé, souci de la plateforme) : rien à corriger.
+          if [ "$SANS_MARQUEUR" = true ]; then
+            cause=marqueur titre="le dossier .squelette/ manque"
+          elif [ "$CODE" = 1 ] && [ -s "$rapport" ]; then
+            cause=app titre="contrôles du socle en échec"
+          else
+            cause=plateforme titre="contrôles du socle pas allés au bout"
+          fi
           {
             echo "<!-- socle-mise-en-ligne -->"
-            echo "## Mise en ligne refusée : contrôles du socle en échec"
+            echo "## Mise en ligne refusée : $titre"
             echo
             echo "Commit \`${commit:0:12}\`, fusionné par cette PR : il n'est pas mis en ligne (une version déjà en ligne y reste). [Détail de la vérification]($run)"
             echo
-            cat "$RUNNER_TEMP/rapport.md" 2>/dev/null || echo "(rapport absent : voir le détail de la vérification)"
-            echo
-            echo "### Quoi faire"
-            echo
-            echo "1. Corrige ces points dans l'app (« make verifier » montre les mêmes constats sur ton poste)."
-            echo "2. Ouvre une nouvelle PR avec la correction : les contrôles du socle y tournent tout seuls."
-            echo "3. Quand le statut « socle / contrôles » de la nouvelle PR est vert, fusionne-la (\`gh pr merge --squash --delete-branch\`) : la mise en ligne repart."
+            case "$cause" in
+              marqueur)
+                echo "Cette app est publiée comme app faite avec le socle : son dépôt doit garder le dossier \`.squelette/\` à sa racine, tel que le socle l'a posé. Ce commit ne l'a plus."
+                echo
+                echo "### Quoi faire"
+                echo
+                echo "Ne fusionne rien d'autre d'ici là : dis à la personne qu'un dev doit remettre le dossier \`.squelette/\` de l'app (il est dans l'historique de \`main\`). La mise en ligne repart avec la PR qui le remet."
+                ;;
+              app)
+                cat "$rapport"
+                echo
+                echo "### Quoi faire"
+                echo
+                echo "1. Corrige ces points dans l'app (« make verifier » montre les mêmes constats sur ton poste)."
+                echo "2. Ouvre une nouvelle PR avec la correction : les contrôles du socle y tournent tout seuls."
+                echo "3. Quand le statut « socle / contrôles » de la nouvelle PR est vert, fusionne-la (\`gh pr merge --squash --delete-branch\`) : la mise en ligne repart."
+                ;;
+              plateforme)
+                echo "Les contrôles n'ont pas pu aller au bout (délai dépassé, ou souci de la plateforme) : rien n'indique un défaut de l'app, il n'y a rien à y corriger."
+                if [ -s "$rapport" ]; then echo; cat "$rapport"; fi
+                echo
+                echo "### Quoi faire"
+                echo
+                echo "Rien dans l'app. La personne qui gère l'app est prévenue : un administrateur relance la mise en ligne de ce commit depuis le tableau. Si ça recommence, transmets-lui le lien ci-dessus."
+                ;;
+            esac
           } >"$RUNNER_TEMP/commentaire.md"
           jq -n --rawfile body "$RUNNER_TEMP/commentaire.md" '{body: $body}' |
             gh api "repos/$DEPOT/issues/$pr/comments" --input - >/dev/null
