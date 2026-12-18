@@ -205,8 +205,8 @@ par_job = jobs(CONTROLER)
 verifier("controler.yml : trois jobs", sorted(par_job), ["controler", "publier", "recuperer"])
 verifier("controler.yml : aucun secret dans le job qui contrôle", "secrets." in par_job["controler"], False)
 verifier("controler.yml : contrôles par le script partagé", "./controler_socle.sh pr " in par_job["controler"], True)
-verifier("controler.yml : publication seulement après un vrai verdict (pas après une annulation)",
-         "needs.controler.result == 'success' || needs.controler.result == 'failure'" in par_job["publier"], True)
+verifier("controler.yml : publication sauf annulation (un contrôle sauté ou en échec laisse « erreur »)",
+         "if: ${{ !cancelled() && needs.recuperer.outputs.socle == '1' }}" in par_job["publier"], True)
 publier = etape(CONTROLER, "Commentaire et statut sur la PR")
 verifier("controler.yml : commentaire avant statut", publier.index("issues/$PR/comments") < publier.index("statuses/$COMMIT"), True)
 verifier("controler.yml : un seul commentaire mis à jour", "-X PATCH \"repos/$DEPOT/issues/comments/$id\"" in publier, True)

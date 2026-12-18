@@ -161,8 +161,9 @@ jobs:
 
   publier:
     needs: [recuperer, controler]
-    # Annulé (commit plus récent sur la PR) : rien à dire, les contrôles suivants s'en chargent.
-    if: always() && needs.recuperer.outputs.socle == '1' && (needs.controler.result == 'success' || needs.controler.result == 'failure')
+    # Run annulée (commit plus récent sur la PR) : rien à dire, les contrôles suivants s'en chargent. Un
+    # contrôle qui n'a pas pu tourner (job en échec ou sauté) laisse un statut « erreur », jamais « en cours ».
+    if: ${{ !cancelled() && needs.recuperer.outputs.socle == '1' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
