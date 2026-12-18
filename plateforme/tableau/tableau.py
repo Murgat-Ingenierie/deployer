@@ -110,6 +110,37 @@ def depot_fusionne(evenement, charge):
     return nom if isinstance(nom, str) and re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", nom) else None
 
 
+def pr_a_controler(evenement, charge):
+    """(dépôt, numéro, commit de tête) d'une PR ouverte, mise à jour ou rouverte vers la branche principale,
+    d'après un webhook signé ; sinon None. Ce n'est qu'un signal : controler.yml revérifie sur GitHub que ce
+    commit est bien la tête de la PR, et ne contrôle qu'une app faite avec le socle."""
+    if evenement != "pull_request" or not isinstance(charge, dict) or charge.get("action") not in ("opened", "synchronize", "reopened"):
+        return None
+    pr, depot = charge.get("pull_request"), charge.get("repository")
+    if not isinstance(pr, dict) or not isinstance(depot, dict) or not isinstance(pr.get("base"), dict) or not isinstance(pr.get("head"), dict):
+        return None
+    if pr.get("state") != "open" or pr["base"].get("ref") != depot.get("default_branch"):
+        return None
+    nom, numero, tete = depot.get("full_name"), pr.get("number"), pr["head"].get("sha")
+    if not (isinstance(nom, str) and re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*", nom)
+            and type(numero) is int and 0 < numero < 10**7 and isinstance(tete, str) and re.fullmatch(r"[0-9a-f]{40}", tete)):
+        return None
+    return nom, numero, tete
+
+
+def depot_suivi(etat, depot):
+    """Les PR de ce dépôt se contrôlent-elles ? Oui pour une app publiée (comme pour les fusions), et pour un
+    dépôt d'un compte de DEPOTS_OUVERTS que le serveur sait lire (relevé d'etat.py, depots.json) : une
+    nouvelle app, pas encore publiée. Pas pour le dépôt d'une app supprimée (seul un administrateur la
+    republie)."""
+    d = depot.lower()
+    if any(isinstance(a, dict) and str(a.get("depot") or "").lower() == d for a in etat.get("apps") or []):
+        return True
+    if d in {str(x).lower() for x in etat.get("depots_retires") or []}:
+        return False
+    return d.split("/", 1)[0] in DEPOTS_OUVERTS and d in {str(x).lower() for x in etat.get("depots") or []}
+
+
 def refus_version(app, commit, admin, forcer):
     """Mise à jour d'une app publiée : None si ce commit peut partir, sinon la raison du refus.
     Redéployer la version en ligne reste permis. Sinon, seule part la nouvelle version que montre le
@@ -453,7 +484,8 @@ class Tableau(SimpleHTTPRequestHandler):
     def github(self):
         """Webhook de la GitHub App : une PR fusionnée dans la branche principale d'une app publiée fait
         vérifier sa nouvelle version tout de suite (demandes.py lance surveiller.py), qui part alors en
-        ligne si elle est prête. Rien d'autre n'est cru du message, signé par GitHub."""
+        ligne si elle est prête ; une PR ouverte ou mise à jour vers elle fait passer les contrôles du socle
+        sur son dernier commit (controler.yml). Rien d'autre n'est cru du message, signé par GitHub."""
         try:
             longueur = int(self.headers.get("Content-Length") or 0)
         except ValueError:
@@ -469,9 +501,12 @@ class Tableau(SimpleHTTPRequestHandler):
         if evenement == "ping":
             return self.json(200, {"ok": True})
         try:
-            depot = depot_fusionne(evenement, json.loads(corps))
+            charge = json.loads(corps)
         except ValueError:
             return self.json(400, {"erreur": "message illisible"})
+        if pr := pr_a_controler(evenement, charge):
+            return self.controler_pr(*pr)
+        depot = depot_fusionne(evenement, charge)
         if not depot:
             return self.json(202, {"ok": True, "suite": "rien à faire"})
         try:
@@ -487,6 +522,20 @@ class Tableau(SimpleHTTPRequestHandler):
             return self.json(500, {"erreur": "demande non enregistrée"})
         print(f"GitHub : PR fusionnée sur {depot}, vérification de {app['nom']} demandée", flush=True)
         return self.json(202, {"ok": True, "suite": f"vérification de {app['nom']}"})
+
+    def controler_pr(self, depot, numero, commit):
+        """Contrôles du socle sur le dernier commit d'une PR (controler.yml), pour un dépôt suivi ; le
+        workflow ne fait rien pour une app qui n'est pas faite avec le socle."""
+        try:
+            suivi = depot_suivi(lire_etat(), depot)
+        except (AttributeError, TypeError):
+            return self.json(503, {"erreur": "état des apps indisponible"})
+        if not suivi:
+            return self.json(202, {"ok": True, "suite": "dépôt non suivi"})
+        if erreur := self.lancer("controler.yml", {"depot": depot, "pr": str(numero), "commit": commit}):
+            return erreur
+        print(f"GitHub : PR #{numero} sur {depot} ({commit[:12]}), contrôles du socle demandés", flush=True)
+        return self.json(202, {"ok": True, "suite": f"contrôles de la PR #{numero}"})
 
     def do_POST(self):
         if self.path == "/github":  # GitHub, sans Keycloak : signature vérifiée (github())

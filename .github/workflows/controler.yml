@@ -1,0 +1,225 @@
+# Contrôles du socle sur une PR, avant sa fusion. Lancé par le tableau (webhook de la GitHub App des
+# dépôts d'apps : PR ouverte, mise à jour ou rouverte vers la branche principale), ou à la main depuis
+# Actions. Pour une app faite avec le socle (dossier .squelette/ à sa racine) : les mêmes contrôles que la
+# porte de la mise en ligne (controler_socle.sh, socle de ce dépôt), puis un statut « socle / contrôles »
+# sur le commit et un commentaire sur la PR qui dit quoi corriger. Rien n'est posté pour une autre app.
+# Trois jobs : récupérer (APPS_TOKEN, lecture), contrôler (aucun secret : le code de l'app y tourne, dans
+# des conteneurs), publier (APPS_TOKEN : statut et commentaire). L'app passe du premier au deuxième par un
+# artefact chiffré (ce dépôt est public) ; la clé, tirée au hasard, passe par une sortie de job.
+name: Contrôler une PR
+run-name: Contrôler ${{ inputs.depot }}#${{ inputs.pr }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      depot:
+        description: "Dépôt GitHub de l'app (exemple : claude-murgat/heure-beaufort)"
+        required: true
+        type: string
+      pr:
+        description: "Numéro de la PR"
+        required: true
+        type: string
+      commit:
+        description: "Dernier commit de la PR : SHA complet (40 caractères)"
+        required: true
+        type: string
+
+# Une poussée de plus sur la PR annule les contrôles du commit d'avant : seul le dernier compte, et un
+# résultat ancien n'écrase jamais le commentaire d'un plus récent.
+concurrency:
+  group: controler-${{ inputs.depot }}-${{ inputs.pr }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  recuperer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    outputs:
+      socle: ${{ steps.app.outputs.socle }}
+      cle: ${{ steps.paquet.outputs.cle }}
+    env:
+      DEPOT: ${{ inputs.depot }}
+      PR: ${{ inputs.pr }}
+      COMMIT: ${{ inputs.commit }}
+    steps:
+      - name: Récupérer l'app à ce commit
+        id: app
+        env:
+          JETON: ${{ secrets.APPS_TOKEN }}
+        run: |
+          if ! [[ "$DEPOT" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*$ && "$PR" =~ ^[1-9][0-9]{0,6}$ && "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Demande invalide : dépôt (propriétaire/nom), numéro de PR et commit (SHA complet, 40 caractères) attendus"
+            exit 1
+          fi
+          app="$RUNNER_TEMP/app"
+          auth="http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$JETON" | base64 -w0)"
+          git -c "$auth" clone -q --no-checkout "https://github.com/$DEPOT.git" "$app" ||
+            { echo "::error::Dépôt introuvable ou inaccessible : $DEPOT"; exit 1; }
+          git -C "$app" -c "$auth" fetch -q origin "+refs/pull/$PR/head:refs/remotes/origin/pr-$PR" ||
+            { echo "::error::PR #$PR introuvable sur $DEPOT"; exit 1; }
+          # Un commit plus récent sur la PR a ses propres contrôles (webhook) : rien à dire pour celui-ci.
+          if [ "$(git -C "$app" rev-parse "refs/remotes/origin/pr-$PR")" != "$COMMIT" ]; then
+            echo "## La PR #$PR a reçu un commit plus récent : ses contrôles partent de leur côté." >>"$GITHUB_STEP_SUMMARY"
+            echo "socle=" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git -C "$app" checkout -q --detach "$COMMIT"
+          # Même marqueur que deployer.yml (« Reconnaître une app du socle »).
+          if [ -e "$app/.squelette" ] || [ -L "$app/.squelette" ]; then
+            echo "socle=1" >>"$GITHUB_OUTPUT"
+          else
+            echo "socle=" >>"$GITHUB_OUTPUT"
+            echo "## $DEPOT n'est pas une app faite avec le socle (pas de dossier .squelette/) : rien à contrôler ici." >>"$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Statut « en cours »
+        if: steps.app.outputs.socle == '1'
+        env:
+          GH_TOKEN: ${{ secrets.APPS_TOKEN }}
+        run: |
+          # Le Claude de la personne voit tout de suite que des contrôles tournent (gh pr checks).
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          jq -n --arg url "$run" '{state: "pending", context: "socle / contrôles", description: "Contrôles du socle en cours (5 à 15 minutes)", target_url: $url}' |
+            gh api "repos/$DEPOT/statuses/$COMMIT" --input - >/dev/null ||
+            echo "::warning::Statut « en cours » non posé : APPS_TOKEN doit pouvoir écrire les statuts de commit (Commit statuses)."
+
+      - name: Chiffrer l'app pour le contrôle
+        id: paquet
+        if: steps.app.outputs.socle == '1'
+        run: |
+          cle=$(openssl rand -hex 32)
+          tar -C "$RUNNER_TEMP" -czf - app | CLE="$cle" openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:CLE -out "$RUNNER_TEMP/app.chiffre"
+          echo "cle=$cle" >>"$GITHUB_OUTPUT"
+
+      - name: Transmettre l'app chiffrée
+        if: steps.app.outputs.socle == '1'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-chiffree
+          path: ${{ runner.temp }}/app.chiffre
+          retention-days: 1
+          if-no-files-found: error
+
+  controler:
+    needs: recuperer
+    if: needs.recuperer.outputs.socle == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read # ce dépôt, pour son socle
+    outputs:
+      verdict: ${{ steps.controles.outputs.verdict }}
+      rapport: ${{ steps.controles.outputs.rapport }}
+    env:
+      DEPOT: ${{ inputs.depot }}
+    steps:
+      - name: Récupérer la plateforme
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Recevoir l'app chiffrée
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app-chiffree
+          path: ${{ runner.temp }}
+
+      - name: Installer Python 3.13 (socle)
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Déchiffrer l'app
+        env:
+          CLE: ${{ needs.recuperer.outputs.cle }}
+        run: |
+          openssl enc -d -aes-256-cbc -pbkdf2 -pass env:CLE -in "$RUNNER_TEMP/app.chiffre" | tar -xzf - -C "$RUNNER_TEMP"
+          rm -f "$RUNNER_TEMP/app.chiffre"
+
+      - name: Contrôles du socle
+        id: controles
+        # Aucun secret ici : le code de l'app tourne (dans des conteneurs). Mêmes contrôles que la porte.
+        run: |
+          set -o pipefail
+          code=0
+          ./controler_socle.sh pr "$RUNNER_TEMP/app" "$DEPOT" "$RUNNER_TEMP/rapport.md" | tee "$RUNNER_TEMP/controles.txt" || code=$?
+          case "$code" in 0) verdict=vert ;; 1) verdict=rouge ;; *) verdict=erreur ;; esac
+          [ -s "$RUNNER_TEMP/rapport.md" ] || verdict=erreur
+          # Rapport en base64 (une ligne) : aucun texte de l'app ne peut y passer pour une autre sortie.
+          { echo "verdict=$verdict"; echo "rapport=$(base64 -w0 "$RUNNER_TEMP/rapport.md" 2>/dev/null || true)"; } >>"$GITHUB_OUTPUT"
+          { echo "## Contrôles du socle : $verdict"; echo; cat "$RUNNER_TEMP/rapport.md" 2>/dev/null || true; } >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Verdict
+        env:
+          VERDICT: ${{ steps.controles.outputs.verdict }}
+        run: |
+          [ "$VERDICT" = vert ] || { echo "::error::Contrôles du socle : $VERDICT (détail dans le résumé, et sur la PR)"; exit 1; }
+
+  publier:
+    needs: [recuperer, controler]
+    # Annulé (commit plus récent sur la PR) : rien à dire, les contrôles suivants s'en chargent.
+    if: always() && needs.recuperer.outputs.socle == '1' && (needs.controler.result == 'success' || needs.controler.result == 'failure')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    env:
+      DEPOT: ${{ inputs.depot }}
+      PR: ${{ inputs.pr }}
+      COMMIT: ${{ inputs.commit }}
+    steps:
+      - name: Commentaire et statut sur la PR
+        env:
+          GH_TOKEN: ${{ secrets.APPS_TOKEN }}
+          VERDICT: ${{ needs.controler.outputs.verdict }}
+          RAPPORT: ${{ needs.controler.outputs.rapport }}
+        run: |
+          [[ "$DEPOT" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*$ && "$PR" =~ ^[1-9][0-9]{0,6}$ && "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          printf '%s' "$RAPPORT" | base64 -d >"$RUNNER_TEMP/rapport.md" 2>/dev/null || : >"$RUNNER_TEMP/rapport.md"
+          case "$VERDICT" in
+            vert) etat=success titre="Contrôles du socle : tout est passé" description="Contrôles du socle passés : la PR peut être fusionnée" ;;
+            rouge) etat=failure titre="Contrôles du socle : à corriger" description="Contrôles du socle en échec : le commentaire de la PR dit quoi corriger" ;;
+            *) etat=error titre="Contrôles du socle : pas allés au bout" description="Contrôles du socle pas allés au bout : pousser à nouveau pour les relancer" ;;
+          esac
+          {
+            echo "<!-- socle-controles -->"
+            echo "## $titre"
+            echo
+            echo "Commit \`${COMMIT:0:12}\` · [détail de la vérification]($run)"
+            echo
+            if [ "$etat" = error ]; then
+              echo "Les contrôles n'ont pas pu aller au bout (souvent un souci passager de la plateforme, pas forcément de l'app)."
+              echo "Pousse à nouveau sur la branche pour les relancer ; si ça recommence, transmets le lien ci-dessus à un administrateur."
+              echo
+            fi
+            cat "$RUNNER_TEMP/rapport.md"
+            echo
+            if [ "$etat" = success ]; then
+              echo "La PR peut être fusionnée : \`gh pr merge --squash --delete-branch\`. La fusion met l'app en ligne ; le deployer refait ces contrôles juste avant."
+            else
+              echo "### Quoi faire"
+              echo
+              echo "1. Corrige chaque point ci-dessus dans l'app (« make verifier » montre les mêmes constats sur ton poste)."
+              echo "2. Pousse sur la même branche : les contrôles repartent tout seuls et ce commentaire est mis à jour."
+              echo "3. Quand le statut « socle / contrôles » est vert, fusionne : \`gh pr merge --squash --delete-branch\`. La fusion met l'app en ligne."
+              echo
+              echo "Un besoin hors du cadre du socle (ouverture réseau, secret, paquet hors liste) passe par un administrateur."
+            fi
+          } >"$RUNNER_TEMP/commentaire.md"
+          jq -n --rawfile body "$RUNNER_TEMP/commentaire.md" '{body: $body}' >"$RUNNER_TEMP/corps.json"
+          # Un seul commentaire par PR, mis à jour à chaque poussée ; aucun tant que rien n'a été à corriger.
+          # Commentaire d'abord, statut ensuite : quand le statut change, le commentaire dit déjà pourquoi.
+          id=$(gh api --paginate "repos/$DEPOT/issues/$PR/comments" --jq '.[] | select(.body | startswith("<!-- socle-controles -->")) | .id' | head -n 1)
+          if [[ "$id" =~ ^[0-9]+$ ]]; then
+            gh api -X PATCH "repos/$DEPOT/issues/comments/$id" --input "$RUNNER_TEMP/corps.json" >/dev/null
+          elif [ "$etat" != success ]; then
+            gh api "repos/$DEPOT/issues/$PR/comments" --input "$RUNNER_TEMP/corps.json" >/dev/null
+          fi
+          jq -n --arg etat "$etat" --arg description "$description" --arg url "$run" \
+            '{state: $etat, context: "socle / contrôles", description: $description, target_url: $url}' |
+            gh api "repos/$DEPOT/statuses/$COMMIT" --input - >/dev/null
+          echo "## Résultat posé sur la PR #$PR de $DEPOT : $etat" >>"$GITHUB_STEP_SUMMARY"

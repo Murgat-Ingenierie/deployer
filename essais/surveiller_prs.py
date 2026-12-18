@@ -526,7 +526,8 @@ verifier("prevenir : contenu", recus_chat, [("/relais/message", "Bearer jeton-re
 verifier("prevenir : sans destinataire", vrai.prevenir(None, "x"), False)
 chat.shutdown()
 
-# 15. Webhook GitHub (tableau.py) : signature, et seule une PR fusionnée dans la branche principale compte.
+# 15. Webhook GitHub (tableau.py) : signature ; une PR fusionnée dans la branche principale fait vérifier la
+#     nouvelle version, une PR ouverte ou mise à jour vers elle fait passer les contrôles du socle.
 import hashlib, hmac  # noqa: E402
 corps = b'{"action":"closed"}'
 bonne = "sha256=" + hmac.new(b"secret", corps, hashlib.sha256).hexdigest()
@@ -542,11 +543,30 @@ verifier("PR ouverte", t.depot_fusionne("pull_request", {**charge(), "action": "
 verifier("autre événement", t.depot_fusionne("push", charge()), None)
 verifier("dépôt au nom bizarre", t.depot_fusionne("pull_request", {**charge(), "repository": {"full_name": "a/b c", "default_branch": "main"}}), None)
 verifier("charge illisible", (t.depot_fusionne("pull_request", None), t.depot_fusionne("pull_request", {"action": "closed", "pull_request": "x"})), (None, None))
+# PR ouverte, mise à jour ou rouverte vers la branche principale : contrôles du socle sur son dernier commit.
+ouverte = lambda action="opened", **pr: {"action": action, "repository": {"full_name": DEPOT, "default_branch": "main"},  # noqa: E731
+                                          "pull_request": {"number": 7, "state": "open", "base": {"ref": "main"}, "head": {"sha": "f" * 40}, **pr}}
+for action in ("opened", "synchronize", "reopened"):
+    verifier(f"PR {action} : à contrôler", t.pr_a_controler("pull_request", ouverte(action)), (DEPOT, 7, "f" * 40))
+for titre, donnees in (("PR fermée", ouverte("closed")), ("PR éditée (titre)", ouverte("edited")), ("PR vers une autre branche", ouverte(base={"ref": "dev"})),
+                      ("PR déjà fermée", ouverte("synchronize", state="closed")), ("commit de tête invalide", ouverte(head={"sha": "abc"})),
+                      ("numéro invalide", ouverte(number="7")), ("numéro booléen", ouverte(number=True)), ("sans tête", ouverte(head=None)),
+                      ("dépôt au nom bizarre", {**ouverte(), "repository": {"full_name": "a/b c", "default_branch": "main"}}),
+                      ("dépôt qui commence par un point", {**ouverte(), "repository": {"full_name": "a/.b", "default_branch": "main"}}),
+                      ("autre événement", None), ("charge illisible", {"action": "opened", "pull_request": "x"})):
+    verifier(f"{titre} : rien à contrôler", t.pr_a_controler("pull_request" if donnees is not None else "push", donnees or ouverte()), None)
+verifier("PR fusionnée : pas un contrôle, une vérification", (t.pr_a_controler("pull_request", charge()), t.depot_fusionne("pull_request", charge())), (None, DEPOT))
+ETAT = {"apps": [{"nom": "essai", "depot": DEPOT}], "depots": ["claude-murgat/nouvelle", "Claude-Murgat/Retiree", "autre-compte/app"],
+        "depots_retires": ["claude-murgat/retiree"]}
+for depot, attendu in ((DEPOT, True), ("Claude-Murgat/Essai", True), ("claude-murgat/nouvelle", True), ("claude-murgat/retiree", False),
+                       ("autre-compte/app", False), ("claude-murgat/inconnue", False)):
+    verifier(f"dépôt suivi : {depot}", t.depot_suivi(ETAT, depot), attendu)
+verifier("dépôt suivi : état vide ou abîmé", (t.depot_suivi({}, DEPOT), t.depot_suivi({"apps": ["x", None], "depots": None}, DEPOT)), (False, False))
 verifier("lancement auto déjà parti : clic refusé", "déjà lancée" in (t.refus_version({"nom": "essai", "commit": "a" * 40,
          "nouvelle_version": {"commit": "c" * 40, "valide": True, "auto": "en_cours"}}, "c" * 40, True, True) or ""), True)
 
-# 16. POST /github de bout en bout (serveur du tableau sur un port local) : rien ne se dépose sans
-#     signature, ni pour un dépôt qui n'est pas une app publiée.
+# 16. POST /github de bout en bout (serveur du tableau sur un port local) : rien ne se dépose ni ne se lance
+#     sans signature, ni pour un dépôt qui n'est pas suivi.
 deposes = []
 t.lire_etat = lambda: {"apps": [{"nom": "essai", "depot": DEPOT}]}
 t.Tableau.deposer = lambda self, demande: deposes.append(demande)
@@ -574,6 +594,20 @@ verifier("webhook ping", envoyer_webhook("ping", {"zen": "x"}), 200)
 verifier("webhook PR non fusionnée", (envoyer_webhook("pull_request", charge(merged=False)), deposes), (202, []))
 verifier("webhook autre dépôt", (envoyer_webhook("pull_request", {**charge(), "repository": {"full_name": "claude-murgat/inconnue", "default_branch": "main"}}), deposes), (202, []))
 verifier("webhook PR fusionnée", (envoyer_webhook("pull_request", charge()), deposes), (202, [{"action": "verifier", "nom": "essai"}]))
+lances = []
+t.Tableau.lancer = lambda self, workflow, inputs: lances.append((workflow, inputs))
+deposes.clear()
+verifier("webhook PR ouverte : contrôles du socle lancés, rien déposé", (envoyer_webhook("pull_request", ouverte()), lances, deposes),
+         (202, [("controler.yml", {"depot": DEPOT, "pr": "7", "commit": "f" * 40})], []))
+lances.clear()
+verifier("webhook PR ouverte mal signée : rien lancé", (envoyer_webhook("pull_request", ouverte(), "sha256=" + "0" * 64), lances), (401, []))
+verifier("webhook PR ouverte d'un dépôt non suivi : rien lancé",
+         (envoyer_webhook("pull_request", {**ouverte(), "repository": {"full_name": "claude-murgat/inconnue", "default_branch": "main"}}), lances), (202, []))
+verifier("webhook PR fermée sans fusion : rien lancé", (envoyer_webhook("pull_request", ouverte("closed")), lances, deposes), (202, [], []))
+t.lire_etat = lambda: {"apps": [], "depots": ["claude-murgat/nouvelle"], "depots_retires": []}
+verifier("webhook PR d'une nouvelle app (dépôt lu par le serveur) : contrôles lancés",
+         (envoyer_webhook("pull_request", {**ouverte(), "repository": {"full_name": "claude-murgat/nouvelle", "default_branch": "main"}}), [l[1]["depot"] for l in lances]),
+         (202, ["claude-murgat/nouvelle"]))
 serveur.shutdown()
 
 # 17. Changements pas déclarés prêts qui attendent : le gestionnaire est prévenu une fois, au bout
