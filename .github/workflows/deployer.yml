@@ -193,7 +193,7 @@ jobs:
             echo "<!-- socle-mise-en-ligne -->"
             echo "## Mise en ligne refusée : contrôles du socle en échec"
             echo
-            echo "Commit \`${commit:0:12}\`, fusionné par cette PR : l'ancienne version reste en ligne. [Détail de la vérification]($run)"
+            echo "Commit \`${commit:0:12}\`, fusionné par cette PR : il n'est pas mis en ligne (une version déjà en ligne y reste). [Détail de la vérification]($run)"
             echo
             cat "$RUNNER_TEMP/rapport.md" 2>/dev/null || echo "(rapport absent : voir le détail de la vérification)"
             echo
@@ -201,7 +201,7 @@ jobs:
             echo
             echo "1. Corrige ces points dans l'app (« make verifier » montre les mêmes constats sur ton poste)."
             echo "2. Ouvre une nouvelle PR avec la correction : les contrôles du socle y tournent tout seuls."
-            echo "3. Quand le statut « socle / contrôles » de cette PR est vert, fusionne-la (\`gh pr merge --squash --delete-branch\`) : la mise en ligne repart."
+            echo "3. Quand le statut « socle / contrôles » de la nouvelle PR est vert, fusionne-la (\`gh pr merge --squash --delete-branch\`) : la mise en ligne repart."
           } >"$RUNNER_TEMP/commentaire.md"
           jq -n --rawfile body "$RUNNER_TEMP/commentaire.md" '{body: $body}' |
             gh api "repos/$DEPOT/issues/$pr/comments" --input - >/dev/null

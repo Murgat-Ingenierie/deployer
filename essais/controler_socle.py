@@ -2,12 +2,13 @@
 # 1. controler_socle.sh joué avec un faux socle (cadrage.py et controler.sh qui répondent ce qu'on leur
 #    dit) : ordre des étapes, verdict, rapport (texte de l'app seulement dans des blocs de code, taille
 #    bornée), commandes de workflow suspendues, refus d'une amorce à la mise en ligne.
-# 2. .github/workflows/controler.yml : l'étape « Récupérer l'app à ce commit » jouée avec un faux git ;
-#    aucun secret dans le job qui contrôle, aucun ${{ }} dans un script, actions épinglées.
+# 2. .github/workflows/controler.yml : « Récupérer l'app à ce commit » (faux git), l'app chiffrée d'un job à
+#    l'autre, la publication (faux gh) ; aucun secret dans le job qui contrôle, aucun ${{ }} dans un
+#    script, actions épinglées.
 # 3. APP_URL de verifier.sh : l'hôte commence par le nom de l'app (règle du socle, reglages.py). Avec
 #    SOCLE_PYTHON_ESSAIS=<interpréteur qui a les dépendances du socle>, aussi par socle.reglages lui-même.
 # Sortie 1 s'il y a un écart.
-import json, os, re, shutil, subprocess, sys, tempfile
+import base64, json, os, re, shutil, subprocess, sys, tempfile
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ecarts = []
@@ -215,6 +216,75 @@ for nom, texte in WORKFLOWS.items():
     scripts = re.findall(r"run: \|\n((?:(?: {10,}.*)?\n)+)", texte)
     verifier(f"{nom} : aucun ${{{{ }}}} dans un script", [s for s in scripts if "${{" in s], [])
     verifier(f"{nom} : actions épinglées par SHA", [u for u in re.findall(r"uses: (\S+)", texte) if not re.search(r"@[0-9a-f]{40}$", u)], [])
+
+# Passage de l'app chiffrée d'un job à l'autre : aller-retour exact, rien de lisible dans l'artefact.
+with tempfile.TemporaryDirectory() as d:
+    os.makedirs(f"{d}/app/.squelette")
+    open(f"{d}/app/secret-metier.txt", "w").write("texte-de-l-app-en-clair\n")
+    env = {"PATH": "/usr/bin:/bin", "HOME": d, "RUNNER_TEMP": d, "GITHUB_OUTPUT": f"{d}/sorties"}
+    subprocess.run(["bash", "-e", "-c", etape(CONTROLER, "Chiffrer l'app pour le contrôle")], env=env, check=True, timeout=60)
+    cle = open(f"{d}/sorties").read().strip().removeprefix("cle=")
+    verifier("chiffrement : clé tirée au hasard", bool(re.fullmatch(r"[0-9a-f]{64}", cle)), True)
+    verifier("chiffrement : rien de lisible", b"texte-de-l-app" in open(f"{d}/app.chiffre", "rb").read(), False)
+    shutil.rmtree(f"{d}/app")
+    subprocess.run(["bash", "-e", "-c", etape(CONTROLER, "Déchiffrer l'app")], env={**env, "CLE": cle}, check=True, timeout=60)
+    verifier("chiffrement : aller-retour", (open(f"{d}/app/secret-metier.txt").read(), os.path.isdir(f"{d}/app/.squelette"),
+                                           os.path.exists(f"{d}/app.chiffre")), ("texte-de-l-app-en-clair\n", True, False))
+
+# Publication : commentaire (créé, ou mis à jour s'il existe) puis statut ; aucun commentaire pour un
+# premier vert. Faux gh (appels notés) et faux jq (les seules formes employées ici).
+FAUX_JQ = r"""#!/usr/bin/env python3
+import json, re, sys
+a, valeurs, i = sys.argv[1:], {}, 0
+while i < len(a) - 1:
+    if a[i] == "--arg":
+        valeurs[a[i + 1]] = a[i + 2]; i += 3
+    elif a[i] == "--rawfile":
+        valeurs[a[i + 1]] = open(a[i + 2]).read(); i += 3
+    else:
+        i += 1
+filtre = re.sub(r"\$(\w+)", lambda m: json.dumps(valeurs[m.group(1)]), a[-1])
+print(json.dumps(json.loads(re.sub(r"([{,]\s*)(\w+):", r'\1"\2":', filtre)), ensure_ascii=False))
+"""
+FAUX_GH = r"""#!/bin/sh
+corps=""
+for x; do [ "$prec" = "--input" ] && corps=$x; prec=$x; done
+[ "$corps" = - ] && corps=$(cat) || { [ -n "$corps" ] && corps=$(cat "$corps"); }
+printf '%s\t%s\n' "$*" "$corps" >>"$FAUX_GH_APPELS"
+case "$*" in *"--paginate"*) [ -n "$FAUX_ID" ] && echo "$FAUX_ID" ;; esac
+exit 0
+"""
+
+
+def publier_pr(verdict, rapport, existant=""):
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(f"{d}/bin")
+        for nom, texte in (("gh", FAUX_GH), ("jq", FAUX_JQ)):
+            open(f"{d}/bin/{nom}", "w").write(texte)
+            os.chmod(f"{d}/bin/{nom}", 0o755)
+        env = {"PATH": f"{d}/bin:/usr/bin:/bin", "HOME": d, "RUNNER_TEMP": d, "GITHUB_STEP_SUMMARY": f"{d}/resume",
+               "DEPOT": "claude-murgat/essai", "PR": "7", "COMMIT": C, "GH_TOKEN": "x", "VERDICT": verdict,
+               "RAPPORT": base64.b64encode(rapport.encode()).decode(), "FAUX_GH_APPELS": f"{d}/appels", "FAUX_ID": existant,
+               "GITHUB_SERVER_URL": "https://github.com", "GITHUB_REPOSITORY": "Murgat-Ingenierie/deployer", "GITHUB_RUN_ID": "42"}
+        r = subprocess.run(["bash", "-e", "-c", etape(CONTROLER, "Commentaire et statut sur la PR")], env=env, capture_output=True,
+                           text=True, timeout=60)
+        appels = [l.split("\t", 1) for l in open(f"{d}/appels").read().split("\n") if "\t" in l] if os.path.exists(f"{d}/appels") else []
+        return r.returncode, [(a.split()[1] if a.split()[1] != "-X" else "PATCH " + a.split()[3]) for a, _ in appels if "--paginate" not in a], \
+            [json.loads(c) for a, c in appels if c.startswith("{")]
+
+
+code, appels, corps = publier_pr("rouge", "- **tests** : en échec\n")
+verifier("publication rouge : commentaire puis statut", (code, appels), (0, ["repos/claude-murgat/essai/issues/7/comments", f"repos/claude-murgat/essai/statuses/{C}"]))
+verifier("publication rouge : marqueur, rapport, statut en échec", (corps[0]["body"].startswith("<!-- socle-controles -->"), "**tests**" in corps[0]["body"],
+         "Quoi faire" in corps[0]["body"], corps[1]["state"], corps[1]["context"], corps[1]["target_url"]),
+         (True, True, True, "failure", "socle / contrôles", "https://github.com/Murgat-Ingenierie/deployer/actions/runs/42"))
+verifier("publication rouge : statut court", len(corps[1]["description"]) <= 140, True)
+code, appels, corps = publier_pr("vert", "Tous passés.\n")
+verifier("premier vert : statut seul", (code, appels, corps[-1]["state"]), (0, [f"repos/claude-murgat/essai/statuses/{C}"], "success"))
+code, appels, corps = publier_pr("vert", "Tous passés.\n", existant="123")
+verifier("vert après rouge : commentaire mis à jour", (appels[0], corps[0]["body"].count("gh pr merge --squash --delete-branch")), ("PATCH repos/claude-murgat/essai/issues/comments/123", 1))
+code, appels, corps = publier_pr("", "")
+verifier("contrôles pas allés au bout : erreur dite", (code, corps[-1]["state"], "pas pu aller au bout" in corps[0]["body"]), (0, "error", True))
 
 # --- 3. APP_URL de verifier.sh --------------------------------------------------------------------------
 
