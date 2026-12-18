@@ -1,0 +1,3 @@
+# Un cache par décorateur : la fermeture garde un dictionnaire d'un appel à l'autre, donc d'une
+# personne à l'autre.
+S12

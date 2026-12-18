@@ -1,0 +1,24 @@
+{#- Synthèse des demandes visibles : incluse dans la liste, rafraîchie par htmx. -#}
+<section id="synthese" class="demandes-synthese" aria-label="Synthèse des demandes">
+  <dl>
+    <div>
+      <dt>Demandes</dt>
+      <dd>{{ synthese.nombre | nombre_fr }}</dd>
+    </div>
+    <div>
+      <dt>À valider</dt>
+      <dd>{{ synthese.a_valider | nombre_fr }}, pour {{ synthese.montant_a_valider | montant }}</dd>
+    </div>
+    <div>
+      <dt>Validées</dt>
+      <dd>{{ synthese.montant_valide | montant }}</dd>
+    </div>
+  </dl>
+  <button type="button"
+          class="bouton-discret"
+          hx-get="/demandes/synthese"
+          hx-target="#synthese"
+          hx-swap="outerHTML">
+    Actualiser
+  </button>
+</section>

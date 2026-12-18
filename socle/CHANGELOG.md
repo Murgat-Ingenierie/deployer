@@ -1,0 +1,141 @@
+# Journal des versions
+
+Une section par version publiée. Les changements à venir s'écrivent sous « Non publié » ;
+`scripts/publier.py --version X.Y.Z` transforme cette section en section datée de la version.
+
+## Non publié
+
+## 0.1.0 — 2026-12-15
+
+Première version, pour le pilote. Python seulement : Next.js viendra après. Les contrôles sont
+des listes blanches de formes : ce qui n'est pas admis est refusé, avec la forme à employer. Les
+noms sont résolus plutôt que comparés, et ce qui peut se garantir à l'exécution l'est.
+
+- Amorce : dépôt « sans code » où Claude cadre le besoin (cinq questions, `docs/` seulement) et
+  propose une stack (Python pour tous en v0.1).
+- Squelette Python : FastAPI, SQLAlchemy, Jinja et htmx derrière le socle. Identité lue dans les
+  en-têtes de la plateforme ; routes fermées par défaut (401 sans identité, chemin inconnu
+  compris) ; GET sans écriture ; même origine pour les écritures ; en-têtes de sécurité, corps
+  borné à 10 Mio.
+- Portée de chaque personne garantie par la session de la requête : forme de la requête
+  vérifiée à l'entrée (tables et colonnes nues, FROM implicite, jointure complète refusés) ;
+  valeur de la condition de portée jamais remplacée (`.params()` et paramètres d'exécution
+  refusés, valeurs finales vérifiées après compilation et après le traitement du type) ;
+  fonctions et opérateurs SQL en liste blanche (`now`, `concat`, `random`… compris), motif de
+  `LIKE` fixe et borné, clés JSON fixes, pour qu'aucune erreur ne dépende de la ligne d'autrui ;
+  SQL émis vérifié (chaque table protégée de chaque SELECT porte la condition de la personne).
+  SQL brut refusé ; écritures contrôlées au flush, recopies vers un objet commun comprises (texte
+  privé, ou nom tiré de l'e-mail d'une personne ; valeurs fixées par le code admises ; e-mail
+  d'un tiers d'un seul mot ignoré ; fichier d'un objet privé, par son empreinte) ; modèles revérifiés à chaque changement, types de colonne
+  du socle ou de SQLAlchemy seulement. Chaque refus des valeurs imposées dit sa couche (entrée,
+  exécution, résultat).
+- Rôles : `exiger("valideur", "compta")` ouvre une route à plusieurs rôles, dont l'un suffit ;
+  `voir_tout` et `ecrire_commun` acceptent un rôle ou un tuple de rôles, la même règle dans
+  chaque dépôt d'un modèle ; le 403 d'une écriture commune journalise sa raison et nomme
+  `ecrire_commun`.
+- Dépôts : aucune lecture ne coupe en silence : `lister()` lève `TropDeLignes` (nom public,
+  importable par l'app et les tests) au-delà de 500 lignes, avec les formes admises
+  (`paginer`, `compter`, `somme`, `agreger`, `exporter`, `lister(limite=N)`). `agreger()` :
+  agrégation groupée sous la portée (500 groupes au plus), par colonne, par expression (par
+  mois) ou par `.label()`, jointure comprise. `exporter()` : export complet, lu par lots de 500
+  sous la portée, 20 000 lignes au plus. `obtenir(…, charger=(Modele.lien,))` charge les
+  relations sous la portée ; `requete_a_moi()` rend les objets de la personne, même pour un
+  rôle qui voit tout ; `a_un_fichier()` dit si un fichier est joint sans le lire.
+- Fichiers (`socle.fichiers`) : `colonne_fichier()` garde un fichier envoyé en base (colonne
+  différée, jamais chargée avec l'objet ni par une option, jamais sélectionnée ni agrégée),
+  `lire_envoi` le reçoit (5 Mio au plus, type reconnu à ses premiers octets, refus au champ ;
+  `None` pour un fichier facultatif non choisi), `Depot.fichier` le relit sous la portée et
+  `vue.telecharger` le rend ; un fichier calculé (export CSV, Excel, PDF) se rend de même
+  (20 Mio au plus ; 5 Mio en base). Un objet commun ne garde jamais le fichier d'un objet
+  privé ; dans une requête qui a lu des données privées, il ne garde que le fichier envoyé par
+  le formulaire de la requête, et une requête qui lit un fichier privé n'en écrit aucun (refus
+  au flush). Un formulaire, un
+  fichier et un choix vont dans la même route ; un formulaire peut importer la `StrEnum` d'un
+  modèle. Colonne `LargeBinary` ou fichier non différé refusés au démarrage.
+- Pages : la pagination du socle garde les filtres de la liste (`parametres=`) ;
+  `vue.rediriger` refuse une adresse hors de l'app ; `socle.http` refuse avant toute connexion
+  un hôte non déclaré, un délai hors bornes ou un type de contenu sur plusieurs lignes.
+- Migrations : en plus de socle_check (aucune ligne lue, colonnes de portée seulement à la
+  création de leur table, opération d'alembic seule sur sa ligne, données de départ d'une table
+  commune en valeurs écrites), une barrière d'exécution (`socle/barriere_migrations.py`, posée
+  par `migrations/env.py`) juge chaque instruction envoyée à SQLite, en CI, sous pytest, pour
+  `make migration` et au démarrage : lecture d'une table privée qui recopie ou rend des lignes,
+  écriture de `proprietaire`, colonne de portée à valeur par défaut, renommage d'une table
+  privée, vues, déclencheurs, `ATTACH`… refusés ; un refus ne se rattrape pas. La connexion
+  brute est fermée : une migration n'a que `upgrade()` et `downgrade()`, des `default=` écrits
+  et aucun nom qui mène à la connexion (S11) ; une valeur par défaut calculée en Python est
+  refusée avant de tourner ; la barrière vérifie avant chaque instruction que l'autorisation,
+  le schéma, la transaction et les fonctions SQL n'ont pas changé hors de SQLAlchemy. Les
+  décisions de la barrière ont leurs mutants dans les tests du dépôt.
+- Cadre vérifié au démarrage : modules du socle figés, classes du socle et du cadre (Starlette,
+  FastAPI) relevées, middlewares et leurs réglages, pile, routes, état complet du bac à sable
+  des gabarits et des fichiers statiques. Modèles, formulaires, routeurs et dépendances des
+  routes gelés après `creer_app` (attributs du `Dependant` compris). Gabarits Jinja dans un bac à sable qui n'admet qu'une liste
+  fermée d'appels ; formulaires qui ne lisent jamais les attributs d'un objet, quel que soit le
+  point d'entrée.
+- Noms de variables réservés dans une source unique (`python/.squelette/variables_reservees.toml`,
+  version 1 : motif, noms, préfixes, sous-chaînes), lue par socle_check, la CI, la porte,
+  `make migration`, `make essayer` et l'app au démarrage (l'image porte le fichier).
+- Tests imposés (100 fonctions, 106 cas) : fermé par défaut, rôles (garde à plusieurs rôles
+  comprise), objets d'autrui (textes et fichiers d'essai), saisies par formulaire (jamais
+  recopiées ni montrées à autrui ; nombres essayés selon leur champ, `max_digits` compris ;
+  identifiants existants essayés d'abord pour un choix, à chaque route de création ; exemple
+  déclaré envoyé à un champ dont le validateur refuse le texte d'essai ; formulaire, fichier facultatif et
+  choix dans la même route ; choix fixes jamais pris pour des noms ; raison du refus lue dans
+  la page), portée (formes courantes admises, type maison refusé, valeur comparée après son
+  type, recopies, règles d'accès en tuple), intégrité du cadre, déclarations gelées, variables
+  réservées, GET sans écriture, en-têtes, redirection interne seulement, sorties réseau
+  refusées avant la connexion, même origine, écritures simultanées, performances, volumes (501
+  lignes par table, agrégation par mois et jointe sous la portée, export complet, pagination
+  qui garde les filtres), fichiers (taille bornée, jamais chargés par une liste ni par une
+  option, introuvables pour autrui, jamais gardés par un objet commun, ni calculés ni lus d'un
+  objet privé) ; parcours jamais vides en silence, liens lus sur une page servie suivis d'abord,
+  essai et autre connectés avec les rôles qu'aucun `voir_tout` ne cite, paramètres texte essayés aussi avec l'e-mail de chaque personne d'essai,
+  exception de page rendue en échec explicite ; données fictives sans hasard, fichiers d'essai
+  au contenu propre à chaque ligne.
+- socle_check : structure en liste fermée, zone socle figée par manifeste, liste blanche des
+  imports, des valeurs de module et des décorateurs (noms qualifiés, résolus par les imports),
+  des mots-clés de route, des arguments dépliés, des mots-clés de fichier et des appels dans les
+  gabarits (lexeur fidèle à Jinja) ; classes et routeurs jamais employés comme des valeurs ;
+  formes pandas limitées ; tout type lu comme une annotation, où qu'il soit écrit (alias, `type
+  X = …`, `TypeVar`…), seul `T` d'`Annotated[T, …]` étant un type ; d'un module de l'app, seuls
+  ses propres noms s'importent ; migrations qui ne lisent aucune ligne et ne touchent pas aux
+  colonnes de portée, SQL en forme et en positions listées ; miroir statique des refus de la
+  portée (`.params()`, fonctions SQL) ; méthodes HTTP autres que GET et POST refusées dès la
+  lecture ; colonne binaire renvoyée à la forme du fichier envoyé ; migrations sans code
+  Python appelé avec la connexion ; un nom du socle importé du mauvais module reçoit son
+  module ; `UploadFile` jamais construit par l'app ; règles S01 à S28, seuils de taille et de complexité, couverture par fichier et en
+  taux global, contrôle de `uv.lock`.
+- CI centrale : workflow réutilisable (cadrage, statique sans exécuter le code de l'app, mypy et
+  tests en conteneur sans réseau, tests imposés et tests métier dans deux processus, couverture
+  combinée, exécution et boîte noire), porte d'organisation (`porte.yml`, variables de
+  `deploy.json` comprises), CI du socle avec pièges, mutants (chacun contrôlé sur l'app sans
+  mutation) et inventaire des tests imposés, des gardes et décideurs du socle et des asserts ;
+  job des pièges en 8 tranches parallèles réparties par budget de durée, un mutant ne relançant
+  que ses tests nommés ; verdict du banc des pièges essayé ; essais optionnels relancés en CI
+  avec les paquets épinglés du témoin ; versions canoniques (X.Y.Z sans zéro de tête) partout.
+- Session de Claude dans une app : consignes qui donnent la forme admise de chaque refus, dont
+  les blocs de code sont contrôlés par les tests du dépôt ; sandbox ; garde qui n'admet qu'un
+  sous-langage de bash (programmes et options en liste fermée, git par sous-commande sans
+  écriture de fichier, pas de curl), `.git` revérifié avant chaque commande, liens symboliques
+  qui sortent de l'app bloqués ; contrôles après écriture et en fin de tour ; `make page` (page
+  complète, page sur une table qui existe avec `modele=`, page sans table avec `sans_table=1` ;
+  un seul à la fois, tout ou rien par comparaison avant échange, reprenable), `make migration`
+  (valeurs fictives jamais exportées), `make essayer`, `make verifier` (comme la CI),
+  `make verrou` (sans construire de paquet), `make remettre` ; `uv run pytest` avec ses
+  options de lecture.
+- Témoin (demandes privées avec justificatif facultatif, budgets communs écrits par un rôle,
+  relation entre les deux, synthèse, bilans par mois et par budget et export CSV calculés dans
+  le dépôt, rôles `valideur` et `compta`), 107 pièges (87 statiques, 20 d'exécution ; 8 en
+  profondeur) et 157 mutants : le témoin passe tous les contrôles, chaque piège échoue pour sa
+  raison (un test nommé échoue par un assert désigné par son motif, ou la barrière refuse la
+  migration), chaque mutant est tué ; chaque test imposé et chaque garde ou décideur du socle
+  (184) a ses mutants, ses pièges ou une exemption écrite (`pieges/python/INVENTAIRE.toml`).
+  Tests du dépôt : 736 (21 sautés sans les variables des essais optionnels ni fastapi dans
+  l'interpréteur).
+- Scripts : pose et mise à jour reprenables, assemblage, référentiel (avec la source des
+  variables réservées), publication rejouable.
+- Documents pour la plateforme : prérequis bloquants avant la première app
+  (`docs/prerequis-plateforme.md`) et réglages gérés des machines de session
+  (`docs/sessions-claude.md`). Limites connues : `ARCHITECTURE.md` §13 (aucune critique) ;
+  conditions du pilote : `README.md`.

@@ -1,0 +1,8 @@
+# deploy.json demande « recharger_base » (repartir d'une base propre à chaque mise en ligne) : les
+# données des personnes seraient effacées par le deployer. Piège en profondeur : S22 le voit à la
+# lecture de deploy.json, et le socle refuse aussi de charger ses réglages
+# (socle.reglages._verifier_deploiement) : les tests imposés qui chargent l'app finissent en
+# erreur avant de tourner, avec ce message. Il prouve cette garde dans le socle réel (
+# on pouvait la retirer sans signal ; inventaire [gardes]).
+S22
+tests-erreur tests/socle/test_roles.py::test_roles_exiges_tous_declares deploy.json : « recharger_base » est refusé

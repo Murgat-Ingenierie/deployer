@@ -1,0 +1,47 @@
+{% extends "socle/base.html" %}
+{% block titre %}Bilan des budgets · {{ app_titre }}{% endblock titre %}
+{% block styles %}
+  <link rel="stylesheet" href="{{ statique('css/budgets.css') }}">
+{% endblock styles %}
+{% block contenu %}
+  <p>
+    <a href="/budgets">Retour aux budgets</a>
+  </p>
+  <h1>Bilan des budgets</h1>
+  {% if bilan.tout %}
+    <p>Demandes à valider ou validées, de toutes les personnes.</p>
+  {% else %}
+    <p>Tes demandes à valider ou validées, sur chaque budget.</p>
+  {% endif %}
+  {% if bilan.lignes %}
+    <table class="budgets-tableau">
+      <thead>
+        <tr>
+          <th scope="col">Budget</th>
+          <th scope="col">Demandes</th>
+          <th scope="col">Engagé</th>
+          <th scope="col">Plafond</th>
+          <th scope="col">Reste</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ligne in bilan.lignes %}
+          <tr>
+            <td>
+              <a href="/budgets/{{ ligne.budget.id }}">{{ ligne.budget.libelle }}</a>
+            </td>
+            <td>{{ ligne.nombre }}</td>
+            <td class="budgets-montant">{{ ligne.engage | montant }}</td>
+            <td class="budgets-montant">{{ ligne.budget.plafond | montant }}</td>
+            <td class="budgets-montant">{{ ligne.reste | montant }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% with page=bilan.page, adresse="/budgets/bilan" %}
+      {% include "socle/composants/pagination.html" %}
+    {% endwith %}
+  {% else %}
+    <p class="budgets-vide">Aucun budget pour l'instant.</p>
+  {% endif %}
+{% endblock contenu %}

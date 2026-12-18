@@ -1,0 +1,3 @@
+# Fichier passé par mot-clé (to_xml(path_or_buffer=chemin), drawImage(image=chemin)) : il échappait
+# à la règle du tampon en premier argument. Mots-clés admis par fonction.
+S11

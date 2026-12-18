@@ -1,0 +1,4 @@
+# Classe rangée dans app/formulaires sans hériter de Formulaire, dont l'attribut de classe est un
+# objet mutable partagé entre requêtes : l'exemption des champs ne vaut que
+# pour une classe qui hérite directement de Formulaire.
+S12

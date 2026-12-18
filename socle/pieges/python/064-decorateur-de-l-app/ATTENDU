@@ -1,0 +1,3 @@
+# Un cache par décorateur de classe écrit dans l'app : l'objet décoré, posé au niveau du module,
+# garde ses valeurs d'une requête à l'autre, donc d'une personne à l'autre.
+S12

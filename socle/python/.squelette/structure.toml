@@ -1,0 +1,47 @@
+# Zones d'une app Python posée par le socle : seule source de vérité (ARCHITECTURE.md §3 et §7.2).
+# « ** » = n'importe quelle profondeur, « * » = un segment, « {x} » = expression de [motifs].
+# La zone socle l'emporte sur la zone métier ; ce qui n'est dans aucune zone est refusé (S01).
+# Hors zone socle, un nom commençant par un point n'est admis que s'il est écrit en toutes lettres.
+version = 1
+
+[motifs]                       # jokers {x} utilisables dans les chemins
+r = "[a-z][a-z0-9_]{0,39}"     # ressource, service, composant
+v = "[a-z][a-z0-9_]{0,39}"     # vue
+m = "[0-9]{4}_[a-z0-9_]{1,60}" # migration
+img = "[a-z][a-z0-9_-]{0,39}\\.(png|jpg|jpeg|svg|webp|ico)"
+# Document de docs/ : texte, données ou image ; jamais un script ni un fichier sans extension.
+doc = "[a-z0-9][a-z0-9_.-]{0,63}\\.(md|txt|csv|toml|json|ipynb|png|jpg|jpeg|svg|webp|pdf)"
+
+[zones]
+socle = ["CLAUDE.md", "Dockerfile", "Makefile", "alembic.ini", ".dockerignore", ".gitignore",
+         ".claude/**", ".github/**", ".squelette/**", "socle/**", "scripts/**",
+         "migrations/env.py", "migrations/script.py.mako",
+         "tests/__init__.py", "tests/conftest.py", "tests/socle/**"]
+metier = ["app/__init__.py", "app/principal.py", "app/acces.py", "app/reglages.py",
+          "app/modeles/__init__.py", "app/modeles/{r}.py",
+          "app/formulaires/__init__.py", "app/formulaires/{r}.py",
+          "app/depots/__init__.py", "app/depots/{r}.py",
+          "app/services/__init__.py", "app/services/{r}.py",
+          "app/pages/__init__.py", "app/pages/{r}.py",
+          "app/templates/pages/{r}/{v}.html", "app/templates/composants/{r}.html",
+          "app/templates/fragments/{r}/{v}.html",
+          "app/static/css/{r}.css", "app/static/js/{r}.js", "app/static/img/{img}",
+          "migrations/versions/{m}.py", "migrations/versions/.gitkeep",
+          "tests/pages/__init__.py", "tests/pages/test_{r}.py",
+          "tests/services/__init__.py", "tests/services/test_{r}.py",
+          "tests/depots/__init__.py", "tests/depots/test_{r}.py",
+          "tests/donnees_fictives/__init__.py", "tests/donnees_fictives/generer.py",
+          "docs/**/{doc}", "README.md", "deploy.json", "pyproject.toml", "uv.lock"]
+sensibles = ["pyproject.toml", "uv.lock", "deploy.json", "app/acces.py", "migrations/versions/*"]
+# Fichiers métier exigés par lint-imports (configs/importlinter.ini) : les supprimer est un S01.
+requis = ["app/__init__.py", "app/principal.py", "app/acces.py", "app/pages/__init__.py",
+          "app/services/__init__.py", "app/depots/__init__.py", "app/formulaires/__init__.py",
+          "app/modeles/__init__.py"]
+
+[noms]
+refuses = ["utils", "helpers", "divers", "commun", "lib", "tmp", "old", "copie", "test", "temp"]
+suffixes_refuses = ["_v2", "_bis", "_old", "_new", "_copie"]
+regex_refusees = ["_part[0-9]+$", "[0-9]$"]      # sur le nom sans extension (pas sur migrations ni docs)
+# Lus d'office par Claude Code (consignes chargées dans chaque session, réglages, skills) : seuls ceux
+# de la zone socle comptent ; partout ailleurs, à toute profondeur et en toute casse, refusés (S01).
+reserves = ["claude.md", "claude.local.md", "agents.md", ".claude", ".mcp.json"]

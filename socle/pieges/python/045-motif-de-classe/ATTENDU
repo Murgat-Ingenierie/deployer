@@ -1,0 +1,3 @@
+# Un service qui lit les globales d'une fonction du socle par un motif de classe
+# (« case object(__globals__=…) ») : la liste blanche, les modules figés et l'environnement tombent.
+S11

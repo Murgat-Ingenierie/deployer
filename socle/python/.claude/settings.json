@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "env": {
+    "CLAUDE_CODE_SHELL": "/bin/bash",
+    "UV_CACHE_DIR": ".cache/uv"
+  },
+  "permissions": {
+    "disableBypassPermissionsMode": "disable",
+    "deny": [
+      "Edit(/CLAUDE.md)",
+      "Edit(/Dockerfile)",
+      "Edit(/Makefile)",
+      "Edit(/alembic.ini)",
+      "Edit(/.dockerignore)",
+      "Edit(/.gitignore)",
+      "Edit(/.claude/**)",
+      "Edit(/.github/**)",
+      "Edit(/.squelette/**)",
+      "Edit(/socle/**)",
+      "Edit(/scripts/**)",
+      "Edit(/migrations/env.py)",
+      "Edit(/migrations/script.py.mako)",
+      "Edit(/tests/__init__.py)",
+      "Edit(/tests/conftest.py)",
+      "Edit(/tests/socle/**)",
+      "Edit(/CLAUDE.local.md)",
+      "Edit(/AGENTS.md)",
+      "Edit(/.mcp.json)",
+      "Read(.env)",
+      "Read(.env.*)",
+      "Bash(git push --force *)",
+      "Bash(git push -f *)",
+      "Bash(git push * --force *)",
+      "Bash(git push * --force)",
+      "Bash(git push * -f *)",
+      "Bash(git push * -f)",
+      "Bash(git push --force-with-lease *)",
+      "Bash(git push * --force-with-lease *)",
+      "Bash(git push * main)",
+      "Bash(* --no-verify *)",
+      "Bash(* --no-verify)",
+      "Bash(git -c *)",
+      "Bash(pip install *)",
+      "Bash(pip3 install *)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Glob|Grep|Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I -B -S \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/garde.py",
+            "timeout": 60,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I -B -S \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/apres_ecriture.py",
+            "timeout": 180,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I -B -S \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/fin_de_tour.py",
+            "timeout": 300
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I -B -S \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/debut_de_session.py",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  },
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "allowUnsandboxedCommands": false,
+    "filesystem": {
+      "denyWrite": [
+        "CLAUDE.md",
+        "CLAUDE.local.md",
+        "AGENTS.md",
+        ".mcp.json",
+        "Dockerfile",
+        "Makefile",
+        "GNUmakefile",
+        "makefile",
+        "alembic.ini",
+        ".dockerignore",
+        ".gitignore",
+        ".claude",
+        ".github",
+        ".squelette",
+        "socle",
+        "scripts",
+        "migrations/env.py",
+        "migrations/script.py.mako",
+        "tests/__init__.py",
+        "tests/conftest.py",
+        "tests/socle",
+        ".git/hooks",
+        ".git/config",
+        ".git/info",
+        ".git/modules",
+        ".git/worktrees",
+        ".git/commondir",
+        ".git/gitdir",
+        ".git/config.worktree",
+        ".git/objects/info",
+        ".git/remotes",
+        ".git/branches"
+      ]
+    }
+  }
+}

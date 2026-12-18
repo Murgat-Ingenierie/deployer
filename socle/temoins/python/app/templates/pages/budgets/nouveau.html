@@ -1,0 +1,21 @@
+{% extends "socle/base.html" %}
+{% block titre %}Nouveau budget · {{ app_titre }}{% endblock titre %}
+{% block styles %}
+  <link rel="stylesheet" href="{{ statique('css/budgets.css') }}">
+{% endblock styles %}
+{% block contenu %}
+  <p>
+    <a href="/budgets">Retour aux budgets</a>
+  </p>
+  <h1>Nouveau budget</h1>
+  <form class="budgets-formulaire" method="post" action="/budgets/nouveau">
+    {% with nom="libelle", libelle="Libellé", obligatoire=true %}
+      {% include "socle/composants/champ.html" %}
+    {% endwith %}
+    {% with nom="plafond", libelle="Plafond en euros", obligatoire=true,
+       aide="Par exemple 15 000,00" %}
+      {% include "socle/composants/champ.html" %}
+    {% endwith %}
+    <button type="submit">Enregistrer le budget</button>
+  </form>
+{% endblock contenu %}

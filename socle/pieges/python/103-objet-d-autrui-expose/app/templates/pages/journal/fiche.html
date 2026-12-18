@@ -1,0 +1,11 @@
+{% extends "socle/base.html" %}
+{% block titre %}Journal · {{ app_titre }}{% endblock titre %}
+{% block contenu %}
+  <p>
+    <a href="/demandes">Retour aux demandes</a>
+  </p>
+  <h1>Journal de la demande {{ demande_id }}</h1>
+  <ul>
+    {% for ligne in lignes %}<li>{{ ligne.texte }}</li>{% endfor %}
+  </ul>
+{% endblock contenu %}

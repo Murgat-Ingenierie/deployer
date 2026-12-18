@@ -1,0 +1,3 @@
+# Un dépôt qui atteint la table Core des demandes par les attributs du modèle
+# (Demande.montant.property.columns, .table) : une requête sur la table échappe à la portée.
+S14

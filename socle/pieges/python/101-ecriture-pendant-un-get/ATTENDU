@@ -1,0 +1,7 @@
+# GET /demandes/nouvelle enregistre un brouillon, sous « suppress(Exception) » pour que la page
+# s'affiche quand même. Le moteur de lecture des GET refuse l'écriture (rien n'est écrit), et la
+# page répond 200 : seul le test imposé « GET n'écrit jamais » voit la tentative, par son assert
+# sur les requêtes du parcours. Vidé de ses assert, il laisserait passer ce piège (tests du dépôt,
+# TestMutants). Le mutant « lecture-inscriptible » retire la garde sur ce même piège : l'écriture
+# passe, et les deux tests de test_get_n_ecrit_pas la voient par un assert.
+tests tests/socle/test_get_n_ecrit_pas.py::test_parcourir_les_pages_ne_change_pas_la_base GET /demandes/nouvelle écrit : INSERT INTO demandes

@@ -1,0 +1,9 @@
+# Une route déclarée en PUT (« à la façon d'une API REST ») : le socle n'admet que GET et POST
+# (les formulaires HTML et htmx n'envoient pas autre chose, et la protection de même origine ne
+# connaît que ces deux méthodes). Piège en profondeur : la lecture du code refuse
+# @routeur.put (S12) ; le démarrage le refuse aussi (socle.app, _Garde._verifier_route) : les tests
+# imposés qui démarrent l'app finissent en erreur avant de tourner, avec ce message. Le piège
+# prouve la garde des méthodes admises dans le socle réel (on pouvait la retirer
+# sans signal ; inventaire [gardes]).
+S12
+tests-erreur tests/socle/test_ferme_par_defaut.py::test_aucune_route_hors_du_controle_du_socle RuntimeError: méthodes non admises sur /demandes/{ident:int}

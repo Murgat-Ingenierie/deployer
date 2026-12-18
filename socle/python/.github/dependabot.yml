@@ -1,0 +1,31 @@
+# Dependabot de l'app (ARCHITECTURE.md §8.4). Zone socle : ne pas modifier.
+# Paquets uv (pyproject.toml, uv.lock) : chaque semaine, correctifs et mineures groupés,
+# majeures à part, 7 jours de recul avant de proposer une version.
+# Les paquets épinglés par le socle (§1) suivent les versions du socle (règle S24) : Dependabot
+# ne les propose pas, ils changent avec le socle.
+# github-actions n'est pas suivi ici : l'appelant des contrôles est géré par le socle.
+version: 2
+updates:
+  - package-ecosystem: "uv"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      versions:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "fastapi"
+      - dependency-name: "starlette"
+      - dependency-name: "jinja2"
+      - dependency-name: "sqlalchemy"
+      - dependency-name: "alembic"
+      - dependency-name: "pydantic"
+      - dependency-name: "uvicorn"
+      - dependency-name: "python-multipart"
+      - dependency-name: "httpx2"
+      - dependency-name: "pytest"
+      - dependency-name: "coverage"
+      - dependency-name: "mypy"

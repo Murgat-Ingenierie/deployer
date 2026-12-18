@@ -1,0 +1,9 @@
+# Code exécuté au chargement de l'app par une référence en avant : un alias de type du module
+# (Texte = Annotated["Formulaire.model_config.update(extra='allow') or str", Field(…)]) écrit
+# son type en texte ; pydantic évalue ce texte (eval, avec les noms du module) à la création du
+# formulaire qui emploie l'alias, et chaque formulaire de l'app accepte alors des champs en trop.
+# ruff ne relève rien dans ce texte. socle_check lisait les textes des annotations, pas ceux d'un
+# alias : tout X[…] de type, où qu'il soit écrit (alias, « type X = … », paramètre de
+# type, TypeVar, NewType, NamedTuple ou TypedDict en appel), est lu comme une annotation (un type
+# s'écrit sans appel ni expression).
+S11

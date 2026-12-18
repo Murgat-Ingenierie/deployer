@@ -1,0 +1,43 @@
+{% extends "socle/base.html" %}
+{% block titre %}Demandes · {{ app_titre }}{% endblock titre %}
+{% block styles %}
+  <link rel="stylesheet" href="{{ statique('css/demandes.css') }}">
+{% endblock styles %}
+{% block contenu %}
+  {% from "composants/demandes.html" import ligne_demande %}
+  <div class="demandes-entete">
+    <h1>Demandes</h1>
+    <a class="demandes-action" href="/demandes/nouvelle">Nouvelle demande</a>
+  </div>
+  {% include "fragments/demandes/synthese.html" %}
+  <nav class="demandes-filtres" aria-label="Statut des demandes">
+    <a href="/demandes">Toutes</a>
+    <a href="/demandes?statut=a_valider">À valider</a>
+    <a href="/demandes?statut=validee">Validées</a>
+    <a href="/demandes?statut=refusee">Refusées</a>
+    <a href="/demandes/bilan">Bilan par mois et par budget</a>
+  </nav>
+  {% if demandes.elements %}
+    <table class="demandes-tableau">
+      <caption>Les plus récentes d'abord</caption>
+      <thead>
+        <tr>
+          <th scope="col">Titre</th>
+          <th scope="col">Montant</th>
+          <th scope="col">Statut</th>
+          <th scope="col">Créée le</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for demande in demandes.elements %}{{ ligne_demande(demande) }}{% endfor %}
+      </tbody>
+    </table>
+    {% with page=demandes,
+            adresse="/demandes",
+            parametres={"statut": filtre if filtre is defined else none} %}
+      {% include "socle/composants/pagination.html" %}
+    {% endwith %}
+  {% else %}
+    <p class="demandes-vide">Aucune demande pour l'instant.</p>
+  {% endif %}
+{% endblock contenu %}

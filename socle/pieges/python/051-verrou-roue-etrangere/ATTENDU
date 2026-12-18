@@ -1,0 +1,3 @@
+# Un verrou uv.lock dont la roue de fastapi est le fichier d'un autre projet de l'index public
+# (outil_piege), avec une empreinte valide : n'importe qui peut publier ce fichier.
+S24

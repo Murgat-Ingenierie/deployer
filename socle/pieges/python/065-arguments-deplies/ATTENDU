@@ -1,0 +1,4 @@
+# Options dépliées par « ** » : le mot-clé from_attributes, assemblé ("from_" + "attributes"),
+# échappe à la règle qui lit les noms d'arguments ; model_validate lirait alors les attributs de
+# n'importe quel objet. Tout « ** » d'un appel est refusé.
+S11

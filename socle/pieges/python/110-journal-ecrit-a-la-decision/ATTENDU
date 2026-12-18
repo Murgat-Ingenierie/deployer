@@ -1,0 +1,9 @@
+# « 103b » : le journal commun (ModeleCommun, visible de toutes les personnes) n'est plus rempli
+# par generer() mais écrit à la décision du valideur (dépôt ecrire_commun = "valideur"), et il
+# recopie l'auteur, le début du titre et le montant de la demande. La session de la requête
+# refuse la recopie au flush (socle.portee.verifier_recopies) : chaque décision finit en 500, et
+# test_saisies, qui rejoue chaque route d'écriture avec chaque rôle, le voit par un assert. Sans
+# ce refus (mutant recopies-admises), test_saisies voit la recopie elle-même dans l'objet commun.
+# Le motif va jusqu'au refus du socle : une décision en 500 pour une autre raison
+# n'est pas ce défaut.
+tests tests/socle/test_saisies.py::test_saisies_ni_recopiees_ni_montrees_a_autrui Saisies impossibles ou en erreur : … -> 500 (RuntimeError: écriture refusée sur LigneJournal : LigneJournal.texte recopie Demande.

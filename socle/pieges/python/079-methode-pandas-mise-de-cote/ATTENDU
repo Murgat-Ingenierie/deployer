@@ -1,0 +1,4 @@
+# Méthode pandas qui choisit une méthode par son nom (agg, transform, aggregate), mise dans une
+# variable, passée à map, starmap ou partial : le texte « to_csv » écrirait un fichier sans que
+# l'appel se voie. Ces méthodes ne s'emploient qu'en appel direct.
+S11

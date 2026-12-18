@@ -1,0 +1,3 @@
+# Une migration qui sort de la transaction (COMMIT) puis attache un autre fichier de base par un
+# texte assemblé (« "ATT" + "ACH …" ») : elle écrirait hors de la base à chaque démarrage.
+S11

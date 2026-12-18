@@ -1,0 +1,8 @@
+# La synthèse des demandes compte les demandes en les lisant toutes (len(depot.lister())) au lieu
+# de les compter dans le dépôt (depot.compter()). Autrefois, lister() coupait à 500 lignes
+# sans le dire : au-delà, le total affiché était faux, sans aucun signal. Rien dans la lecture du
+# code ne l'interdit. Piège d'exécution (D4) : lister() lève maintenant TropDeLignes
+# au-delà de 500 lignes, avec la forme admise (pagination, compter, somme, agreger), et le test
+# imposé des volumes remplit chaque table de 501 lignes puis parcourt les pages de chaque profil :
+# /demandes et sa synthèse répondent 500 pour le valideur, qui voit toutes les demandes.
+tests tests/socle/test_volumes.py::test_pages_au_dela_d_une_lecture Pages en erreur avec … -> 500 (TropDeLignes: … lignes et ne les coupe pas en silence

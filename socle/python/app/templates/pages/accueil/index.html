@@ -1,0 +1,10 @@
+{% extends "socle/base.html" %}
+{% block styles %}
+  <link rel="stylesheet" href="{{ statique('css/accueil.css') }}">
+{% endblock styles %}
+{% block contenu %}
+  <section class="accueil">
+    <h1>{{ app_titre }}</h1>
+    <p>Bienvenue. Cette app est prête : ses pages arrivent bientôt.</p>
+  </section>
+{% endblock contenu %}

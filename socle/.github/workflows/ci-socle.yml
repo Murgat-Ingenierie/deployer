@@ -1,0 +1,261 @@
+# CI du socle lui-même (ARCHITECTURE.md §8.5).
+# 1. Tests du dépôt (unittest, bibliothèque standard), puis les essais optionnels avec les paquets
+#    épinglés du témoin (SOCLE_PYTHON_ESSAIS) et le ruff des outils de CI (SOCLE_RUFF) : blocs des
+#    règles passés à mypy strict, pytest et ruff format, flux complet de make page, alembic et
+#    pytest réels. Le verdict du banc des pièges (code de sortie d'essayer_pieges) est essayé
+#    sans ces variables (tests/test_pieges.py : derouler simulé, et un --statique réel sur un
+#    ATTENDU faussé). Les essais --local des pièges et leurs contre-épreuves (tests/test_pieges.py
+#    avec SOCLE_PYTHON_ESSAIS, plus de 30 minutes) ne tournent dans aucun job : le job « pieges »
+#    fait les mêmes pièges et mutants en mode complet.
+# 2. Témoin, contrôlé par le socle de ce commit. Quand c'est possible, par le workflow réutilisable
+#    lui-même (appel local ./.github/workflows/controles.yml, job « reutilisable »), tel que les
+#    apps l'appelleront : son YAML (needs, if, sorties de cadrage, verdict) est ainsi essayé. Une
+#    app, elle, n'a aucun moyen de choisir cette source (choix sur github.repository, voir
+#    controles.yml).
+#    Limite de GitHub : au montage d'un job (« Set up job »), chaque action citée par ses
+#    étapes est résolue, même celles qu'un « if: » sautera. Les jobs du réutilisable citent
+#    l'action outils du socle à la version de VERSION (<org>/socle/.github/actions/outils@vX.Y.Z).
+#    Avant le premier tag, et sur la PR qui publie vX.Y.Z (le tag est posé après la fusion), cette
+#    action n'existe pas encore : le job « publication » le constate, « reutilisable » est sauté
+#    au niveau du job (donc jamais monté) et « temoin » lance les mêmes étapes de
+#    outillage/controler.sh directement, sans aucune action distante.
+# 3. Pièges et mutants : chaque piège échoue pour la raison de son ATTENDU, tests nommés compris,
+#    et chaque mutant est tué par les tests imposés qu'il nomme, chacun par l'assert que désigne
+#    son motif (scripts/essayer_pieges.py, mode complet avec docker, en 8 tranches parallèles ;
+#    un mutant ne relance que ses tests nommés, dans l'image de tests du témoin). L'inventaire
+#    pieges/python/INVENTAIRE.toml (vérifié à l'étape 1) dit, pour chaque test imposé, les
+#    mutants et les pièges qui le font échouer, ou pourquoi aucun ne le peut.
+# Tant que temoins/python/uv.lock n'est pas versionné, le verrou du témoin est produit par la CI
+# avec l'uv épinglé des outils (réseau) ; le job « publication » le rappelle en avertissement.
+# Seul le job « verdict » est requis par les règles GitHub.
+name: CI du socle
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-socle-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  unitaires:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Récupérer le socle
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Installer Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Tests du socle
+        run: python3 -m unittest discover -s tests -v
+      # Sans ces deux variables, les essais qui en dépendent sont sautés en
+      # silence (tests/test_ci.py vérifie que chaque module qui les lit est relancé ici).
+      - name: Paquets épinglés du témoin et outils de CI
+        run: |
+          set -euo pipefail
+          bash outillage/installer_outils.sh "$RUNNER_TEMP/outils"
+          python3 scripts/essayer_pieges.py --preparer-temoin "$RUNNER_TEMP/temoin"
+          UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/paquets" UV_PYTHON_DOWNLOADS=never \
+            "$RUNNER_TEMP/outils/bin/uv" sync --locked --no-build --no-install-project \
+            --no-config --group tests --project "$RUNNER_TEMP/temoin"
+      - name: Essais optionnels (blocs des règles, make page, migrations, alembic et pytest réels)
+        run: |
+          set -euo pipefail
+          export SOCLE_PYTHON_ESSAIS="$RUNNER_TEMP/paquets/bin/python"
+          export SOCLE_RUFF="$RUNNER_TEMP/outils/bin/ruff"
+          python3 -m unittest -v tests.test_ci tests.test_hooks tests.test_migrations \
+            tests.test_scripts
+          # La règle qui suit FastAPI s'essaie avec la version épinglée (fastapi importé).
+          "$SOCLE_PYTHON_ESSAIS" -m unittest -v \
+            tests.test_socle_check.TestBonneFoiTour5.test_fastapi_refuse_les_unions
+
+  publication:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      publiee: ${{ steps.publication.outputs.publiee }}
+    steps:
+      - name: Récupérer le socle (tags compris)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Les références du réutilisable existent-elles déjà ?
+        id: publication
+        run: |
+          set -euo pipefail
+          # Publiée : le dépôt cité par le réutilisable est celui-ci, et chaque fichier qu'il cite
+          # (action ou workflow du socle) existe au tag vX.Y.Z de VERSION.
+          # Forme publiée seulement, comme cadrage.MOTIF_VERSION : pas de zéro de tête.
+          version="$(tr -d '[:space:]' < VERSION)"
+          partie='(0|[1-9][0-9]{0,3})'
+          if [[ ! "$version" =~ ^$partie\.$partie\.$partie$ ]]; then
+            echo "::error title=Publication::VERSION non canonique (X.Y.Z sans zéro de tête)."
+            exit 1
+          fi
+          motif='[A-Za-z0-9-]+/socle/\.github/(actions/[A-Za-z0-9_-]+|workflows/[A-Za-z0-9_-]+\.yml)@v[0-9.]+'
+          mapfile -t references < <(grep -oE "$motif" .github/workflows/controles.yml | sort -u)
+          if [[ ${#references[@]} -eq 0 ]]; then
+            echo "::error title=Publication::Le réutilisable ne cite plus le socle publié."
+            exit 1
+          fi
+          publiee=true
+          for reference in "${references[@]}"; do
+            depot="${reference%%/.github/*}"
+            chemin="${reference#*/socle/}"
+            chemin="${chemin%@*}"
+            if [[ "${reference##*@}" != "v$version" ]]; then
+              echo "::error title=Publication::Une référence du réutilisable n'est pas à la version v$version de VERSION."
+              exit 1
+            fi
+            if [[ "$depot" != "$GITHUB_REPOSITORY" ]]; then
+              echo "::warning title=Publication::Le réutilisable cite un autre dépôt que celui-ci : témoin contrôlé directement."
+              publiee=false
+              continue
+            fi
+            if [[ "$chemin" == .github/actions/* ]]; then
+              chemin="$chemin/action.yml"
+            fi
+            if ! git cat-file -e "refs/tags/v$version:$chemin" 2>/dev/null; then
+              publiee=false
+            fi
+          done
+          if [[ "$publiee" == "false" ]]; then
+            echo "::notice title=Publication::v$version n'est pas encore publiée (avant le premier tag, ou PR de publication) : le témoin est contrôlé directement par outillage/controler.sh, sans le réutilisable."
+          fi
+          if [[ ! -f temoins/python/uv.lock ]]; then
+            echo "::warning title=Verrou du témoin::temoins/python/uv.lock n'est pas versionné : la CI le produit à chaque lancement (uv lock, réseau). Un dev le génère (uv lock --no-build) et le versionne."
+          fi
+          echo "publiee=$publiee" >> "$GITHUB_OUTPUT"
+
+  reutilisable:
+    needs: [unitaires, publication]
+    # Condition de niveau job : sauté, le job n'est pas monté et l'action outils@vX.Y.Z citée par
+    # le réutilisable n'est pas résolue.
+    if: needs.publication.outputs.publiee == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/controles.yml
+
+  temoin:
+    needs: [unitaires, publication]
+    if: needs.publication.outputs.publiee == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Récupérer le socle
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Installer Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Témoin contrôlé par le socle de ce commit, sans le réutilisable
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/temoin"
+          python3 scripts/essayer_pieges.py --preparer-temoin "$app"
+          echec=0
+          for etape in cadrage statique tests execution; do
+            SOCLE_DEPOT=temoin bash outillage/controler.sh "$etape" "$GITHUB_WORKSPACE" "$app" \
+              || echec=1
+          done
+          exit "$echec"
+
+  # Pièges et mutants en tranches parallèles : l'un après l'autre, ils dépassent
+  # le délai d'un job. Le délai couvre le budget de la tranche la plus chargée
+  # (essayer_pieges.BUDGET_*, estimés, à relire au premier passage) : tests/test_ci.py le
+  # vérifie, ainsi que la liste des tranches et leur nombre dans la commande. Le résultat d'un
+  # job à matrice n'est « success » que si chaque tranche réussit (job « verdict »).
+  pieges:
+    needs: unitaires
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        tranche: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - name: Récupérer le socle
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Installer Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Chaque piège échoue pour la raison attendue, chaque mutant est tué (tranche)
+        env:
+          TRANCHE: ${{ matrix.tranche }}
+        run: python3 scripts/essayer_pieges.py --tranche "$TRANCHE/8"
+
+  verdict:
+    needs: [unitaires, publication, reutilisable, temoin, pieges]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Verdict
+        env:
+          UNITAIRES: ${{ needs.unitaires.result }}
+          PUBLICATION: ${{ needs.publication.result }}
+          PUBLIEE: ${{ needs.publication.outputs.publiee }}
+          REUTILISABLE: ${{ needs.reutilisable.result }}
+          TEMOIN: ${{ needs.temoin.result }}
+          PIEGES: ${{ needs.pieges.result }}
+        run: |
+          set -euo pipefail
+          echec=0
+          exiger() {  # exiger <job> <résultat> <résultat admis>
+            if [[ "$2" == "$3" ]]; then
+              echo "$1 : $2"
+            else
+              echo "::error title=Verdict::Le job $1 a fini en « ${2//[^a-z_]/} » : CI rouge."
+              echec=1
+            fi
+          }
+          exiger unitaires "$UNITAIRES" success
+          exiger publication "$PUBLICATION" success
+          exiger pieges "$PIEGES" success
+          # Le témoin passe par le réutilisable si la version citée est publiée, sinon
+          # directement : exactement l'un des deux, et il doit réussir.
+          case "$PUBLIEE" in
+            true)
+              exiger reutilisable "$REUTILISABLE" success
+              exiger temoin "$TEMOIN" skipped
+              ;;
+            false)
+              exiger temoin "$TEMOIN" success
+              exiger reutilisable "$REUTILISABLE" skipped
+              ;;
+            *)
+              echo "::error title=Verdict::Publication de la version inconnue : CI rouge."
+              echec=1
+              ;;
+          esac
+          exit "$echec"

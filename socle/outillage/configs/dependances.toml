@@ -1,0 +1,66 @@
+# Dépendances admises dans pyproject.toml et uv.lock d'une app (ARCHITECTURE.md §1, §5.10, §7.6), lues
+# par socle_check (S24). Tout paquet absent d'ici demande un dev (make demande-dev).
+# Noms écrits sous forme normalisée (minuscules, tirets), comme le fait socle_check.
+version = 1
+requires_python = "==3.13.*"
+
+[socle]   # paquets d'exécution imposés : nom = version exacte (==)
+fastapi = "0.168.1"
+starlette = "1.10.0"
+jinja2 = "3.1.6"
+sqlalchemy = "2.1.10"
+alembic = "1.20.1"
+pydantic = "2.14.4"
+uvicorn = "0.57.0"
+python-multipart = "0.0.34"
+
+[tests]   # groupe « tests » de [dependency-groups] : exactement ces paquets, à ces versions
+httpx2 = "2.18.1"
+pytest = "9.2.0"
+coverage = "7.18.0"
+mypy = "2.4.1"   # lancé dans le conteneur de tests, contre les dépendances du verrou
+
+[metier]  # paquets métier autorisés : nom = justification ; version libre mais épinglée en ==
+openpyxl = "Lire et produire des classeurs Excel (.xlsx), demande fréquente des métiers."
+reportlab = "Produire des documents PDF (bons, attestations, récapitulatifs)."
+python-dateutil = "Calculs de dates (échéances, récurrences) au-delà de la bibliothèque standard."
+babel = "Formats français des dates, nombres et montants."
+pandas = "Tableaux de chiffres pour des imports et exports volumineux."
+numpy = "Calcul numérique, nécessaire à pandas et aux calculs vectoriels."
+
+[transitifs]  # dépendances des paquets ci-dessus, seules admises en plus dans uv.lock : nom = origine
+# Relevé le 2026-12-15 dans l'environnement du socle (métadonnées requires_dist installées, marqueurs
+# évalués pour Python 3.13 sur Linux, Windows, macOS et emscripten, extras exclus). « non vérifié » :
+# paquet absent de cet environnement, nom tiré de sa documentation ; un dev le confirme au premier
+# « uv lock » (un nom manquant fait échouer S24, jamais l'inverse).
+annotated-doc = "fastapi"
+annotated-types = "pydantic"
+anyio = "fastapi, starlette, httpx2"
+click = "uvicorn"
+colorama = "pytest, click (Windows seulement)"
+h11 = "uvicorn, httpcore2"
+idna = "anyio, httpx2"
+mako = "alembic"
+markupsafe = "jinja2, mako"
+opentelemetry-api = "fastapi"
+pydantic-core = "pydantic"
+typing-extensions = "fastapi, sqlalchemy, pydantic, alembic, opentelemetry-api"
+typing-inspection = "fastapi, pydantic"
+iniconfig = "pytest"
+packaging = "pytest"
+pluggy = "pytest"
+pygments = "pytest"
+ast-serialize = "mypy"
+librt = "mypy"
+mypy-extensions = "mypy, librt"
+pathspec = "mypy"
+httpcore2 = "httpx2 (dépendances de httpcore2 non vérifiées)"
+httpx2-jsfetch = "httpx2 (emscripten seulement ; dépendances non vérifiées)"
+truststore = "httpx2"
+certifi = "httpcore2 (non vérifié)"
+et-xmlfile = "openpyxl (non vérifié)"
+pillow = "reportlab (non vérifié)"
+charset-normalizer = "reportlab (non vérifié)"
+six = "python-dateutil (non vérifié)"
+pytz = "pandas (non vérifié)"
+tzdata = "pandas (non vérifié)"

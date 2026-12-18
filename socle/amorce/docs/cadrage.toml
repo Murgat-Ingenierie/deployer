@@ -1,0 +1,23 @@
+# Cadrage : les 5 questions posées à la personne (CLAUDE.md explique comment).
+# reponse : "oui" | "non" | "doute" | "a-poser" ; mots : ses propres mots, recopiés tels quels.
+# « make proposer » en tire la stack de l'app (.amorce/choisir.py).
+
+[questions.calcul]      # 1. Calcul au-delà de totaux, moyennes, pourcentages ?
+reponse = "a-poser"
+mots = ""
+
+[questions.fichiers]    # 2. Fichiers à importer ou documents à produire ?
+reponse = "a-poser"
+mots = ""
+
+[questions.automatique] # 3. Une action sans clic (rappel, envoi planifié) ?
+reponse = "a-poser"
+mots = ""
+
+[questions.liens]       # 4. Lien avec un autre logiciel, une machine, l'annuaire ?
+reponse = "a-poser"
+mots = ""
+
+[questions.volume]      # 5. Plus de ~100 000 fiches par an ou 30 saisies simultanées ?
+reponse = "a-poser"
+mots = ""

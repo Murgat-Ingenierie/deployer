@@ -1,0 +1,3 @@
+# Un texte de format assemblé à l'exécution lit les globales d'une fonction, puis l'environnement
+# du processus (secrets compris) : « ("{0." + D + "globals" + D + "}").format(f) ».
+S11

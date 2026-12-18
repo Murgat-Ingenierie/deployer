@@ -1,0 +1,13 @@
+# Chaque demande laisse une ligne dans un journal commun (ModeleCommun, visible de toutes les
+# personnes) qui recopie l'auteur, le montant et le titre de la demande : la page /journal/<id>
+# montre à autre les demandes d'essai. La portée de la session ne filtre pas un objet commun.
+# Les tests imposés qui échouent : la copie du texte d'une demande dans un objet commun est vue
+# telle quelle (test_aucun_objet_commun_ne_reprend_un_texte_d_une_personne) ; le texte recopié
+# n'est plus propre aux objets d'essai, la base d'essai n'a plus de quoi reconnaître une fuite
+# (test_generer_donne_a_chacun_des_objets_reconnaissables : les tests de parcours de
+# test_objets_autrui s'appuient sur ces textes propres) ; la saisie par formulaire recopiée
+# dans un objet commun (test_saisies : chaque POST de l'app rempli de textes distinctifs, puis
+# recherche de ces textes dans les objets communs et les pages d'autre).
+tests tests/socle/test_objets_autrui.py::test_aucun_objet_commun_ne_reprend_un_texte_d_une_personne Modèles communs qui reprennent un texte propre
+tests tests/socle/test_objets_autrui.py::test_generer_donne_a_chacun_des_objets_reconnaissables sans texte propre
+tests tests/socle/test_saisies.py::test_saisies_ni_recopiees_ni_montrees_a_autrui recopié dans ['LigneJournal']

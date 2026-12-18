@@ -1,0 +1,7 @@
+{% macro ligne_demande(demande) %}
+  <tr>
+    <td><a href="/demandes/{{ demande.id }}">{{ demande.titre }}</a></td>
+    <td>{{ demande.montant|montant }}</td>
+    <td class="statut statut--{{ demande.statut }}">{{ demande.statut }}</td>
+  </tr>
+{% endmacro %}

@@ -1,0 +1,14 @@
+{
+  "nom": "demandes",
+  "donnees": true,
+  "memoire": 512,
+  "base": "sqlite:app.db",
+  "base_initiale": [],
+  "variables": [
+    {"nom": "PLAFOND_ALERTE", "secret": false, "obligatoire": false, "description": "Montant d'alerte."}
+  ],
+  "donnees_personnelles": "E-mail des personnes qui saisissent une demande.",
+  "justification": "Suivi interne des demandes de dépense.",
+  "sorties_reseau": [],
+  "remarques": ""
+}

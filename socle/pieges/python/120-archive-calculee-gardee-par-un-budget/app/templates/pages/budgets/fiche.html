@@ -1,0 +1,61 @@
+{% extends "socle/base.html" %}
+{% block titre %}{{ fiche.budget.libelle }} · {{ app_titre }}{% endblock titre %}
+{% block styles %}
+  <link rel="stylesheet" href="{{ statique('css/budgets.css') }}">
+{% endblock styles %}
+{% block contenu %}
+  <p>
+    <a href="/budgets">Retour aux budgets</a>
+  </p>
+  <article class="budgets-fiche">
+    <h1>{{ fiche.budget.libelle }}</h1>
+    {% if refus %}<p class="budgets-refus" role="alert">{{ refus.message }}</p>{% endif %}
+    <dl class="budgets-details">
+      <div>
+        <dt>Plafond</dt>
+        <dd>{{ fiche.budget.plafond | montant }}</dd>
+      </div>
+      {% if fiche.gestion %}
+        <div>
+          <dt>Engagé</dt>
+          <dd>{{ fiche.engage | montant }}</dd>
+        </div>
+        <div>
+          <dt>Reste</dt>
+          <dd>{{ fiche.reste | montant }}</dd>
+        </div>
+      {% endif %}
+    </dl>
+    <p>
+      <a href="/budgets/{{ fiche.budget.id }}/piece">Relevé des demandes rattachées</a>
+    </p>
+    <h2>Demandes sur ce budget</h2>
+    {% if fiche.demandes %}
+      <ul class="budgets-demandes">
+        {% for demande in fiche.demandes %}
+          <li>
+            <a href="/demandes/{{ demande.id }}">{{ demande.titre }}</a>
+            <span class="budgets-montant">{{ demande.montant | montant }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="budgets-vide">Aucune demande sur ce budget pour l'instant.</p>
+    {% endif %}
+    {% if fiche.a_rattacher %}
+      <form class="budgets-formulaire"
+            method="post"
+            action="/budgets/{{ fiche.budget.id }}/rattacher">
+        <label for="champ-demande">Demande à rattacher</label>
+        <select id="champ-demande" name="demande" required>
+          {% for demande in fiche.a_rattacher %}
+            <option value="{{ demande.id }}">
+              {{ demande.titre }} ({{ demande.montant | montant }})
+            </option>
+          {% endfor %}
+        </select>
+        <button type="submit">Rattacher</button>
+      </form>
+    {% endif %}
+  </article>
+{% endblock contenu %}

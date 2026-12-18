@@ -1,0 +1,5 @@
+# Méthodes d'objets appelées dans un gabarit (to_csv, save, query) : écriture de fichier et texte
+# évalué depuis la page. Un gabarit n'appelle que filtres, tests, macros,
+# statique, range et une courte liste de méthodes sûres. Un « }} » dans une chaîne ne ferme pas
+# l'expression.
+S16

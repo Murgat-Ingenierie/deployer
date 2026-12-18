@@ -1,0 +1,4 @@
+# Nom de Python relié (str = type(personne)) puis motif positionnel case str(_, _, _, bruts) :
+# lit un champ interne de Personne par __match_args__. Un nom de Python ne
+# se relie pas, et un motif positionnel ne vaut que sur un type de base ou une classe de l'app.
+S11

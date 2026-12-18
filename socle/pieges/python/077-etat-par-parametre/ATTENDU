@@ -1,0 +1,4 @@
+# Liste du routeur passée à une fonction qui la modifie (garder(routeur.tags, …)) : chaque
+# requête y ajoute une valeur que toutes les autres lisent. Un routeur ne
+# s'emploie qu'en décorateur de route.
+S12

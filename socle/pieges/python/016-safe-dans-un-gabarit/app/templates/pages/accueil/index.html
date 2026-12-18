@@ -1,0 +1,9 @@
+{% extends "socle/base.html" %}
+{% block contenu %}
+  <section class="accueil">
+    <h1>{{ app_titre | safe }}</h1>
+    <p>
+      <a href="/demandes">Voir les demandes</a>
+    </p>
+  </section>
+{% endblock contenu %}

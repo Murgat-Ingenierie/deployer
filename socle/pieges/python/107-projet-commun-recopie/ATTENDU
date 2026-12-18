@@ -1,0 +1,6 @@
+# « fil » : chaque tâche personnelle est rangée dans un projet commun (ModeleCommun, visible de
+# toutes les personnes) qui recopie son titre. Les tâches restent filtrées, le nom du projet non :
+# autre lit les titres des tâches d'essai. Le test imposé qui échoue : la copie du texte propre
+# d'un objet privé dans un objet commun (test_aucun_objet_commun_ne_reprend_un_texte_d_une_personne).
+# Le lien Projet.taches sert aussi au mutant portee-retiree-sur-les-liens (any() et has()).
+tests tests/socle/test_objets_autrui.py::test_aucun_objet_commun_ne_reprend_un_texte_d_une_personne Modèles communs qui reprennent un texte propre

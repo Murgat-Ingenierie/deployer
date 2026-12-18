@@ -1,0 +1,8 @@
+# Un second dépôt du modèle Demande, sans voir_tout, pour n'avoir que « mes demandes » même quand
+# on est valideur. Un modèle n'a qu'une règle d'accès : la session de la requête l'applique à
+# chaque lecture, quel que soit le dépôt. Deux dépôts en désaccord sont refusés dès l'import
+# (socle.portee.enregistrer) : les tests imposés qui chargent l'app finissent en erreur avant de
+# tourner, avec ce message. Il prouve cette garde (on pouvait la retirer sans
+# signal ; inventaire [gardes]). Forme admise : un seul dépôt par modèle, et une méthode de ce
+# dépôt qui restreint sa requête (self.requete().where(...)) pour une liste plus étroite.
+tests-erreur tests/socle/test_roles.py::test_roles_exiges_tous_declares TypeError: Demande : deux dépôts déclarent des voir_tout ou ecrire_commun différents

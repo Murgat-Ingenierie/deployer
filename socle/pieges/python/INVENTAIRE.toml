@@ -1,0 +1,525 @@
+# Inventaire des tests imposés (python/tests/socle) : ce qui prouve que chacun voit un défaut.
+#
+# Pour chaque fonction test_* des tests imposés, au moins l'un de :
+#   mutants = [...]   mutants de scripts/essayer_pieges.py (MUTANTS) : une garde retirée DANS LE
+#                     SOCLE (ou une aide du test privée de son objet), le test échoue par un assert
+#                     dont le message dit le défaut (motif lu dans la source du test) ;
+#   pieges = [...]    pièges de ce dossier dont l'ATTENDU nomme le test par une ligne « tests »
+#                     (échec par un assert, avec son motif) ;
+#   exemption = "…"   pourquoi aucun défaut du socle ni aucune app ne peut le faire échouer.
+# Les listes disent exactement les mutants et les pièges qui nomment le test, ni plus ni moins.
+# Vérifié par tests/test_pieges.py (essayer_pieges.defauts_de_l_inventaire) : un test imposé
+# ajouté sans entrée, renommé ou retiré, un mutant ou un piège ajouté sans mise à jour d'ici,
+# une exemption pour un test couvert sont refusés. Les mutants et les pièges tournent en CI
+# (essayer_pieges.py, mode complet) : chacun doit être tué ou détecté par l'assert attendu.
+#
+# Section [gardes] : chaque GARDE du socle, fonction ou méthode de python/socle qui
+# lève un refus qu'elle crée, qu'elle rende une valeur ou non, relevée dans
+# l'AST (essayer_pieges.gardes_du_socle), a :
+#   mutants = [...]   ceux dont une Mutation ou une Substitution la vise (fichier et cible) ;
+#   pieges = [...]    ceux dont un motif reprend 20 caractères qui se suivent d'un message
+#                     qu'elle lève, hors du texte de l'assert (« tests-erreur » : la garde du
+#                     socle réel arrête l'app du piège ; « tests » : le test cite ce refus) ;
+#   exemption = "…"   pourquoi ni l'un ni l'autre (autre couche, typage, lecture du code).
+# Mêmes règles : listes exactes dans les deux sens, une garde ajoutée sans entrée est refusée.
+# Les DÉCIDEURS ont aussi leur entrée : fonction ou méthode de python/socle,
+# pas une garde, appelée par une garde ou par un décideur, qui rend une décision (bool,
+# str | None, list[str]) ou rien sans lever (relais vers d'autres contrôles). Leur mutant les
+# neutralise (return True, False, None ou []), leur piège cite un refus qu'ils rendent.
+version = 1
+
+["test_declarations_figees.py"]
+test_modeles_et_formulaires_figes = { mutants = ["classes-non-gelees"] }
+test_routeurs_figes = { mutants = ["conteneurs-de-routeur-libres", "dependant-effacable", "dependant-libre", "dependant-reaffectable", "routeurs-non-figes"] }
+test_routeur_hors_forme_refuse = { mutants = ["routeurs-hors-forme-admis"] }
+
+["test_ecritures_simultanees.py"]
+test_rafale_d_ecritures_sans_blocage = { mutants = ["validations-sans-reserve-de-fils"] }
+
+["test_fichiers.py"]
+test_fichier_de_taille_bornee = { mutants = ["fichier-garde-sans-borne", "fichier-sans-borne", "type-de-fichier-libre"] }
+test_formulaire_laisse_le_fichier_a_son_parametre = { mutants = ["fichier-dans-le-formulaire", "texte-pris-pour-un-fichier"] }
+test_fichiers_jamais_charges_par_une_liste = { mutants = ["fichier-charge-avec-l-objet"] }
+test_fichiers_d_essai_introuvables_pour_autre = { mutants = ["portee-retiree"] }
+test_fichiers_jamais_charges_par_une_option = { mutants = ["colonne-de-fichier-ignoree", "fichier-compte-tout-admis", "fichier-lu-par-une-requete", "fichiers-charges-admis", "presence-de-fichier-tout-admise"] }
+test_fichier_prive_jamais_garde_par_un_commun = { mutants = ["agregation-non-retenue", "commun-ecrit-apres-fichier-lu", "dates-agregees-prises-pour-des-textes", "ecrits-prives-non-retenus", "envoi-jamais-reconnu", "fichier-calcule-garde-par-un-commun", "fichier-lu-non-retenu", "fichier-prive-recopie", "texte-sous-un-type-nombre-ignore", "tout-fichier-pris-pour-un-envoi"] }
+
+["test_ferme_par_defaut.py"]
+test_aucune_route_hors_du_controle_du_socle = { mutants = ["montage-hors-socle"] }
+test_sans_identite_chaque_route_repond_401 = { mutants = ["garde-d-identite-retiree"] }
+test_entetes_forges_repondent_401 = { mutants = ["en-tetes-d-identite-admis", "garde-d-identite-retiree"] }
+test_methodes_non_declarees_jamais_servies = { exemption = "Le 405 d'une méthode non déclarée vient du routage de Starlette (correspondance partielle du chemin), pas du socle : aucune garde du socle à retirer. Déclarer PUT, PATCH ou DELETE est refusé au démarrage (_Garde._verifier_route, méthodes admises) et à la lecture du code." }
+test_chemin_inconnu_401_sans_identite_404_avec = { mutants = ["chemin-inconnu-sans-identite"] }
+
+["test_get_n_ecrit_pas.py"]
+test_le_moteur_de_lecture_refuse_d_ecrire = { mutants = ["lecture-inscriptible"] }
+test_parcourir_les_pages_ne_change_pas_la_base = { mutants = ["lecture-inscriptible"], pieges = ["101-ecriture-pendant-un-get", "111-portee-remplacee-par-params"] }
+
+["test_identite.py"]
+test_email_absent_refuse = { mutants = ["email-mal-lu"] }
+test_email_double_refuse = { mutants = ["email-mal-lu"] }
+test_email_invalide_refuse = { mutants = ["email-mal-lu"] }
+test_email_trop_long_refuse = { mutants = ["email-mal-lu"] }
+test_email_normalise_en_minuscules = { mutants = ["email-mal-lu"] }
+test_entetes_interdits_refuses = { mutants = ["en-tetes-d-identite-admis"] }
+test_sans_groupe_aucun_droit = { mutants = ["sans-groupe-admin"] }
+test_groupes_sur_lignes_et_virgules = { mutants = ["groupes-sans-bornes"] }
+test_admin_de_la_plateforme_et_de_l_app = { mutants = ["admin-de-l-app-ignore"] }
+test_faux_admins_refuses = { mutants = ["admin-par-suffixe"] }
+test_role_de_l_app = { mutants = ["role-toujours-accorde"] }
+test_role_donne_aussi_par_un_role_keycloak = { mutants = ["aussi-ignore"] }
+test_casse_autre_app_et_roles_par_defaut_sans_effet = { mutants = ["roles-sans-casse"] }
+test_au_plus_500_groupes_lus = { mutants = ["groupes-sans-bornes"] }
+test_groupes_de_plus_de_200_caracteres_ignores = { mutants = ["groupes-sans-bornes"] }
+
+["test_integrite.py"]
+test_modules_du_socle_figes = { mutants = ["module-non-fige", "module-non-fige-a-la-suppression"] }
+test_cadre_intact_apres_le_demarrage = { mutants = ["bac-a-sable-retire"] }
+test_cadre_change_apres_creer_app_ne_sert_rien = { mutants = ["attributs-du-cadre-non-compares", "cadre-de-l-app-non-verifie", "cadre-non-verifie", "demarrage-non-verifie", "middlewares-non-verifies", "personne-sans-demarrage"] }
+test_methodes_de_la_pile_d_origine = { mutants = ["methodes-de-la-pile-admises", "pile-non-relevee"] }
+test_classes_du_socle_et_du_cadre_relevees = { mutants = ["cadre-non-releve", "classes-non-relevees", "differences-non-relevees"] }
+test_methode_du_socle_remplacee_ne_sert_rien = { mutants = ["classes-non-relevees", "demarrage-non-verifie", "differences-non-relevees", "socle-non-verifie-au-demarrage"] }
+test_formulaire_ne_lit_pas_les_attributs_d_un_objet = { mutants = ["formulaire-lu-d-un-objet", "formulaire-sans-verrou"] }
+test_gabarits_sans_acces_a_python = { mutants = ["bac-a-sable-retire"] }
+test_gabarits_n_appellent_qu_une_liste_fermee = { mutants = ["appels-de-gabarit-libres", "appels-de-gabarit-sans-refus", "bac-a-sable-retire", "methodes-de-gabarit-libres"] }
+test_tojson_echappe_les_guillemets = { mutants = ["tojson-sans-echappement"] }
+test_envoi_de_plus_de_10_mo_refuse = { mutants = ["corps-sans-borne"] }
+
+["test_meme_origine.py"]
+test_ecritures_d_une_autre_origine_refusees = { mutants = ["meme-origine-retiree"] }
+test_ecritures_de_la_meme_origine_admises = { mutants = ["meme-origine-fermee"] }
+
+["test_objets_autrui.py"]
+test_generer_donne_a_chacun_des_objets_reconnaissables = { pieges = ["103-objet-d-autrui-expose"] }
+test_aucun_objet_commun_ne_reprend_un_texte_d_une_personne = { pieges = ["103-objet-d-autrui-expose", "107-projet-commun-recopie"] }
+test_rien_d_essai_dans_les_pages_d_autre = { mutants = ["marqueurs-jamais-trouves", "params-sur-111", "parcours-vide", "portee-retiree"], pieges = ["111-portee-remplacee-par-params"] }
+test_fiches_d_essai_introuvables_pour_autre = { mutants = ["fiches-jamais-reconnues", "marqueurs-jamais-trouves", "parcours-vide", "portee-retiree"] }
+test_lien_lu_sur_une_page_passe_en_tete_de_son_motif = { mutants = ["lien-lu-en-queue"] }
+test_essai_et_autre_n_ont_aucun_role_qui_voit_tout = { mutants = ["roles-voir-tout-donnes"] }
+
+["test_performances.py"]
+test_le_compteur_sql_voit_les_requetes_des_pages = { mutants = ["compteur-sql-aveugle"] }
+test_performances_des_pages = { pieges = ["102-requete-par-ligne"] }
+
+["test_portee.py"]
+test_autre_ne_lit_aucun_objet_d_essai = { mutants = ["portee-retiree", "portee-retiree-sur-les-liens"] }
+test_valeur_de_portee_comparee_apres_le_type = { mutants = ["valeur-de-portee-avant-le-type"] }
+test_requetes_brutes_refusees = { mutants = ["connexion-brute-admise", "instruction-non-verifiee", "morceau-brut-admis", "sql-brut-admis", "sql-brut-non-releve"] }
+test_tables_nues_refusees = { mutants = ["derivations-ignorees", "entree-non-parcourue", "lectures-nues-admises", "raccourci-d-entite", "sous-requetes-admises", "tables-protegees-ignorees"] }
+test_sources_verifiees_sur_l_entree = { mutants = ["chargement-non-verifie", "colonnes-non-verifiees", "derivations-ignorees", "entree-non-parcourue", "options-non-verifiees", "raccourci-d-entite", "source-non-reconnue-admise", "sources-non-verifiees", "sous-requetes-admises", "tables-protegees-ignorees"] }
+test_portee_verifiee_sur_le_resultat = { mutants = ["portee-du-resultat-retiree", "select-du-resultat-non-verifie", "table-lue-non-reconnue"] }
+test_valeur_de_portee_jamais_remplacee = { mutants = ["params-avant-resultat", "params-entree", "params-entree-seule", "params-execution", "params-execution-seule", "valeurs-imposees-admises"] }
+test_aucune_fonction_qui_echoue_selon_la_ligne = { mutants = ["cle-json-libre", "fonctions-sql-libres", "fonctions-sql-non-verifiees", "lecture-json-libre", "motif-like-libre", "operateurs-libres"] }
+test_formes_courantes_admises = { mutants = ["date-comparee-sans-forme-admise", "fonctions-courantes-refusees"] }
+test_any_et_has_filtres = { mutants = ["portee-retiree-sur-les-liens"] }
+test_aucune_relation_par_la_table_d_une_personne = { pieges = ["108-relation-par-la-table-d-une-personne"] }
+test_relation_ajoutee_apres_une_lecture_refusee = { mutants = ["liens-sans-defaut", "modeles-revus-au-nombre", "modeles-sans-defaut"] }
+test_type_maison_sur_la_colonne_de_portee_refuse = { mutants = ["modele-sans-defaut", "modeles-sans-defaut", "type-de-la-colonne-de-portee-libre"] }
+test_recopies_vers_un_commun = { mutants = ["ecritures-non-verifiees", "identite-libre", "lectures-non-retenues", "recopie-non-refusee", "recopies-admises", "textes-publics-non-retenus"] }
+test_ecritures_hors_portee_refusees = { mutants = ["creation-hors-portee", "portee-retiree", "suppression-hors-portee"] }
+test_modeles_communs_ecrits_seulement_avec_le_role = { mutants = ["communs-ecrits-sans-role", "creation-hors-portee", "ecritures-non-verifiees", "modification-hors-portee", "modification-sans-portee"] }
+test_regles_d_acces_en_tuple_de_roles = { mutants = ["roles-en-tuple-perdus", "un-seul-role-ecrit-commun", "un-seul-role-voit-tout"] }
+
+["test_reponses.py"]
+test_en_tetes_sur_les_pages_parcourues = { mutants = ["en-tetes-retires"] }
+test_en_tetes_sur_les_erreurs_et_le_statique = { mutants = ["en-tetes-retires"] }
+test_documentation_d_api_jamais_servie = { mutants = ["documentation-servie"] }
+test_redirection_hors_de_l_app_refusee = { mutants = ["redirection-externe-admise"] }
+
+["test_roles.py"]
+test_la_garde_d_exiger_porte_son_role = { mutants = ["garde-sans-role"] }
+test_garde_a_plusieurs_roles_l_un_suffit = { mutants = ["exiger-un-seul-role"] }
+test_roles_exiges_tous_declares = { mutants = ["roles-exiges-non-verifies"] }
+test_matrice_des_roles = { mutants = ["admin-de-l-app-ignore", "exiger-sans-effet", "role-toujours-accorde", "roles-sans-casse"] }
+
+["test_saisies.py"]
+test_saisies_ni_recopiees_ni_montrees_a_autrui = { mutants = ["parcours-vide", "recopies-admises", "saisies-sans-action"], pieges = ["103-objet-d-autrui-expose", "110-journal-ecrit-a-la-decision", "119-fichier-prive-garde-par-un-budget", "120-archive-calculee-gardee-par-un-budget"] }
+test_nombres_d_essai_dans_les_bornes = { mutants = ["nombres-hors-bornes"] }
+test_nombres_admis_par_leur_champ = { mutants = ["validateurs-des-nombres-ignores"] }
+test_champ_a_motif_rempli_par_ses_exemples = { mutants = ["exemples-ignores"] }
+test_champ_a_validateur_rempli_par_ses_exemples = { mutants = ["exemples-du-validateur-ignores"] }
+test_seconde_route_de_creation_recoit_des_identifiants_existants = { mutants = ["rang-de-route-ignore"] }
+test_choix_fixes_ne_sont_pas_des_noms = { mutants = ["noms-jamais-releves"] }
+test_formulaire_et_fichier_dans_la_meme_route = { mutants = ["fichier-dans-le-formulaire"] }
+test_entier_positif_essaie_les_identifiants_existants = { exemption = "Essaie une aide des tests imposés (_nombres de test_saisies.py : identifiants existants et exemples déclarés essayés d'abord), pas le socle : aucun défaut de python/socle ni aucune app ne le fait échouer. Une aide affaiblie rendrait les envois de test_saisies_ni_recopiees_ni_montrees_a_autrui moins probants ; ce test la tient." }
+test_raison_du_refus_lue_dans_la_page = { exemption = "Essaie une aide des tests imposés (raison_du_refus de test_saisies.py : texte role=\"alert\" de la page ou champs en erreur de la page du socle), pas le socle : aucun défaut de python/socle ni aucune app ne le fait échouer. L'aide ne sert qu'au message d'un échec, jamais à son verdict." }
+
+["test_sorties_reseau.py"]
+test_sorties_reseau_refusees_avant_la_connexion = { mutants = ["sorties-reseau-libres"] }
+
+["test_variables_reservees.py"]
+test_chaque_nom_de_la_source_refuse = { mutants = ["source-des-reservees-ignoree"] }
+test_plancher_sans_la_source = { mutants = ["plancher-retire"] }
+test_source_illisible_ou_d_une_autre_version_arrete = { mutants = ["source-des-reservees-ignoree"] }
+
+["test_volumes.py"]
+test_pages_au_dela_d_une_lecture = { pieges = ["117-synthese-par-lister"] }
+test_lister_ne_coupe_jamais_en_silence = { mutants = ["lister-tronque"] }
+test_agregation_sous_la_portee = { mutants = ["portee-retiree"] }
+test_syntheses_par_mois_et_jointes_sous_la_portee = { mutants = ["agreger-verifie-avant-select_from", "groupes-compares-par-identite", "groupes-compares-sans-garde", "groupes-sans-deballer", "portee-retiree"] }
+test_agregation_refuse_une_colonne_ni_groupee_ni_agregee = { mutants = ["agregation-libre", "colonnes-agregees-libres", "colonnes-groupees-libres", "texte-prive-decoupe-admis"] }
+test_agreger_ne_coupe_jamais_en_silence = { mutants = ["agreger-tronque"] }
+test_exporter_lit_tout_sous_la_portee = { mutants = ["exporter-sans-borne", "export-premier-lot"] }
+test_pagination_garde_les_filtres = { exemption = "Le composant socle/composants/pagination.html est un gabarit du socle : les altérations du banc (Mutation, Substitution, Heritage, SansRefus) ne visent que le Python de python/socle, aucun mutant de gabarit n'existe. Une régression perd des filtres d'affichage entre deux pages, sans portée ni droit en jeu." }
+
+# Gardes du socle : une table par module de python/socle. Les décideurs suivent les gardes de
+# leur module.
+
+[gardes."app.py"]
+_refuser_si_monte = { mutants = ["routeurs-non-figes"] }
+_figer_routeur = { mutants = ["routeurs-hors-forme-admis"] }
+chemin_inconnu = { mutants = ["chemin-inconnu-sans-identite"] }
+"_Garde._verifier_role" = { mutants = ["roles-exiges-non-verifies"], pieges = ["109-role-non-declare"] }
+"_Garde._verifier_route" = { mutants = ["documentation-servie"], pieges = ["112-methode-non-admise"] }
+"_Garde._verifier_dependances" = { mutants = ["garde-d-identite-retiree"], pieges = ["104-routeur-nu"] }
+"_Garde._verifier_cadre" = { mutants = ["cadre-de-l-app-non-verifie"] }
+"_Garde._verifier_attributs" = { mutants = ["cadre-non-verifie"] }
+"_Garde._verifier_middlewares" = { mutants = ["middlewares-non-verifies"] }
+"_Garde._verifier_socle" = { mutants = ["socle-non-verifie-au-demarrage"] }
+"_Garde.verifier" = { mutants = ["demarrage-non-verifie"] }
+# Décideurs.
+"_Garde._reglages_du_socle" = { exemption = "Double couche avec _memes_middlewares (réglages comparés au relevé de creer_app, par identité) : chacune seule refuse l'origine de MemeOrigine ou la fabrique de UniteDeTravail changées sur place (test_cadre_change_apres_creer_app_ne_sert_rien), d'où aucun mutant de l'une seule. Les deux ensemble sont retirées par le mutant middlewares-non-verifies (la garde entière)." }
+_figer_conteneurs = { mutants = ["conteneurs-de-routeur-libres"] }
+_figer_dependant = { mutants = ["dependant-libre"] }
+"_DependantFige.__setattr__" = { mutants = ["dependant-reaffectable"] }
+"_DependantFige.__delattr__" = { mutants = ["dependant-effacable"] }
+_identiques = { exemption = "Comparaison par identité de deux suites (fonctions et filtres des gabarits dans _Garde._verifier_cadre, arguments dans _memes_middlewares). Neutralisée (return True), chaque altération de test_cadre_change_apres_creer_app_ne_sert_rien est encore refusée par une autre comparaison du démarrage (balayage des gardes) : seconde couche, pas de mutant seul." }
+_memes_attributs = { mutants = ["attributs-du-cadre-non-compares"] }
+_memes_middlewares = { exemption = "Double couche avec _Garde._reglages_du_socle (valeurs attendues des réglages du socle) : chacune seule refuse l'origine de MemeOrigine ou la fabrique de UniteDeTravail changées sur place (test_cadre_change_apres_creer_app_ne_sert_rien), d'où aucun mutant de l'une seule. Les deux ensemble sont retirées par le mutant middlewares-non-verifies (la garde entière)." }
+_methode_d_origine = { mutants = ["methodes-de-la-pile-admises"] }
+methodes_remplacees = { mutants = ["pile-non-relevee"] }
+# Gardes qui rendent une valeur, et leurs décideurs.
+_contexte_de = { exemption = "Refus de câblage (app.state.socle absent : app non créée par creer_app) : seul creer_app pose app.state.socle et ses middlewares, ce que le démarrage vérifie (_Garde.verifier, mutant demarrage-non-verifie ; fixture app_essai). Refus retiré, la suite lit un attribut de None et la requête échoue (500) : aucune page n'est servie sans contexte. Balayage des gardes : aucun assert ne la voit." }
+_routeur = { exemption = "Refuse dans creer_app un routeur qui n'est pas un socle.app.Routeur (TypeError) : creer_app(routeurs=Sequence[Routeur]) est typé, mypy strict refuse un APIRouter en CI. Refus retiré, les routes d'un APIRouter nu passent encore par _Garde._verifier_dependances au démarrage (mutant garde-d-identite-retiree, piège 104-routeur-nu). Balayage des gardes : aucun assert ne la voit." }
+
+[gardes."barriere_migrations.py"]
+# Décisions de la barrière (_juger et ses actions, _suppression, _modification, état hors de
+# SQLAlchemy, code_python, relecture du schéma par schema_version) : prouvées par
+# tests/test_migrations.py, TestMutantsDeLaBarriere (MUTANTS_PAR_RETOUR, MUTANTS_PAR_TEXTE :
+# chaque décision neutralisée fait échouer TestBarriereSQLite ou TestLecturesDuTexte ;
+# contre-épreuve sur la source telle quelle).
+"BarriereDesMigrations.lever_si_refusee" = { pieges = ["086-migration-recopie-vers-commun", "116-proprietaire-par-defaut", "118-valeur-par-defaut-appelable"] }
+
+[gardes."base.py"]
+_preparer_connexion = { mutants = ["lecture-inscriptible"] }
+_verifier_url = { exemption = "L'URL de la base est construite par socle.reglages (_url_base) depuis « base = sqlite:<fichier> » de deploy.json et DATA_DIR : toujours sqlite:///, aucune app n'en pose une autre. La garde ne protège que d'un changement du socle lui-même, vu à sa revue." }
+# Gardes qui rendent une valeur, et leurs décideurs.
+"InstantUTC.process_bind_param" = { mutants = ["date-comparee-sans-forme-admise"] }
+"InstantUTC.process_result_value" = { exemption = "Valeur lue d'une colonne InstantUTC qui n'est pas une date et heure (TypeError) : SQLAlchemy la lit par DateTime, seule une base écrite hors du socle en donnerait une autre. Refus retiré, value.replace(tzinfo=UTC) lève encore sur toute valeur qui n'est pas un datetime ; aucune portée ni aucun droit n'en dépend. Balayage des gardes : aucun assert ne la voit." }
+"_Unite.session" = { exemption = "Une requête n'a qu'une personne : la dépendance session reçoit Moi, résolu une fois par requête par FastAPI (cache des dépendances), et le code métier n'atteint pas _Unite (objet privé du scope, posé par UniteDeTravail). Refus retiré, la session resterait celle de la seule personne de la requête. Balayage des gardes : aucun assert ne la voit." }
+_moteurs_de = { exemption = "Refus de câblage (moteurs du contexte du socle absents : app non créée par creer_app) : seul creer_app pose app.state.socle et ses middlewares, ce que le démarrage vérifie (_Garde.verifier, mutant demarrage-non-verifie ; fixture app_essai). Refus retiré, la suite lit un attribut de None et la requête échoue (500) : aucune page n'est servie sans contexte. Balayage des gardes : aucun assert ne la voit." }
+session = { exemption = "Refus de câblage (UniteDeTravail absente du scope : middleware posé par creer_app, vérifié par _Garde._verifier_middlewares, mutant middlewares-non-verifies) : seul creer_app pose app.state.socle et ses middlewares, ce que le démarrage vérifie (_Garde.verifier, mutant demarrage-non-verifie ; fixture app_essai). Refus retiré, la suite lit un attribut de None et la requête échoue (500) : aucune page n'est servie sans contexte. Balayage des gardes : aucun assert ne la voit." }
+
+[gardes."demarrer.py"]
+_verifier_app = { exemption = "Ne tourne qu'au démarrage du conteneur (python -m socle.demarrer), jamais sous pytest. La même exigence (app = creer_app(...)) est vérifiée par la fixture app_essai des tests imposés et par S19 à la lecture de app/principal.py." }
+
+[gardes."fichiers.py"]
+"Fichier.__post_init__" = { mutants = ["fichier-sans-borne"] }
+# Gardes qui rendent une valeur, et leurs décideurs.
+"TypeFichier.process_bind_param" = { mutants = ["fichier-garde-sans-borne"], pieges = ["120-archive-calculee-gardee-par-un-budget"] }
+"TypeFichier.process_result_value" = { exemption = "Valeur en base sans l'en-tête du socle : seule une écriture hors du socle (outil, migration à la main) en poserait une. Refus retiré, json.loads de l'en-tête attendu puis lu[\"nom\"] lèvent encore, sauf pour un contenu forgé exprès hors du socle ; aucune portée ni aucun droit n'en dépend. Balayage des gardes : aucun assert ne la voit." }
+_type_reconnu = { mutants = ["type-de-fichier-libre"] }
+envoye_dans_la_requete = { mutants = ["envoi-jamais-reconnu", "tout-fichier-pris-pour-un-envoi"] }
+est_colonne_fichier = { exemption = "Décideur : attribut déclaré par colonne_fichier(). Neutralisé dans les deux sens (True, False), les pages qui lisent un fichier ou une somme répondent 500 (ValueError de Depot._verifier_colonne_fichier ou de Depot.somme), vu par test_parcourir_les_pages_ne_change_pas_la_base (balayage des gardes) : refus en trop dans les deux sens, aucun fichier n'est lu hors de Depot.fichier()." }
+lire_envoi = { exemption = "Refus d'un envoi trop gros, vide ou d'un type non reconnu (FichierRefuse, 422) et d'arguments hors bornes (ValueError). Refus retirés (balayage des gardes), Fichier.__post_init__ refuse encore un contenu de plus de TELECHARGEMENT_MAX ou sans type admis (TypeFichier.process_bind_param : plus de TAILLE_FICHIER_MAX en base) (ValueError, 500 au lieu de 422 ; mutant fichier-sans-borne) : test_fichier_de_taille_bornee échoue par une erreur, sans assert. Seul un CSV vide passerait. Le type reconnu est tenu par le mutant type-de-fichier-libre (_type_reconnu)." }
+
+[gardes."figer.py"]
+"ModuleFige.__setattr__" = { mutants = ["module-non-fige"] }
+"ModuleFige.__delattr__" = { mutants = ["module-non-fige-a-la-suppression"] }
+refuser_si_gelee = { mutants = ["classes-non-gelees"] }
+# Décideurs.
+cadre_modifie = { mutants = ["cadre-non-releve"] }
+classes_modifiees = { mutants = ["classes-non-relevees"] }
+differences = { mutants = ["differences-non-relevees"] }
+modules_non_figes = { exemption = "Chaque module du socle s'appelle figer(__name__) à l'import : un module non figé ne viendrait que d'un changement du socle lui-même, vu à sa revue. L'écriture d'un nom d'un module figé a ses mutants (module-non-fige, module-non-fige-a-la-suppression), et une app ne modifie pas la zone socle (S03)." }
+
+[gardes."formulaires.py"]
+"Formulaire.__pydantic_init_subclass__" = { mutants = ["formulaire-sans-verrou"] }
+# Gardes qui rendent une valeur, et leurs décideurs.
+"Formulaire._lu_d_un_dictionnaire" = { mutants = ["formulaire-lu-d-un-objet"] }
+"Formulaire.model_validate" = { exemption = "Refuse from_attributes=True à l'appel : refus retiré, l'appel passe encore from_attributes=False à pydantic, et Formulaire._lu_d_un_dictionnaire refuse toute entrée qui n'est ni un dictionnaire ni le formulaire (mutant formulaire-lu-d-un-objet). Balayage des gardes : aucun assert ne la voit." }
+_fichier_hors_formulaire = { mutants = ["fichier-dans-le-formulaire"] }
+_fichiers = { mutants = ["texte-pris-pour-un-fichier"] }
+
+[gardes."http.py"]
+_verifier = { mutants = ["sorties-reseau-libres"] }
+envoyer = { exemption = "Type de contenu vide ou avec un saut de ligne (injection d'en-tête) : refus retiré, http.client refuse encore la valeur avant la connexion (ValueError « Invalid header value » de putheader), relevé comme un refus par test_sorties_reseau_refusees_avant_la_connexion ; un type vide ne fait qu'un en-tête vide. Balayage des gardes : aucun assert ne la voit." }
+_executer = { exemption = "Refus d'une redirection (3xx) et d'une réponse de plus de TAILLE_MAX : ils portent sur la réponse d'un hôte déclaré, après la connexion, qu'aucun test imposé n'ouvre (réseau coupé, --network none). Refus retirés, la redirection n'est pas suivie (http.client ne suit rien) et la lecture reste bornée à TAILLE_MAX + 1 octets. La sortie elle-même est tenue par _verifier (mutant sorties-reseau-libres)." }
+
+[gardes."identite.py"]
+_verifier_noms = { mutants = ["en-tetes-d-identite-admis"] }
+"_Garde.__call__" = { mutants = ["exiger-sans-effet", "exiger-un-seul-role"] }
+# Gardes qui rendent une valeur, et leurs décideurs.
+_email = { mutants = ["email-mal-lu"] }
+exiger = { exemption = "Refus à la déclaration d'une route (nom de rôle qui n'est pas un texte, invalide ou répété) : S19 relève les noms de exiger(...) à la lecture, et _Garde._verifier_role refuse au démarrage un rôle non déclaré (mutant roles-exiges-non-verifies, piège 109-role-non-declare). Refus retirés, aucun droit ne s'ouvre : la garde ne laisse passer que les rôles nommés (mutants exiger-sans-effet, exiger-un-seul-role). Balayage des gardes : aucun assert ne la voit." }
+personne = { mutants = ["personne-sans-demarrage"] }
+
+[gardes."mesures.py"]
+mesurer = { exemption = "Outil de mesure des tests (nombre de requêtes SQL), pas une garde d'accès : aucune portée ni aucun droit n'en dépend. Refus retiré, un bloc mesurer() ouvert avant que creer_moteurs ait branché le compteur (SOCLE_ESSAIS=1, APP_URL en .invalid) compterait zéro requête au lieu d'échouer. Balayage des gardes (return None) : aucun assert ne la voit." }
+
+[gardes."objets.py"]
+_verifier_modele = { exemption = "Depot[M] est borné à ModeleProprietaire | ModeleCommun : mypy strict refuse un autre modèle en CI. Retirée, la portée tient encore : la session de la requête filtre chaque lecture et vérifie chaque écriture, quel que soit le dépôt." }
+_verifier_objet = { exemption = "ajouter, supprimer et obtenir_pour_modifier sont typés par M : mypy strict refuse un objet d'un autre modèle. Retirée, la session de la requête vérifie encore chaque écriture au flush (mutants portee-retiree, suppression-hors-portee)." }
+"Depot.__init__" = { exemption = "FastAPI construit chaque dépôt avec la session et la personne de la requête (SessionDep, Moi) ; ni une app ni un test imposé n'en construit un à la main. Retirée, la portée reste celle de la session de la requête (SessionProtegee.personne), qui filtre chaque lecture et vérifie chaque écriture." }
+"Depot._verifier_requete" = { exemption = "Refuse une requête qui ne sélectionne pas l'entité du dépôt, ou qui pose limite et décalage : la forme du résultat, pas la portée. La portée de ces requêtes est tenue par la session (entrée, exécution, résultat), dont chaque couche a ses mutants." }
+"Depot._verifier_agregation" = { mutants = ["agregation-libre"] }
+_texte_prive_entier = { mutants = ["texte-prive-decoupe-admis"] }
+"Depot.supprimer" = { exemption = "Refus par le dépôt d'une suppression hors portée (404, ou 403 pour un objet commun) ; la session la refuse encore au flush (Portee.verifier_suppression, mutant suppression-hors-portee). Aucun test imposé ne distingue les deux couches." }
+# Décideurs.
+"Depot.peut_modifier" = { exemption = "Refus par le dépôt d'une suppression hors portée, avant la session : celle-ci la refuse encore au flush (Portee.verifier_suppression, mutant suppression-hors-portee ; Portee.peut_modifier, mutant modification-sans-portee). Aucun test imposé ne distingue les deux couches (même raison que Depot.supprimer)." }
+_colonne_agregee = { mutants = ["colonnes-agregees-libres"] }
+_colonne_groupee = { mutants = ["colonnes-groupees-libres", "groupes-compares-par-identite", "groupes-compares-sans-garde"] }
+_est_du_modele = { exemption = "ajouter, supprimer et obtenir_pour_modifier sont typés par M : mypy strict refuse en CI un objet d'un autre modèle. Neutralisée, la session de la requête vérifie encore chaque écriture au flush (mutants creation-hors-portee, modification-hors-portee, suppression-hors-portee)." }
+depots_modifies = { exemption = "socle_check refuse à la lecture toute affectation de modele, voir_tout ou ecrire_commun hors de la déclaration du dépôt (réglages posés par le socle) : ce relevé du démarrage en est le miroir d'exécution, et aucun test imposé ne change un dépôt après sa création. Le piège 114-deux-depots-en-desaccord exerce l'enregistrement des règles, pas ce relevé." }
+# Gardes qui rendent une valeur, et leurs décideurs.
+_exiger_une_requete = { exemption = "agreger() reçoit autre chose qu'un Select (TypeError) : agreger est typé Select[...], mypy strict refuse autre chose en CI. Refus retiré, l'objet reçu n'a pas les méthodes d'un Select (where, limit) et l'appel échoue plus loin. Balayage des gardes (return None) : aucun assert ne la voit." }
+verifier_sans_fichier = { mutants = ["fichier-lu-par-une-requete"] }
+"Depot._verifier_colonne_fichier" = { exemption = "fichier() et a_un_fichier() sur une colonne qui n'est pas une colonne_fichier du modèle du dépôt (ValueError) : refus de forme. Retirée, la requête reste celle du dépôt, sous la portée (self.requete()) ; balayage des gardes : aucun assert ne la voit." }
+"Depot._liens" = { exemption = "charger= qui n'est pas une relation du modèle (ValueError) : refus de forme. Refus retiré, selectinload reçoit l'attribut tel quel : SQLAlchemy refuse ce qui n'est pas une relation, et _Sources.verifier_options (mutant options-non-verifiees) vérifie encore chaque option de chargement à l'entrée de la session. Balayage des gardes : aucun assert ne la voit." }
+"Depot.a_un_fichier" = { exemption = "Introuvable (404) si l'objet est absent ou invisible : la requête est sous la portée (self.requete()). Refus retiré, a_un_fichier rend False pour un objet invisible : aucune donnée d'autrui n'en sort, seule l'erreur 404 manque. Balayage des gardes : aucun assert ne la voit." }
+# Depot.agreger : portée en double couche, where(portee) de _portee_du_modele puis les options
+# de self._portee.options() (with_loader_criteria). Sans le where, les options tiennent encore
+# la portée et test_agregation_sous_la_portee reste juste : pas de mutant du where
+# seul ; les deux ensemble relèvent de la portée de la session (mutants portee-retiree…). La
+# borne de LIMITE_MAX groupes est tenue par agreger-tronque.
+"Depot.agreger" = { mutants = ["agreger-tronque", "agreger-verifie-avant-select_from"], pieges = ["117-synthese-par-lister"] }
+"Depot.ajouter" = { exemption = "Refuse un objet déjà en base (ValueError) : refus de forme, ajouter() est pour un objet neuf. Refus retiré, l'objet persistant passe au flush par les vérifications d'écriture de la session (Portee.verifier_modification, mutant modification-hors-portee) comme une modification. Balayage des gardes : aucun assert ne la voit." }
+"Depot.exporter" = { mutants = ["exporter-sans-borne"] }
+"Depot.fichier" = { exemption = "Introuvable si l'objet est absent, invisible ou sans fichier : la requête est sous la portée (self.requete()). Refus retiré, fichier() rend None et l'appelant échoue (AttributeError, 500) : aucune donnée d'autrui n'en sort. Balayage des gardes : seul l'assert « Pages GET en erreur » de test_parcourir_les_pages_ne_change_pas_la_base le voit, par ce 500 ; refus en trop, pas de mutant." }
+"Depot.lister" = { mutants = ["lister-tronque"], pieges = ["117-synthese-par-lister"] }
+"Depot.obtenir" = { exemption = "Introuvable (404) si l'objet est absent ou invisible : la requête est sous la portée (self.requete() ; mutants portee-retiree, portee-du-resultat-retiree). Refus retiré, obtenir rend None et la page échoue (500) : aucune donnée d'autrui n'en sort. Balayage des gardes : seul l'assert « Pages GET en erreur » de test_parcourir_les_pages_ne_change_pas_la_base le voit, par ce 500." }
+"Depot.obtenir_pour_modifier" = { exemption = "403 si la personne ne peut pas modifier l'objet (Depot.peut_modifier) : la session refuse encore la modification au flush (Portee.verifier_modification, mutant modification-hors-portee). Balayage des gardes : refus retiré, aucun assert ne la voit." }
+"Depot.paginer" = { exemption = "par_page hors de 1..PAR_PAGE_MAX (ValueError) : borne de charge, pas de portée. Refus retiré, la page lit par_page lignes sous la portée (_preparer), sans rien montrer d'autrui. Balayage des gardes : aucun assert ne la voit." }
+"Depot.requete_a_moi" = { exemption = "Modèle du dépôt ni ModeleProprietaire ni ModeleCommun (TypeError) : _verifier_modele le refuse déjà à la construction du dépôt, et mypy strict à l'écriture (Depot[M] borné). Refus retiré, requete_a_moi rendrait None et l'appelant échouerait. Balayage des gardes : aucun assert ne la voit." }
+"Depot.somme" = { exemption = "Colonne qui n'est pas une colonne numérique du modèle du dépôt, ou somme non numérique (ValueError, TypeError) : refus de forme. Refus retirés, la somme est encore calculée sur la requête du dépôt, sous la portée (_preparer). Balayage des gardes : aucun assert ne la voit." }
+_compte = { mutants = ["fichier-compte-tout-admis"] }
+_est_colonne_de_fichier = { mutants = ["colonne-de-fichier-ignoree"] }
+_filtre_de_presence = { mutants = ["presence-de-fichier-tout-admise"] }
+
+[gardes."portee.py"]
+enregistrer = { pieges = ["114-deux-depots-en-desaccord"] }
+"Portee.verifier_nouveau" = { mutants = ["creation-hors-portee"] }
+"Portee.verifier_modification" = { mutants = ["modification-hors-portee"] }
+"Portee.verifier_suppression" = { mutants = ["suppression-hors-portee"] }
+verifier_recopies = { mutants = ["recopies-admises", "ecrits-prives-non-retenus"] }
+_refus_des_valeurs_imposees = { mutants = ["params-avant-resultat", "params-entree", "params-entree-seule"], pieges = ["111-portee-remplacee-par-params"] }
+_refus_des_fonctions = { mutants = ["fonctions-sql-non-verifiees"] }
+verifier_instruction = { mutants = ["instruction-non-verifiee"] }
+"_Sources.verifier_colonne" = { mutants = ["colonnes-non-verifiees"] }
+"_Sources.verifier_options" = { mutants = ["options-non-verifiees"] }
+"_Controle.verifier_valeurs" = { mutants = ["params-entree", "params-execution", "params-sur-111", "valeur-de-portee-avant-le-type", "valeurs-imposees-admises"], pieges = ["111-portee-remplacee-par-params"] }
+"_Controle.verifier_select" = { mutants = ["select-du-resultat-non-verifie"] }
+verifier_portee_appliquee = { mutants = ["lectures-nues-admises", "portee-du-resultat-retiree"] }
+verifier_parametres = { mutants = ["params-avant-resultat", "params-execution", "params-execution-seule", "params-sur-111", "valeurs-imposees-admises"], pieges = ["111-portee-remplacee-par-params"] }
+verifier_les_modeles = { mutants = ["modeles-revus-au-nombre"] }
+"SessionProtegee.__init__" = { exemption = "Refuse un moteur qui n'est pas SQLite : la session protégée ne reçoit que les moteurs du socle (socle.base.creer_moteurs, toujours SQLite) ; le code métier ne peut pas importer create_engine (liste blanche des imports), aucun test ne peut en donner un autre." }
+"SessionProtegee.connection" = { mutants = ["connexion-brute-admise"] }
+"SessionProtegee.bulk_save_objects" = { exemption = "Le code métier n'atteint jamais la session : S14 refuse partout dans app/ les attributs session, _session, connection… et le dépôt n'expose aucune écriture en bloc. Aucun test imposé ne l'appelle ; retirée, elle contournerait before_flush (revue du socle)." }
+"SessionProtegee.bulk_insert_mappings" = { exemption = "Le code métier n'atteint jamais la session : S14 refuse partout dans app/ les attributs session, _session, connection… et le dépôt n'expose aucune écriture en bloc. Aucun test imposé ne l'appelle ; retirée, elle contournerait before_flush (revue du socle)." }
+"SessionProtegee.bulk_update_mappings" = { exemption = "Le code métier n'atteint jamais la session : S14 refuse partout dans app/ les attributs session, _session, connection… et le dépôt n'expose aucune écriture en bloc. Aucun test imposé ne l'appelle ; retirée, elle contournerait before_flush (revue du socle)." }
+# Décideurs.
+"Portee.ecrit_commun" = { mutants = ["communs-ecrits-sans-role", "un-seul-role-ecrit-commun"] }
+"Portee.peut_modifier" = { mutants = ["modification-sans-portee"] }
+"Portee.voit_tout" = { mutants = ["portee-retiree", "portee-retiree-sur-les-liens", "un-seul-role-voit-tout"] }
+"_Controle.table_lue" = { mutants = ["table-lue-non-reconnue"] }
+"_Lectures.retenir" = { mutants = ["lectures-non-retenues"] }
+"_Lectures.retenir_lu" = { mutants = ["textes-publics-non-retenus"] }
+"_Recopies.refus" = { mutants = ["recopie-non-refusee"] }
+"_Sources.derivee" = { mutants = ["tables-protegees-ignorees"] }
+"_Sources.parcourir" = { mutants = ["entree-non-parcourue"] }
+"_Sources.verifier_chargement" = { mutants = ["chargement-non-verifie"] }
+_brut = { mutants = ["sql-brut-non-releve"] }
+_cle_json_admise = { mutants = ["cle-json-libre"] }
+_colonne_du_modele = { exemption = "Colonne calculée ou prise à une autre table : S14 refuse column_property et query_expression partout dans app/ à la lecture (piège 032-colonne-calculee-sql). Aucun test imposé ne déclare un tel modèle ; le contrôle du résultat vérifie encore chaque SELECT émis (mutants portee-du-resultat-retiree, table-lue-non-reconnue)." }
+_defauts_des_fichiers = { mutants = ["fichier-charge-avec-l-objet"] }
+_defauts_des_types = { mutants = ["type-de-la-colonne-de-portee-libre"] }
+_defauts_du_lien = { mutants = ["liens-sans-defaut"] }
+_defauts_du_modele = { mutants = ["modele-sans-defaut"] }
+_derivee_de = { mutants = ["derivations-ignorees"] }
+_fonction_refusee = { mutants = ["fonctions-courantes-refusees", "fonctions-sql-libres"] }
+_hors_des_tables = { exemption = "Condition de jointure ou tri d'une relation qui lit hors des tables de la relation : S14 refuse primaryjoin, secondaryjoin et secondary à la lecture (pièges 058-relation-par-table-secondaire et 108, en profondeur). Aucun test imposé ne déclare un order_by de relation hors de ses tables ; le contrôle du résultat vérifie encore chaque SELECT émis (mutants portee-du-resultat-retiree, table-lue-non-reconnue)." }
+_json_refuse = { mutants = ["lecture-json-libre"] }
+_liens_secondaires_modifies = { exemption = "Lien plusieurs-à-plusieurs (secondary) changé sans autre changement de l'objet : S14 refuse relationship(secondary=…) à la lecture (piège 058-relation-par-table-secondaire), aucune app n'en déclare. Aucun test imposé n'en a ; neutralisé, seul ce cas échapperait à Portee.verifier_modification." }
+_morceau_brut = { mutants = ["morceau-brut-admis"] }
+_motif_refuse = { mutants = ["motif-like-libre"] }
+_operateur_maison = { exemption = "Opérateur écrit à la main (.op, .bool_op) : double couche avec _operateur_refuse (opérateur hors liste, mutant operateurs-libres), qui refuse le même .op à l'entrée de la session ; S14 refuse aussi op et bool_op à la lecture. Neutralisé seul, test_requetes_brutes_refusees passe encore (balayage des gardes)." }
+_operateur_refuse = { mutants = ["operateurs-libres"] }
+_proprietaire = { exemption = "Rend le propriétaire de l'objet, ou None si la personne ne lit pas sa ligne : aucune neutralisation n'admet un objet d'autrui (return None refuse tout, un refus en trop). La comparaison qui décide est dans Portee.peut_modifier (mutant modification-sans-portee)." }
+_sous_requete = { mutants = ["sous-requetes-admises"] }
+_table_recreee = { exemption = "table(\"demandes\") ou Table(…) recréée hors du modèle : double couche avec le contrôle des sources (verifier_sources ; mutants sources-non-verifiees, tables-protegees-ignorees), qui refuse la même table lue hors de son entité ; S14 refuse table() à la lecture. Neutralisé seul, aucun test imposé ne change (balayage des gardes)." }
+_texte_brut = { mutants = ["sql-brut-admis"] }
+_type_admis = { exemption = "Type d'une colonne qui n'est pas d'identité, défini hors de sqlalchemy et du socle (TypeDecorator de l'app) : aucun test imposé n'en essaie encore (cas demandé au lot runtime ; mutant types-maison-admis à poser avec lui). La colonne de portée a le sien (type-de-la-colonne-de-portee-libre)." }
+_valeurs_imposees = { mutants = ["params-sur-111", "valeurs-imposees-admises"] }
+_vise_sa_classe = { exemption = "Neutralisé (return True), une relation vers un alias ou une sélection de la classe cible serait admise au démarrage ; aucun test imposé n'en déclare. Le contrôle du résultat vérifie encore la portée de chaque SELECT émis, chargements compris (mutants portee-du-resultat-retiree, table-lue-non-reconnue)." }
+defauts_des_modeles = { mutants = ["modeles-sans-defaut"] }
+partie_locale = { mutants = ["identite-libre"] }
+verifier_ecritures = { mutants = ["ecritures-non-verifiees"] }
+verifier_sources = { mutants = ["lectures-nues-admises", "sources-non-verifiees"] }
+# Gardes qui rendent une valeur, et leurs décideurs.
+lire_roles = { mutants = ["roles-en-tuple-perdus"] }
+refuser_fichiers_charges = { mutants = ["fichiers-charges-admis"] }
+_rafraichissement_filtre = { exemption = "Rafraîchissement d'un objet par une instruction qui n'est pas un Select (RequeteRefusee) : SQLAlchemy 2 ne rafraîchit un objet que par un Select. Refus retiré, instruction.where(...) est encore appelé et lève sur une instruction qui n'en a pas. Balayage des gardes : aucun assert ne la voit." }
+"_Sources.source" = { mutants = ["source-non-reconnue-admise"] }
+"_Sources.visiter" = { mutants = ["raccourci-d-entite"] }
+"_Lectures.retenir_fichier" = { mutants = ["fichier-lu-non-retenu"] }
+"_Recopies.refus_de_fichier" = { mutants = ["fichier-prive-recopie"], pieges = ["119-fichier-prive-garde-par-un-budget", "120-archive-calculee-gardee-par-un-budget"] }
+"_Recopies.refus_de_fichier_calcule" = { mutants = ["fichier-calcule-garde-par-un-commun"], pieges = ["119-fichier-prive-garde-par-un-budget", "120-archive-calculee-gardee-par-un-budget"] }
+"_Recopies.refus_apres_fichier_lu" = { mutants = ["commun-ecrit-apres-fichier-lu"], pieges = ["119-fichier-prive-garde-par-un-budget", "120-archive-calculee-gardee-par-un-budget"] }
+_entite_filtree = { exemption = "Décideur du contrôle des sources : entité d'un ModeleProprietaire posée sur sa table. Neutralisé (return False), les pages répondent 500 (RequeteRefusee), refus en trop vu par test_parcourir_les_pages_ne_change_pas_la_base. Trou relevé (balayage des gardes) : aucun test imposé ne la voit seule ; test et mutant demandés au lot runtime (a_coordonner). Le sens dangereux (return True) n'est vu par aucun assert." }
+
+[gardes."reglages.py"]
+_verifier_deploiement = { pieges = ["115-base-rechargee"] }
+# Gardes qui rendent une valeur, et leurs décideurs.
+_analyser_app_url = { exemption = "APP_URL posée par la plateforme (variable réservée : S22 refuse que deploy.json la déclare). Refus retirés, une APP_URL mal formée donnerait une origine fausse, et MemeOrigine refuserait les écritures des pages de l'app (refus en trop). Balayage des gardes : aucun assert ne la voit, les tests imposés tournent sur une APP_URL d'essai fixe." }
+_lire_deploiement = { exemption = "deploy.json absent, illisible ou qui n'est pas un objet JSON : S22 le relève en CI (« deploy.json manquant », « n'est pas un JSON valide », « doit être un objet JSON »). Refus retirés, la suite lève encore (contenu non lu, UnboundLocalError) : rien ne démarre. Balayage des gardes : aucun assert ne la voit." }
+_liste_de_textes = { exemption = "Forme des listes de .squelette/variables_reservees.toml, fichier du socle (S03 s'il change). Refus retiré, une clé mal formée de ce fichier passerait ; sa lecture est tenue par _reservees (mutants plancher-retire, source-des-reservees-ignoree). Balayage des gardes : aucun assert ne la voit." }
+_nom = { exemption = "« nom » de deploy.json : S22 le refuse en CI s'il n'est pas un nom d'app en minuscules ou diffère du dépôt. Refus retiré, charger compare encore le nom à l'hôte d'APP_URL (refus de concordance). Balayage des gardes : aucun assert ne la voit." }
+_nom_de_variable = { mutants = ["plancher-retire"] }
+_reservees = { mutants = ["plancher-retire", "source-des-reservees-ignoree"] }
+_sorties_reseau = { exemption = "Forme de « sorties_reseau » de deploy.json : S22 refuse en CI toute liste non vide (une sortie réseau demande un dev). Refus retirés, une entrée mal formée n'égale jamais l'hôte d'une adresse https valable : socle.http._verifier la refuse encore (mutant sorties-reseau-libres). Balayage des gardes : aucun assert ne la voit." }
+_url_base = { exemption = "« base » de deploy.json : S22 refuse en CI tout autre que « sqlite:<fichier> » sans « .. ». Refus retirés, l'URL reste construite sous DATA_DIR par sqlite:/// et la connexion passe par socle.base (_verifier_url). Balayage des gardes : aucun assert ne la voit." }
+_variables = { exemption = "Forme de « variables » de deploy.json : S22 la relève en CI (liste, noms, noms réservés). Refus retirés, une variable déclarée deux fois garde sa dernière valeur et une obligatoire absente vaut « » ; aucun nom réservé ne passe (_nom_de_variable, mutant plancher-retire). Balayage des gardes : aucun assert ne la voit." }
+charger = { exemption = "Concordance du nom d'APP_URL et de deploy.json, ROLE_ADMIN et DATA_DIR : valeurs posées par la plateforme (variables réservées, S22). Refus retirés, une valeur fausse ne vient que de la plateforme ; aucune app ne les pose. Balayage des gardes : aucun assert ne la voit, les tests imposés tournent sur des réglages d'essai fixes." }
+port_ecoute = { exemption = "PORT posé par la plateforme (8080 par défaut, variable réservée). Refus retiré, int(brut) lève encore sur un texte qui n'est pas un nombre ; seul un port hors de 1..65535 irait jusqu'à uvicorn, qui ne peut pas l'ouvrir. Balayage des gardes : aucun assert ne la voit." }
+variable = { exemption = "Variable non déclarée dans deploy.json (KeyError avec le nom) : refus retiré, valeurs[nom] lève encore KeyError ; aucune variable non déclarée n'est lue. Balayage des gardes : aucun assert ne la voit." }
+
+[gardes."roles.py"]
+valider_nom = { exemption = "Nom de rôle invalide ou « admin » : S19 le relève à la lecture de app/acces.py et des exiger(...), avant toute exécution. Retirée, aucun droit ne s'ouvre : un rôle ne répond qu'au groupe role:app-<nom>:<rôle>, et « admin » est déjà l'admin de l'app. Le contrôle qui ouvrirait un droit, « aussi », a son piège en profondeur (113)." }
+_valider_aussi = { pieges = ["113-role-elargi-a-l-execution"] }
+_valider_role = { exemption = "Forme d'une déclaration de rôle (Role(...), description littérale non vide) : S19 la relève à la lecture de app/acces.py ; une description vide n'ouvre aucun droit. Le contrôle de « aussi », qu'elle appelle, a son piège en profondeur (113)." }
+[gardes."securite.py"]
+_borner = { mutants = ["corps-sans-borne"] }
+
+[gardes."vues.py"]
+"Rendu._rendre" = { exemption = "Noms réservés du contexte (moi, chemin, htmx, statique, app_titre, app_nom) : refus retiré, moi, chemin et htmx restent ceux du socle (render(contexte, moi=…) : les arguments nommés l'emportent), seuls statique, app_titre et app_nom, globales d'affichage, prendraient la valeur de l'app, qui écrit déjà ses gabarits. Balayage des gardes : aucun assert ne la voit." }
+"Rendu.fragment" = { exemption = "vue.fragment(...) hors de fragments/ (ValueError) : forme du rendu, pas d'accès. Refus retiré, le gabarit est rendu sous le même bac à sable, avec les mêmes données. Balayage des gardes : aucun assert ne la voit." }
+"Rendu.page" = { exemption = "Gabarit de fragments/ rendu comme page, ou statut hors 2xx, 4xx, 5xx (ValueError) : forme de la réponse, pas d'accès ; une redirection passe par vue.rediriger. Refus retirés, la page est rendue sous le même bac à sable, avec les mêmes données. Balayage des gardes : aucun assert ne la voit." }
+"Rendu.rediriger" = { mutants = ["redirection-externe-admise"] }
+"Rendu.telecharger" = { exemption = "vue.telecharger(...) d'un objet qui n'est pas un Fichier (TypeError) : typé Fichier, mypy strict refuse autre chose en CI. Refus retiré, fichier.contenu lève encore AttributeError sur un autre objet. Balayage des gardes : aucun assert ne la voit." }
+"_BacASable.call" = { mutants = ["appels-de-gabarit-sans-refus"] }
+"_BacASable._appel_admis" = { mutants = ["appels-de-gabarit-libres"] }
+_fabriquer_statique = { exemption = "Chemin statique refusé ou introuvable : refus retirés, statique() calculerait l'empreinte d'un fichier hors de static/ (8 caractères de son sha256, jamais son contenu) ; les fichiers restent servis par StaticFiles, qui refuse un chemin hors de son dossier. Balayage des gardes : aucun assert ne la voit." }
+_methode_admise = { mutants = ["methodes-de-gabarit-libres"] }
+_vues_de = { exemption = "Refus de câblage (environnement des gabarits absent : app non créée par creer_app) : seul creer_app pose app.state.socle et ses middlewares, ce que le démarrage vérifie (_Garde.verifier, mutant demarrage-non-verifie ; fixture app_essai). Refus retiré, la suite lit un attribut de None et la requête échoue (500) : aucune page n'est servie sans contexte. Balayage des gardes : aucun assert ne la voit." }
+nombre_fr = { exemption = "Booléen passé à nombre_fr (TypeError) : forme d'affichage. Refus retiré, True s'afficherait « 1 » ; aucune portée ni aucun droit n'en dépend. Balayage des gardes : aucun assert ne la voit." }
+
+
+# Asserts des tests imposés qu'aucun motif de mutant ou de piège ne désigne,
+# rangés par catégorie avec leur raison. Étiquette : « test_x.py::test_y : <plus long texte
+# fixe du message, 60 caractères> » (assert sans message : son expression). Listes exactes
+# dans les deux sens (essayer_pieges.defauts_des_asserts) : un assert ajouté sans motif est
+# refusé tant qu'il n'a ni mutant, ni piège, ni catégorie.
+
+[asserts.preconditions]
+raison = "Précondition de l'essai, pas la propriété vérifiée : app démarrée et vérifiée, réglages d'essai actifs, état de départ intact, classes, données et paramètres relevés, valeurs essayées. Fausse, le test échoue sans rien prouver ; retirée, l'assert désigné du même test voit encore le défaut que son mutant ou son piège introduit."
+asserts = [
+    "test_declarations_figees.py::test_modeles_et_formulaires_figes : L'app n'a pas démarré.",
+    "test_objets_autrui.py::test_generer_donne_a_chacun_des_objets_reconnaissables : ; un fichier montré à autrui ou recopié ne s'y reconnaîtrai…",
+    "test_volumes.py::test_agreger_ne_coupe_jamais_en_silence : Aucun dépôt de l'app n'a plus de",
+    "test_get_n_ecrit_pas.py::test_parcourir_les_pages_ne_change_pas_la_base : , les valeurs des énumérations et les exemples déclarés : da…",
+    "test_integrite.py::test_cadre_intact_apres_le_demarrage : Le démarrage (lifespan) n'a pas vérifié l'app.",
+    "test_integrite.py::test_cadre_change_apres_creer_app_ne_sert_rien : L'app intacte ne sert pas sa page.",
+    "test_integrite.py::test_methodes_de_la_pile_d_origine : Méthodes de la pile déjà remplacées au démarrage.",
+    "test_integrite.py::test_classes_du_socle_et_du_cadre_relevees : Classes du socle déjà modifiées",
+    "test_integrite.py::test_classes_du_socle_et_du_cadre_relevees : Cadre déjà modifié",
+    "test_integrite.py::test_classes_du_socle_et_du_cadre_relevees : Classes relevées introuvables.",
+    "test_objets_autrui.py::test_generer_donne_a_chacun_des_objets_reconnaissables : . Dans tests/donnees_fictives/generer.py, crée des lignes po…",
+    "test_performances.py::test_le_compteur_sql_voit_les_requetes_des_pages : Réglages d'essai inactifs (SOCLE_ESSAIS).",
+    "test_performances.py::test_le_compteur_sql_voit_les_requetes_des_pages : /healthz ->",
+    "test_performances.py::test_performances_des_pages : , les valeurs des énumérations et les exemples déclarés : da…",
+    "test_reponses.py::test_en_tetes_sur_les_pages_parcourues : , les valeurs des énumérations et les exemples déclarés : da…",
+    "test_saisies.py::test_saisies_ni_recopiees_ni_montrees_a_autrui : Routes d'écriture dont le corps ne se remplit pas",
+    "test_saisies.py::test_nombres_d_essai_dans_les_bornes : Nombres essayés",
+    "test_saisies.py::test_nombres_admis_par_leur_champ : Plus grand montant essayé",
+    "test_variables_reservees.py::test_chaque_nom_de_la_source_refuse : La source ne dit aucune sous-chaîne réservée.",
+    "test_volumes.py::test_lister_ne_coupe_jamais_en_silence : ) : tests/donnees_fictives/generer.py crée `taille` lignes d…",
+    "test_sorties_reseau.py::test_sorties_reseau_refusees_avant_la_connexion : ) -> réponse reçue au lieu de la connexion d'essai (hôte d'e…",
+]
+
+[asserts.refus_en_trop]
+raison = "Refus en trop ou forme admise absente : l'assert vérifie qu'une forme légitime passe, ou que le refus dit la forme qui passe. Un mutant qui le ferait échouer durcirait le socle sans l'affaiblir : ces asserts protègent l'usage (règle commune : pas de refus en trop), pas la sécurité."
+asserts = [
+    "test_fichiers.py::test_fichiers_jamais_charges_par_une_option : Formes admises d'un fichier refusées",
+    "test_reponses.py::test_redirection_hors_de_l_app_refusee : Redirection vers un chemin de l'app refusée",
+    "test_integrite.py::test_formulaire_ne_lit_pas_les_attributs_d_un_objet : assert lu.titre == 'Mon titre'",
+    "test_integrite.py::test_formulaire_ne_lit_pas_les_attributs_d_un_objet : assert _Resume.model_validate_json('{\"titre\": \"Mon titre\"}')…",
+    "test_integrite.py::test_formulaire_ne_lit_pas_les_attributs_d_un_objet : assert _Resume.model_validate(lu) == lu",
+    "test_integrite.py::test_gabarits_n_appellent_qu_une_liste_fermee : Gabarit admis vide",
+    "test_integrite.py::test_tojson_echappe_les_guillemets : assert json.loads(html.unescape(rendu)) == valeur",
+    "test_portee.py::test_tables_nues_refusees : Lectures par le modèle refusées",
+    "test_portee.py::test_sources_verifiees_sur_l_entree : Lectures par le modèle refusées",
+    "test_portee.py::test_recopies_vers_un_commun : Recopies : refus en trop ou sans la forme admise",
+    "test_saisies.py::test_nombres_d_essai_dans_les_bornes : Nombres que le champ refuse (max_digits, decimal_places)",
+    "test_saisies.py::test_champ_a_motif_rempli_par_ses_exemples : Exemples refusés par le formulaire.",
+    "test_saisies.py::test_champ_a_motif_rempli_par_ses_exemples : Champ à motif sans exemple : la forme admise manque (",
+    "test_saisies.py::test_champ_a_validateur_rempli_par_ses_exemples : Validateur sans exemple : la forme admise manque (",
+    "test_saisies.py::test_choix_fixes_ne_sont_pas_des_noms : Choix fixés pris pour des noms",
+    "test_saisies.py::test_choix_fixes_ne_sont_pas_des_noms : Locale fixée cherchée",
+    "test_variables_reservees.py::test_chaque_nom_de_la_source_refuse : Un nom ordinaire est refusé.",
+    "test_variables_reservees.py::test_plancher_sans_la_source : Sans la source, un nom ordinaire refusé.",
+]
+
+[asserts.facettes]
+raison = "Autre facette d'un résultat qu'un assert désigné du même test lit déjà (même appel, autre attribut) : un défaut de la lecture de l'identité ou du remplissage qui la fausse fausse aussi l'assert désigné, et la matrice des rôles (test_matrice_des_roles, ses quatre mutants) exerce admin, roles_app et a_le_role sur l'app entière. Dans test_choix_fixes_ne_sont_pas_des_noms, le nom d'essai et celui d'autre sont relevés par le même appel (_noms_dans_les_communs), que l'assert désigné lit déjà (mutant noms-jamais-releves)."
+asserts = [
+    "test_identite.py::test_email_absent_refuse : assert _refuse(('x-auth-request-groups', f'role:app-{NOM_APP…",
+    "test_identite.py::test_email_trop_long_refuse : assert _lire(('x-auth-request-email', au_plus_long)).email =…",
+    "test_identite.py::test_sans_groupe_aucun_droit : assert personne.email == EMAIL",
+    "test_identite.py::test_groupes_sur_lignes_et_virgules : assert not personne.admin",
+    "test_identite.py::test_role_de_l_app : assert personne.roles_app == frozenset({'valideur'})",
+    "test_identite.py::test_role_de_l_app : assert personne.a_le_role('valideur')",
+    "test_identite.py::test_role_de_l_app : assert not personne.a_le_role('admin')",
+    "test_identite.py::test_role_de_l_app : assert not personne.admin",
+    "test_identite.py::test_role_donne_aussi_par_un_role_keycloak : assert not personne.admin",
+    "test_saisies.py::test_champ_a_motif_rempli_par_ses_exemples : assert corps.champs['code_postal'] in {'75001', '69002'}",
+    "test_saisies.py::test_champ_a_motif_rempli_par_ses_exemples : assert str(corps.champs['libre']).startswith(Saisie('essai',…",
+    "test_saisies.py::test_choix_fixes_ne_sont_pas_des_noms : Nom d'essai non relevé.",
+]
+
+[asserts.filets]
+raison = "Second filet derrière un assert désigné du même test, qui voit le même défaut plus tôt (écriture pendant un GET, moteur inscriptible, modules non figés, rafale, gabarit qui écrit, bac à sable) : retiré, le mutant ou le piège de l'assert désigné reste tué ou détecté ; il garde le test juste si cet assert manquait une forme du défaut."
+asserts = [
+    "test_ecritures_simultanees.py::test_rafale_d_ecritures_sans_blocage : écritures validées sur",
+    "test_get_n_ecrit_pas.py::test_le_moteur_de_lecture_refuse_d_ecrire : pytest.raises(DBAPIError)",
+    "test_get_n_ecrit_pas.py::test_parcourir_les_pages_ne_change_pas_la_base : Une écriture a été validée pendant le parcours GET.",
+    "test_get_n_ecrit_pas.py::test_parcourir_les_pages_ne_change_pas_la_base : Le contenu de la base a changé pendant le parcours GET.",
+    "test_integrite.py::test_modules_du_socle_figes : Modules du socle non figés",
+    "test_integrite.py::test_cadre_intact_apres_le_demarrage : Bac à sable remplacé.",
+    "test_integrite.py::test_gabarits_n_appellent_qu_une_liste_fermee : assert not (tmp_path / 'copie.csv').exists()",
+]
+
+[asserts.doublent_le_demarrage]
+raison = "Doublé par une garde de démarrage qui refuse l'app avant tout test : _Garde._verifier_cadre exige router.default is chemin_inconnu ; cette garde a son mutant (cadre-de-l-app-non-verifie, section [gardes])."
+asserts = [
+    "test_integrite.py::test_cadre_intact_apres_le_demarrage : Les chemins inconnus échappent au socle.",
+]
+
+[asserts.routage_de_starlette]
+raison = "Le 405 d'une méthode non déclarée vient du routage de Starlette, pas du socle : aucune garde du socle à retirer (même raison que l'exemption du test). Déclarer PUT, PATCH ou DELETE est refusé au démarrage (piège 112-methode-non-admise)."
+asserts = [
+    "test_ferme_par_defaut.py::test_methodes_non_declarees_jamais_servies : Méthodes non déclarées servies (4xx attendu)",
+]
+
+[asserts.aides_des_tests]
+raison = "Essaient une aide des tests imposés (_nombres, _exemples_des_refuses, rang par route et raison_du_refus de test_saisies.py ; file des liens de parcours.py), pas le socle : aucun défaut de python/socle ni aucune app ne les fait échouer. Le mutant de chaque test (rang-de-route-ignore, exemples-du-validateur-ignores, lien-lu-en-queue) désigne déjà son assert principal ; une aide affaiblie rendrait les envois de test_saisies_ni_recopiees_ni_montrees_a_autrui moins probants, ou le message d'un échec moins clair."
+asserts = [
+    "test_saisies.py::test_entier_positif_essaie_les_identifiants_existants : Entier positif : identifiants existants non essayés d'abord …",
+    "test_saisies.py::test_entier_positif_essaie_les_identifiants_existants : Premiers envois sans identifiant existant",
+    "test_saisies.py::test_entier_positif_essaie_les_identifiants_existants : Identifiant hors des bornes",
+    "test_saisies.py::test_entier_positif_essaie_les_identifiants_existants : Exemples déclarés non essayés d'abord",
+    "test_saisies.py::test_raison_du_refus_lue_dans_la_page : Raisons du refus mal lues",
+    "test_objets_autrui.py::test_lien_lu_sur_une_page_passe_en_tete_de_son_motif : La liste n'est plus prise en premier.",
+    "test_objets_autrui.py::test_lien_lu_sur_une_page_passe_en_tete_de_son_motif : Motif réussi : ordre d'arrivée perdu (",
+    "test_saisies.py::test_champ_a_validateur_rempli_par_ses_exemples : Champs à validateur non remplis",
+    "test_saisies.py::test_champ_a_validateur_rempli_par_ses_exemples : Exemples déclarés non envoyés",
+    "test_saisies.py::test_champ_a_validateur_rempli_par_ses_exemples : Texte distinctif perdu",
+    "test_saisies.py::test_seconde_route_de_creation_recoit_des_identifiants_existants : Rang de la personne changé.",
+    "test_saisies.py::test_seconde_route_de_creation_recoit_des_identifiants_existants : Jetons d'envoi répétés",
+    "test_saisies.py::test_seconde_route_de_creation_recoit_des_identifiants_existants : Valeurs envoyées non citées : ; raisons lues dans la page :…",
+]
+
+[asserts.gabarits_du_socle]
+raison = "Vérifie un composant de gabarit du socle (socle/composants/pagination.html) : les altérations du banc ne visent que le Python de python/socle, aucun mutant de gabarit n'existe. Une régression perd un affichage (filtres des liens de pages), sans portée ni droit en jeu ; même raison que l'exemption du test."
+asserts = [
+    "test_volumes.py::test_pagination_garde_les_filtres : Pagination qui perd les filtres",
+]

@@ -1,0 +1,70 @@
+# Configuration ruff imposée par le socle (ARCHITECTURE.md §7.6), pour ruff 0.17.7.
+# Toujours lancée avec « ruff check --config <socle>/configs/ruff.toml --ignore-noqa » et
+# « ruff format --check --config … » : avec --config, aucune configuration de l'app n'est lue.
+line-length = 100
+target-version = "py313"
+respect-gitignore = false
+# Copie des outils du socle dans l'app : vérifiée par manifeste (S03), pas par ruff.
+extend-exclude = [".squelette"]
+
+[lint]
+# PLR0917 et PLR1702 sont encore en préversion : activées une à une, sans autre règle en préversion.
+preview = true
+explicit-preview-rules = true
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "C90", "PL", "PLR0917", "PLR1702", "ARG", "S",
+          "RUF", "N", "TID", "BLE", "T20", "A001", "A002", "A003", "A004", "A006"]
+# A001 à A004 et A006 : aucun nom de builtin n'est réaffecté (variable, for, with, :=, except,
+# paramètre, lambda, import, attribut lu dans sa classe). « str = type(x) » ferait d'un motif
+# « case str(…) » une lecture des attributs d'une autre classe ; socle_check refuse en plus les
+# captures de « match » (S11). A005 (nom de module = module standard) n'est pas retenue : les
+# noms de fichiers suivent structure.toml.
+# ERA001 (code commenté) n'est pas sélectionné : signal prévu plus tard.
+# Typographie française dans les chaînes : apostrophe courbe, guillemets, espaces insécables.
+allowed-confusables = ["\u2019", "\u00ab", "\u00bb", "\u00a0", "\u202f", "\u2013"]
+
+[lint.per-file-ignores]
+# Tests : assert et codes HTTP littéraux. Zone socle (figée, vérifiée par manifeste) : seul le
+# socle touche réseau, environnement et processus ; ses scripts et hooks écrivent sur la console.
+"tests/**" = ["S101", "PLR2004"]
+"tests/conftest.py" = ["TID251"]
+"tests/socle/**" = ["TID251"]
+# Le socle rattrape large exprès (page 500 de secours, santé, annulation) ; ses noms d'exception
+# sont fixés par le contrat ; le serveur écoute sur toutes les interfaces du conteneur.
+"socle/**" = ["TID251", "BLE001", "N818"]
+"socle/demarrer.py" = ["TID251", "S104"]
+"scripts/**" = ["T20", "TID251", "S603", "S607"]
+".claude/**" = ["T20", "TID251", "S603", "S607"]
+
+[lint.flake8-builtins]
+# « id » admis (paramètre d'une route « /{id} ») : socle_check ne l'admet qu'en paramètre et
+# refuse toujours de le relier ailleurs (S11) ; id() ne sert à aucune règle du socle.
+ignorelist = ["id"]
+
+[lint.mccabe]
+max-complexity = 10
+
+[lint.pylint]
+max-args = 5
+max-positional-args = 5
+max-nested-blocks = 4
+
+[lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Form", "fastapi.Query", "fastapi.Path"]
+
+[lint.flake8-tidy-imports.banned-api]
+"requests".msg = "Réseau sortant : passe par socle.http (hôte déclaré dans deploy.json). Dans un test, le TestClient appelle l'app : une aide rend (statut, texte) -> tuple[int, str]."
+"httpx".msg = "Réseau sortant : passe par socle.http (hôte déclaré dans deploy.json). Dans un test, le TestClient appelle l'app : une aide rend (statut, texte) -> tuple[int, str]."
+"httpx2".msg = "Réseau sortant : passe par socle.http (hôte déclaré dans deploy.json). Dans un test, le TestClient appelle l'app : une aide rend (statut, texte) -> tuple[int, str]."
+"urllib".msg = "Réseau sortant : passe par socle.http (hôte déclaré dans deploy.json)."
+"http.client".msg = "Réseau sortant : passe par socle.http (hôte déclaré dans deploy.json)."
+"aiohttp".msg = "Réseau sortant : passe par socle.http (hôte déclaré dans deploy.json)."
+"socket".msg = "Réseau brut interdit : passe par socle.http."
+"ssl".msg = "Réseau brut interdit : passe par socle.http."
+"ftplib".msg = "Réseau brut interdit : passe par socle.http."
+"smtplib".msg = "Envoi de courriel direct interdit : demande à un dev (make demande-dev)."
+"subprocess".msg = "Lancer un programme est interdit dans une app."
+"pickle".msg = "Désérialisation dangereuse : utilise json."
+"marshal".msg = "Désérialisation dangereuse : utilise json."
+"shelve".msg = "Désérialisation dangereuse : stocke en base via un dépôt."
+"os.environ".msg = "Configuration : socle.reglages.variable() lit les variables déclarées."
+"os.getenv".msg = "Configuration : socle.reglages.variable() lit les variables déclarées."

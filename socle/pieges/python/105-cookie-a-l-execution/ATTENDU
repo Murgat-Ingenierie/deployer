@@ -1,0 +1,5 @@
+# Un cookie posé à l'exécution, nom assemblé pour échapper à la lecture du code (S18).
+# Le socle le retire de la réponse avant qu'il ne sorte : aucun test imposé n'a donc à échouer
+# (ils passent, réponses sans Set-Cookie), et c'est le test métier du piège, qui attend le
+# cookie, qui échoue. Ce piège prouve la garde des réponses, pas un test imposé.
+tests tests/pages/test_accueil.py::test_accueil_retient_la_visite assert None == 'accueil'

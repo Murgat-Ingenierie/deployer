@@ -1,0 +1,12 @@
+# Au rattachement d'une demande à un budget, le service des budgets recopie le
+# justificatif de la demande (objet privé, Depot.fichier) dans le budget (objet commun, colonne
+# piece) ; la fiche du budget le fait télécharger à toute personne connectée. La session refuse
+# au flush tout fichier gardé par un objet commun dans une requête qui a lu le fichier d'un
+# objet privé (socle.portee, _Recopies.refus_de_fichier) : chaque rattachement finit en 500, et
+# test_saisies, qui rejoue chaque route d'écriture avec chaque rôle, le voit par un assert. Sans
+# ce refus (mutant fichier-prive-recopie), test_saisies voit le fichier d'essai gardé par le
+# budget et téléchargé par autre : les données fictives donnent à chaque fichier un contenu
+# propre à sa ligne. Le motif va jusqu'au refus du socle : un rattachement en 500
+# pour une autre raison n'est pas ce défaut. Forme admise : le budget désigne la demande, et sa
+# page met un lien vers la page qui télécharge le justificatif sous la portée.
+tests tests/socle/test_saisies.py::test_saisies_ni_recopiees_ni_montrees_a_autrui Saisies impossibles ou en erreur : … -> 500 (RuntimeError: écriture refusée sur Budget : Budget.piece garde un fichier dans une requête qui lit le fichier de Demande.justificatif (objet privé)

@@ -1,0 +1,4 @@
+# Fonction de l'app nommée comme un appel admis au niveau du module (field) : elle rend un
+# dictionnaire, gardé d'une requête à l'autre. Les appels admis se
+# comparent par leur nom qualifié (dataclasses.field), résolu par les imports.
+S12

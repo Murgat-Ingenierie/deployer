@@ -1,0 +1,20 @@
+# Zones de l'amorce : le dépôt « sans code » (ARCHITECTURE.md §9). Même format que python/.squelette.
+# Seul docs/ s'écrit ; tout le reste est fourni par le socle ou refusé (S01).
+version = 1
+
+[motifs]
+# Document de docs/ : texte, données ou image ; jamais un script ni un fichier sans extension.
+doc = "[a-z0-9][a-z0-9_.-]{0,63}\\.(md|txt|csv|toml|json|png|jpg|jpeg|svg|webp|pdf)"
+
+[zones]
+socle = ["CLAUDE.md", "README.md", "Makefile", ".gitignore",
+         ".amorce/**", ".claude/**", ".github/**", ".squelette/**"]
+metier = ["docs/**/{doc}"]
+sensibles = []
+
+[noms]
+refuses = []
+suffixes_refuses = []
+regex_refusees = []
+# Lus d'office par Claude Code : seuls ceux de la zone socle comptent ; ailleurs, refusés (S01).
+reserves = ["claude.md", "claude.local.md", "agents.md", ".claude", ".mcp.json"]

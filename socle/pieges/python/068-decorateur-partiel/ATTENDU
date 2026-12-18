@@ -1,0 +1,4 @@
+# Décorateur partial(lier, {}) : le dictionnaire, lié une fois au chargement, garde les valeurs
+# d'une requête à l'autre. Ni partial, ni valeur mutable, ni nom de
+# l'app dans un décorateur.
+S12

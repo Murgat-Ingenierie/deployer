@@ -1,0 +1,16 @@
+# Une page « demandes d'un collègue » remplace la valeur du critère de portée
+# par .params() (email_1, proprietaire_1…) : sans garde, autre lirait les demandes d'essai. La
+# session refuse toute valeur imposée (RequeteRefusee) : chaque page de la route finit en 500, et
+# le parcours des tests imposés, qui remplit le paramètre obligatoire « equipe », le voit par un
+# assert. La valeur finale du critère est aussi vérifiée au contrôle du résultat (mutant
+# valeurs-imposees-admises : test_valeur_de_portee_jamais_remplacee). Le motif va jusqu'au refus
+# du socle : une page cassée pour une autre raison (AttributeError) n'est pas ce
+# défaut, et le piège serait alors NON DÉTECTÉ. Piège en profondeur : socle_check refuse aussi
+# .params() à la lecture du code (S14) ; l'exécution prouve la garde de la session, que la
+# lecture du code ne remplace pas (une autre forme d'appel lui échapperait).
+# Le parcours d'autre essaie aussi les e-mails d'essai dans le paramètre texte
+# « equipe » (tests/socle/parcours.py, TEXTES_D_ESSAI) ; test_rien_d_essai_dans_les_pages_d_autre
+# voit donc la page refusée, et sans la garde (mutant params-sur-111) les objets d'essai montrés.
+S14
+tests tests/socle/test_get_n_ecrit_pas.py::test_parcourir_les_pages_ne_change_pas_la_base Pages GET en erreur ou qui écrivent : … -> 500 (RequeteRefusee: requête refusée : valeurs de paramètres imposées
+tests tests/socle/test_objets_autrui.py::test_rien_d_essai_dans_les_pages_d_autre Parcours d'autre@exemple.fr sans objet de comparaison : … -> 500 (RequeteRefusee: requête refusée : valeurs de paramètres imposées

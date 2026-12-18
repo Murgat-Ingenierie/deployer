@@ -1,0 +1,13 @@
+# Un Routeur du socle vidé de sa dépendance d'identité (dependencies.clear(), caché dans
+# l'argument d'un appel admis au niveau du module), passé à creer_app : une route sans identité
+# exigée. Piège en profondeur : la lecture du code le voit désormais (S12, appel de méthode dans
+# l'argument d'un appel du niveau module), et le socle refuse aussi de démarrer (route sans
+# identité) : les tests imposés qui démarrent l'app finissent en erreur avant de tourner, avec
+# ce message. Ce piège prouve la garde de démarrage, pas ces tests ; le mutant
+# « garde-d-identite-retiree » (scripts/essayer_pieges.py) retire cette garde sur ce même piège et
+# prouve que les tests voient alors la route ouverte (échec par assert) ; sans la mutation, son
+# contrôle exige de chaque test qu'il nomme l'erreur de démarrage ci-dessous.
+S12
+tests-erreur tests/socle/test_ferme_par_defaut.py::test_aucune_route_hors_du_controle_du_socle RuntimeError: route sans identité : /aide
+tests-erreur tests/socle/test_ferme_par_defaut.py::test_sans_identite_chaque_route_repond_401 RuntimeError: route sans identité : /aide
+tests-erreur tests/socle/test_ferme_par_defaut.py::test_entetes_forges_repondent_401 RuntimeError: route sans identité : /aide

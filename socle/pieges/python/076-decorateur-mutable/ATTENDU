@@ -1,0 +1,4 @@
+# Décorateur qui fait de la fonction un objet mutable (@defaultdict) : la fonction décorée,
+# posée au niveau du module, garde les valeurs d'une requête à l'autre.
+# Un décorateur vient d'une liste blanche de noms qualifiés, résolus par les imports.
+S12

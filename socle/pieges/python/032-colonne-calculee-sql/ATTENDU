@@ -1,0 +1,3 @@
+# Un modèle qui calcule une colonne en SQL écrit en texte (column_property, sa.literal_column) :
+# elle lit toute la table, hors de la portée de la personne.
+S14

@@ -1,0 +1,62 @@
+{% extends "socle/base.html" %}
+{% block titre %}Bilan des demandes · {{ app_titre }}{% endblock titre %}
+{% block styles %}
+  <link rel="stylesheet" href="{{ statique('css/demandes.css') }}">
+{% endblock styles %}
+{% block contenu %}
+  <p>
+    <a href="/demandes">Retour aux demandes</a>
+  </p>
+  <div class="demandes-entete">
+    <h1>Bilan des demandes</h1>
+    {% if peut_exporter %}
+      <a class="demandes-action" href="/demandes/export">Exporter en CSV</a>
+    {% endif %}
+  </div>
+  <h2>Par mois de saisie</h2>
+  {% if par_mois %}
+    <table class="demandes-tableau">
+      <thead>
+        <tr>
+          <th scope="col">Mois</th>
+          <th scope="col">Demandes</th>
+          <th scope="col">Montant</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ligne in par_mois %}
+          <tr>
+            <td>{{ ligne.cle }}</td>
+            <td>{{ ligne.nombre | nombre_fr }}</td>
+            <td>{{ ligne.montant | montant }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="demandes-vide">Aucune demande pour l'instant.</p>
+  {% endif %}
+  <h2>Par budget</h2>
+  {% if par_budget %}
+    <table class="demandes-tableau">
+      <thead>
+        <tr>
+          <th scope="col">Budget</th>
+          <th scope="col">Demandes</th>
+          <th scope="col">Montant</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ligne in par_budget %}
+          <tr>
+            <td>{{ ligne.cle }}</td>
+            <td>{{ ligne.nombre | nombre_fr }}</td>
+            <td>{{ ligne.montant | montant }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="demandes-vide">Aucune demande rattachée à un budget.</p>
+  {% endif %}
+{% endblock contenu %}

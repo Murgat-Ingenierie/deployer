@@ -1,0 +1,3 @@
+# Un service qui réattribue une demande à une autre personne (demande.proprietaire = …) : le
+# propriétaire est posé par le socle, jamais par l'app.
+S11

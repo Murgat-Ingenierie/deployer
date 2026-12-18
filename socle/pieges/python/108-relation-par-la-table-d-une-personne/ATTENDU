@@ -1,0 +1,7 @@
+# Comme 058, mais la relation se configure, elle est importée par app.modeles et sa table migrée :
+# des catégories communes reliées entre elles par secondary="demandes" lisent les demandes de
+# toutes les personnes sans la portée. socle_check le refuse (S14) ; à l'exécution, le test
+# imposé qui lit les modèles sans démarrer l'app le voit par un assert (le démarrage, lui,
+# refuse les modèles : les autres tests finissent en erreur).
+S14
+tests tests/socle/test_portee.py::test_aucune_relation_par_la_table_d_une_personne Relations qui passent par la table d'un ModeleProprietaire

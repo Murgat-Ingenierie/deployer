@@ -1,0 +1,4 @@
+# pandas : Styler avec gabarit maison (style.from_custom_template), tracé avec backend du code,
+# export HTML et pivot_table dont aggfunc passe en position. Ni style, ni
+# plot, ni to_* hors to_dict, to_list, to_numpy, to_csv et to_excel ; aggfunc= en argument nommé.
+S11
