@@ -132,6 +132,36 @@ dépose une demande « verifier » que `demandes.py` applique aussitôt (`survei
 d'autre n'est cru du message : `surveiller.py` revérifie tout sur GitHub. Sans le secret, `/github`
 répond 503 et seule la synchro (5 minutes) repère les fusions.
 
+## Apps faites avec le socle
+
+Le socle (`socle/`) est le squelette imposé aux nouvelles apps que Claude écrit : cadre, règles et
+contrôles. Une app en est faite si son dépôt a un dossier `.squelette/` à sa racine ; sa fiche du
+catalogue le note (`"socle": true`), et un dépôt qui perd ensuite ce dossier est refusé (il sortirait
+sinon des contrôles). Les autres apps suivent le chemin décrit plus haut, sans changement.
+
+- **Sur chaque PR** vers la branche principale (ouverte, mise à jour, rouverte) : le webhook de la
+  GitHub App arrive au tableau, qui lance [Contrôler une PR](.github/workflows/controler.yml) pour un
+  dépôt suivi (app publiée, ou dépôt de `claude-murgat` que le serveur lit). Pour une app du socle,
+  les contrôles tournent sur le dernier commit, puis le workflow pose le statut **`socle / contrôles`**
+  (en cours, puis réussi ou en échec) et un commentaire sur la PR qui dit quoi corriger, mis à jour à
+  chaque poussée. Le Claude de la personne corrige jusqu'au vert, puis fusionne
+  (`gh pr merge --squash --delete-branch`) ; pour une autre app, le workflow ne poste rien.
+- **À la mise en ligne** (fusion d'une PR, ou bouton) : pas de préparation par Claude ni de commit
+  « Préparation pour la plateforme » (le socle fournit déjà `Dockerfile`, `deploy.json` et
+  `CLAUDE.md`). À la place, la porte refait les mêmes contrôles sur le commit à publier ; en échec,
+  rien n'est publié, et la raison va dans le résumé de la run et en commentaire sur la PR fusionnée.
+  La recherche de secrets et `verifier.sh` passent ensuite, comme pour toutes les apps.
+
+Les contrôles viennent toujours du socle de ce dépôt, jamais de celui de l'app : `controler_socle.sh`
+(seul appel du socle) lance `socle/outillage/cadrage.py --porte --deploy`, puis
+`socle/outillage/controler.sh` (cadrage, statique, puis tests et exécution). Le code de l'app ne
+tourne que dans des conteneurs, dans un job ou une étape sans secret ; dans « Contrôler une PR »,
+l'app passe au job de contrôle chiffrée. Les journaux de ces runs sont publics (dépôt public) : ils
+citent des chemins et des extraits de code de l'app en échec. Essais : `python3 -I
+essais/controler_socle.py`. CI du socle (tests et pièges statiques) sur toute PR qui touche `socle/` :
+[CI du socle](.github/workflows/socle-ci.yml). `APPS_TOKEN` doit aussi pouvoir écrire les statuts de
+commit et les commentaires de PR des dépôts d'apps.
+
 ## Connexion Keycloak dans une app
 
 Une app n'a rien à configurer dans Keycloak : la plateforme connecte les salariés et transmet l'e-mail
@@ -306,6 +336,8 @@ Actions en écriture).
 - `CONSIGNE.md` : la consigne donnée à Claude pour préparer une app.
 - `preparer.sh <dossier>` : lance Claude sur une app avec cette consigne, sans interaction.
 - `verifier.sh <dossier>` : construit l'app et la lance avec les contraintes du serveur.
+- `controler_socle.sh porte|pr <dossier> <dépôt> <rapport.md>` : contrôles du socle sur une app faite
+  avec le socle (voir « Apps faites avec le socle ») ; `socle/` : le socle de référence.
 - `catalogue/<app>.json` : une fiche par app publiée.
 - `plateforme/` : ce qui tourne sur la VM (Traefik, oauth2-proxy, script de publication, pare-feu).
 - `parefeu-exceptions` : les seules machines du réseau local qu'une app peut joindre, « app ip

@@ -1,0 +1,43 @@
+# CI du socle (dossier socle/) : sur une PR qui le touche, ses tests et ses pièges statiques. Partie
+# légère de la CI du dépôt socle d'origine (socle/.github/workflows/ci-socle.yml, inerte ici) : le reste
+# (pièges d'exécution, mutants, témoin en conteneurs) viendra plus tard. Aucun secret.
+name: CI du socle
+
+on:
+  pull_request:
+    paths:
+      - "socle/**"
+      - ".github/workflows/socle-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: socle-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  socle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: socle
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Installer Python 3.13
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Tests du socle
+        run: python3 -B -m unittest discover -s tests
+
+      - name: Témoin propre, pièges relevés par socle_check
+        run: python3 -B scripts/essayer_pieges.py --statique
