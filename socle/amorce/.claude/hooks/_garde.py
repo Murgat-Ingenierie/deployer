@@ -193,8 +193,8 @@ CADRAGE_SHELL = "docs/cadrage.toml se modifie avec Edit ou Write, pas par une co
 COMMANDE = (
     "Commande non permise dans l'amorce : « {mot} ». Permis : lecture (ls, cat, grep...), rm "
     "dans docs/, git (sans forcer, jamais vers main), make proposer, python3 .amorce/choisir.py, "
-    "gh pr (create, view, list, status, checks, diff ; merge --squash --delete-branch). Pour "
-    "écrire, utilise Write ou Edit dans docs/."
+    "gh pr (create, view, list, status, checks, diff ; merge --squash --delete-branch), sleep "
+    "<secondes>. Pour écrire, utilise Write ou Edit dans docs/."
 )
 ENVIRONNEMENT = (
     "« {nom}=... » pose une variable du shell (devant une commande ou seule) : refusé dans "
@@ -955,6 +955,7 @@ def refuser_lecture(outil: str, donnees: dict[str, object], base: Path) -> None:
 
 LECTURE_JOKERS = frozenset({"ls", "cat", "head", "tail", "wc", "grep", "diff"})
 TETE_QUEUE = re.compile(r"-[0-9]+")
+DUREE = re.compile(r"[0-9]{1,5}(\.[0-9]{1,3})?[smh]?")
 MOTS_TEST = 2
 MOTS_CHEMIN = 2  # docs/<nom>.md au moins
 MOTS_CHOISIR = 2  # script et une option
@@ -1136,6 +1137,12 @@ def afficher(_shell: Shell, nom: str, mots: list[str]) -> None:
     if nom == "printf" and mots[:1] and mots[0].startswith("-"):
         raise PermissionError(OPTION_INCONNUE.format(programme=nom, option=mots[0]))
     if nom in ("true", "false", "pwd") and lire_options(nom, mots, REPERTOIRE).arguments:
+        raise PermissionError(COMMANDE.format(mot=f"{nom} {' '.join(mots)}"))
+
+
+def attendre(_shell: Shell, nom: str, mots: list[str]) -> None:
+    """sleep : une durée seulement (attendre les contrôles de la plateforme sur la PR)."""
+    if len(mots) != 1 or not DUREE.fullmatch(mots[0]):
         raise PermissionError(COMMANDE.format(mot=f"{nom} {' '.join(mots)}"))
 
 
@@ -1365,6 +1372,7 @@ PROGRAMMES: dict[str, Callable[[Shell, str, list[str]], None]] = {
     "pwd": afficher,
     "test": tester,
     "date": dater,
+    "sleep": attendre,
     "find": chercher,
     "rm": supprimer,
     "make": make,

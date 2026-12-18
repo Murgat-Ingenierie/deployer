@@ -10,7 +10,9 @@ Une section par version publiée. Les changements à venir s'écrivent sous « N
   (`gh pr checks <n> --watch`), lit la raison d'un rouge (`gh pr view <n> --comments`), corrige
   jusqu'au vert, puis fusionne (`gh pr merge <n> --squash --delete-branch`). Plus de clic du
   gestionnaire, plus de commande « ! » à faire taper (skill `mettre-en-ligne`, consignes de
-  l'app et de l'amorce).
+  l'app et de l'amorce). Aucun statut au bout de 10 minutes, ou contrôles « pas allés au bout » :
+  Claude les relance par un commit vide (`git commit --allow-empty`, puis `git push`). La garde
+  de l'amorce admet `sleep <durée>`, que ses consignes demandent pour attendre les contrôles.
 - Contrôles lancés par le deployer, avec le socle de son dépôt (dossier `socle/`), sur chaque PR
   puis sur le commit fusionné : les apps n'ont plus aucun workflow. Retirés : le workflow
   réutilisable, la porte d'organisation, l'action `outils`, l'appelant des apps et de l'amorce,

@@ -23,10 +23,13 @@ préparer le choix de la technique. Tu ne crées aucun code. Parle en français 
    jamais `--force`), puis ouvre une demande de fusion : `gh pr create --fill`.
 6. Attends les contrôles de la plateforme sur la demande de fusion (« socle / contrôles ») :
    `gh pr checks <n> --watch` (`<n>` : le numéro qui finit l'adresse affichée par gh ; si aucun
-   contrôle n'est encore annoncé, `sleep 60` puis la même commande). Rouge : la raison est dans
-   le commentaire de la plateforme (`gh pr view <n> --comments`) ; corrige dans `docs/`, commit,
-   `git push`, et attends de nouveau. Vert, et si la personne a dit que c'est prêt :
-   `gh pr merge <n> --squash --delete-branch`. Dis-lui qu'un dev pose ensuite le socle.
+   contrôle n'est encore annoncé, `sleep 60` puis la même commande ; toujours rien au bout de 10
+   minutes, ou contrôles « pas allés au bout » :
+   `git commit --allow-empty -m 'Relance des contrôles'`, `git push`, et attends de nouveau).
+   Rouge : la raison est dans le commentaire de la plateforme (`gh pr view <n> --comments`) ;
+   corrige dans `docs/`, commit, `git push`, et attends de nouveau. Vert, et si la personne a dit
+   que c'est prêt : `gh pr merge <n> --squash --delete-branch`. Dis-lui qu'un dev pose ensuite le
+   socle.
 
 ## Limites
 
