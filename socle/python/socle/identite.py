@@ -1,11 +1,11 @@
 """Identité de la personne connectée, lue dans les en-têtes posés par oauth2-proxy.
 
 Traefik efface ces en-têtes en amont et oauth2-proxy les pose : l'app ne fait confiance
-qu'à eux, et refuse (401) toute forme douteuse plutôt que de deviner.
+qu'à eux, et refuse (401) toute forme douteuse plutôt que de deviner. Keycloak dit qui est
+connecté (l'e-mail) et qui administre la plateforme (role:<ROLE_ADMIN>) ; les rôles de l'app
+viennent de app/acces.py, où chaque personne est listée par son e-mail.
 """
 
-import re
-from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Annotated
 
@@ -15,7 +15,7 @@ from starlette.requests import HTTPConnection
 
 from socle.figer import figer
 from socle.reglages import Reglages
-from socle.roles import NOM_RESERVE, Role, valider_nom
+from socle.roles import EMAIL, EMAIL_MAX, NOM_RESERVE, Roles, valider_nom
 
 ENTETE_EMAIL = "x-auth-request-email"
 ENTETE_GROUPES = "x-auth-request-groups"
@@ -23,10 +23,13 @@ ENTETES_INTERDITS = frozenset(
     {"x-forwarded-email", "x-forwarded-user", "remote-user", "authorization"}
 )
 _ENTETES_IDENTITE = ENTETES_INTERDITS | {ENTETE_EMAIL, ENTETE_GROUPES}
-_EMAIL = re.compile(r"[a-z0-9._+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+")
-EMAIL_MAX = 254
 GROUPE_MAX = 200
 GROUPES_MAX = 500
+# Clé de la requête (scope ASGI) où la fixture connecte() des tests pose les rôles de la personne
+# d'essai, à la place de ceux de app/acces.py. Lue seulement en essais (SOCLE_ESSAIS=1 et APP_URL
+# en .invalid : jamais en production) ; une requête HTTP ne la pose pas, seul le code du processus
+# de tests le peut.
+ROLES_D_ESSAI = "socle.roles_d_essai"
 
 
 class NonConnecte(Exception):
@@ -76,7 +79,7 @@ def _email(entetes: Headers) -> str:
     if len(lignes) != 1:
         raise NonConnecte(f"{len(lignes)} en-tête(s) {ENTETE_EMAIL} au lieu d'un")
     email = lignes[0].strip().lower()
-    if len(email) > EMAIL_MAX or not _EMAIL.fullmatch(email):
+    if len(email) > EMAIL_MAX or not EMAIL.fullmatch(email):
         raise NonConnecte("adresse e-mail invalide")
     return email
 
@@ -91,16 +94,24 @@ def _groupes(entetes: Headers) -> frozenset[str]:
     return frozenset(groupes[:GROUPES_MAX])
 
 
-def lire(entetes: Headers, *, nom_app: str, role_admin: str, roles: Mapping[str, Role]) -> Personne:
+def lire(entetes: Headers, *, role_admin: str, roles: Roles) -> Personne:
     _verifier_noms(entetes)
     email = _email(entetes)
     bruts = _groupes(entetes)
-    prefixe = f"role:app-{nom_app}:"
-    admin = f"role:{role_admin}" in bruts or f"{prefixe}{NOM_RESERVE}" in bruts
-    roles_app = frozenset(
-        nom for nom, role in roles.items() if f"{prefixe}{nom}" in bruts or role.aussi & bruts
-    )
+    admin = f"role:{role_admin}" in bruts or email in roles.admins
+    roles_app = frozenset(nom for nom, role in roles.items() if email in role.personnes)
     return Personne(email=email, roles_app=roles_app, admin=admin, _bruts=bruts)
+
+
+def _personne_d_essai(qui: Personne, essai: frozenset[object], *, role_admin: str) -> Personne:
+    """Personne des tests : les rôles posés par connecte() remplacent ceux de app/acces.py
+    (« admin » : admin de l'app) ; l'admin de la plateforme vient toujours de l'en-tête."""
+    return Personne(
+        email=qui.email,
+        roles_app=frozenset(nom for nom in essai if isinstance(nom, str) and nom != NOM_RESERVE),
+        admin=f"role:{role_admin}" in qui._bruts or NOM_RESERVE in essai,
+        _bruts=qui._bruts,
+    )
 
 
 async def personne(conn: HTTPConnection) -> Personne:
@@ -108,13 +119,18 @@ async def personne(conn: HTTPConnection) -> Personne:
     contexte = getattr(conn.app.state, "socle", None)
     reglages = getattr(contexte, "reglages", None)
     roles = getattr(contexte, "roles", None)
-    if not isinstance(reglages, Reglages) or not isinstance(roles, Mapping):
+    if not isinstance(reglages, Reglages) or not isinstance(roles, Roles):
         raise RuntimeError("app.state.socle absent : l'app doit être créée par creer_app")
     # Les middlewares du socle refusent déjà une app non démarrée ; si la pile est contournée
     # (démarrage jamais vu par le socle), chaque route le refuse encore ici.
     if getattr(getattr(contexte, "demarrage", None), "verifie", None) is not True:
         raise RuntimeError("app non vérifiée au démarrage (lifespan du socle) : aucune page servie")
-    return lire(conn.headers, nom_app=reglages.nom_app, role_admin=reglages.role_admin, roles=roles)
+    qui = lire(conn.headers, role_admin=reglages.role_admin, roles=roles)
+    essai = conn.scope.get(ROLES_D_ESSAI)
+    if reglages.essais and isinstance(essai, frozenset):
+        declares = essai & {NOM_RESERVE, *roles}
+        return _personne_d_essai(qui, declares, role_admin=reglages.role_admin)
+    return qui
 
 
 Moi = Annotated[Personne, Depends(personne)]

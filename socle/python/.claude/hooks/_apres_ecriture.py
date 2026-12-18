@@ -102,9 +102,9 @@ def zone(fichier: str) -> str:
 
 
 def dossiers_ecrits_par_la_session() -> list[Path]:
-    """Où la session (ou sa sandbox) écrit et d'où le PATH de la personne peut lancer un
-    programme (un venv activé de l'app, le cache de uv) : un « ruff » trouvé là n'est pas lancé,
-    car ce hook tourne hors de la sandbox."""
+    """Où la session écrit et d'où le PATH de la personne peut lancer un programme (un venv
+    activé de l'app, le cache de uv) : un « ruff » trouvé là n'est pas lancé, car ce hook tourne
+    avec les droits de la personne."""
     return [Path(os.path.realpath(d)) for d in (RACINE, Path.home() / ".cache")]
 
 

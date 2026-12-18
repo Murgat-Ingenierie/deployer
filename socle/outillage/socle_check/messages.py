@@ -31,9 +31,8 @@ CATALOGUE: dict[str, Message] = {
     ),
     "S03": Message(
         "La zone socle est figée : remets le fichier tel que le socle l'a posé avec « make "
-        "remettre fichier=<chemin> » (si la commande le demande, la personne la tape dans Claude "
-        "Code précédée de « ! ») et n'y écris jamais ; un besoin hors cadre passe par la skill "
-        "hors-cadre.",
+        "remettre fichier=<chemin> » et n'y écris jamais ; un besoin hors cadre passe par la "
+        "skill hors-cadre.",
         "Une partie fournie par la plateforme a été modifiée, supprimée ou complétée ; Claude la "
         "remet comme à l'origine.",
     ),
@@ -118,12 +117,13 @@ CATALOGUE: dict[str, Message] = {
     ),
     "S19": Message(
         "app/acces.py contient seulement « from socle.roles import Role, roles » et « ROLES = "
-        "roles(nom=Role(\"description\"), …) » ; aucun e-mail : un rôle se donne dans Keycloak. "
-        "app/principal.py contient seulement « from app.acces import ROLES », « from app.pages "
+        "roles(admins=(\"adresse@…\",), nom=Role(\"description\", personnes=(\"adresse@…\", "
+        "…)), …) » : les personnes de chaque rôle et les admins de l'app y sont listés par leur "
+        "e-mail, que Keycloak donne à la connexion. app/principal.py contient seulement « from app.acces import ROLES », « from app.pages "
         "import accueil, … », « from socle.app import creer_app » et « app = creer_app("
         "titre=\"…\", routeurs=[accueil.routeur, …], roles=ROLES) ».",
-        "La liste des rôles ou la création de l'app n'avait pas la forme attendue ; Claude la "
-        "corrige.",
+        "La liste des rôles (et des personnes qui les ont) ou la création de l'app n'avait pas la "
+        "forme attendue ; Claude la corrige.",
     ),
     "S20": Message(
         "Découpe : extrais une fonction, un service, un composant de gabarit "
@@ -201,11 +201,11 @@ PAGE_EN_COURS = Message(
 )
 
 
-# Fichier « sensible » ([zones].sensibles) modifié : rien à ranger, un dev relira.
+# Fichier « sensible » ([zones].sensibles) modifié : rien à ranger, le commit le nomme.
 FICHIER_SENSIBLE = Message(
-    "Rien à ranger ni à déplacer : le fichier est à sa place ; un dev relira ce changement avant "
-    "la mise en ligne.",
-    "Un fichier important de l'app a changé ; un développeur le relira avant la mise en ligne.",
+    "Rien à ranger ni à déplacer : le fichier est à sa place ; les contrôles de la plateforme le "
+    "jugent sur la demande de fusion, et le message de commit dit ce qui change.",
+    "Un fichier important de l'app a changé ; Claude le dit dans sa demande de mise en ligne.",
 )
 
 # Routeur(…) avec autre chose que prefix=.

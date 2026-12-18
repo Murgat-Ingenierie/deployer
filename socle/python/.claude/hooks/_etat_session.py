@@ -1,14 +1,14 @@
 """État de la session de Claude sur ce poste (zone socle : ne pas modifier).
 
 Ce que ni git status ni la CI ne voient, parce que rien n'est versionné :
-- .claude/settings.local.json qui ne se borne pas à des permissions (il peut couper les hooks ou
-  la sandbox : disableAllHooks, hooks, sandbox, env...) ;
+- .claude/settings.local.json qui ne se borne pas à des permissions (il peut couper les hooks :
+  disableAllHooks, hooks, env...) ;
 - un crochet actif dans .git/hooks (il s'exécute à chaque commit, sans protection) ;
 - une configuration git locale qui fait exécuter un programme (core.fsmonitor, core.hooksPath,
   filtres, core.sshCommand, include...) : seule une liste de réglages sûrs est admise ;
 - un détour de git : .git/objects/info/alternates (objets lus ailleurs), une définition de
   distant à l'ancienne dans .git/remotes/ ou .git/branches/ (git push origin partirait vers le
-  dépôt qu'elle nomme, dont les crochets tournent hors sandbox), et, dans un .git ordinaire,
+  dépôt qu'elle nomme, dont les crochets tournent sur le poste), et, dans un .git ordinaire,
   .git/commondir ou .git/gitdir (dépôt lu ailleurs) ;
 - un fichier de consignes ou de réglages de Claude ailleurs qu'à sa place (CLAUDE.md et .claude/
   de la racine, fournis par le socle) : CLAUDE.md, CLAUDE.local.md, AGENTS.md, .mcp.json ou
@@ -73,7 +73,7 @@ CONFIG_SURE = re.compile(
 SI_PAS_VOUS = "Si vous ne l'avez pas fait vous-même, prévenez un dev."
 REGLAGES = (
     "Réglage local de Claude Code inattendu dans .claude/settings.local.json ({cles}) : il peut "
-    "couper les protections de la session (hooks, sandbox). Supprimez ces clés ou le fichier "
+    "couper les protections de la session (hooks). Supprimez ces clés ou le fichier "
     "(seules les permissions accordées en cours de session y ont leur place). " + SI_PAS_VOUS
 )
 REGLAGES_ILLISIBLES = (
@@ -91,13 +91,13 @@ CONFIG = (
 CONFIG_ILLISIBLE = "Configuration git locale illisible ({detail}). " + SI_PAS_VOUS
 DETOURS = (
     "Détour de git dans .git ({chemins}) : git pourrait lire un autre dépôt ou pousser vers un "
-    "dépôt choisi par la session, dont les crochets tournent hors sandbox. Supprimez-le, et ne "
-    "tapez ni !git push ni !gh pr create avant qu'un dev ait regardé. " + SI_PAS_VOUS
+    "dépôt choisi par la session, dont les crochets tourneraient sur le poste. Supprimez-le, et "
+    "ne poussez rien (git push) avant qu'un dev ait regardé. " + SI_PAS_VOUS
 )
 CONSIGNES = (
     "Fichier de consignes ou de réglages de Claude hors de sa place ({chemins}) : Claude le "
-    "lirait comme des consignes. Supprimez-le (seuls CLAUDE.md et .claude/ de la racine, "
-    "fournis par le socle, en tiennent lieu). " + SI_PAS_VOUS
+    "lirait comme des consignes. Supprimez-le, ou demandez à Claude de le supprimer (seuls "
+    "CLAUDE.md et .claude/ de la racine, fournis par le socle, en tiennent lieu). " + SI_PAS_VOUS
 )
 LIENS_HORS = (
     "Lien vers un dossier hors de l'app ({liens}) : la recherche de consignes ne le suit pas, et "
@@ -237,15 +237,18 @@ def lien_hors(entree: os.DirEntry[str], domaine: Path) -> str | None:
     return None if cible == domaine or cible.is_relative_to(domaine) else str(cible)
 
 
-def consignes_imbriquees(racine: Path = RACINE) -> list[str]:
-    """CLAUDE.md, CLAUDE.local.md, AGENTS.md, .mcp.json et .claude/ hors de leur place, quelle
-    que soit la casse, sans suivre les liens. Seuls CLAUDE.md et .claude/ de la racine en sont.
-    Dans .venv/ et .cache/, seuls CLAUDE.md, CLAUDE.local.md et .claude/ comptent. Un lien vers
-    un dossier est signalé si sa cible sort de l'app, sauf dans .venv/ et .cache/, dont uv écrit
-    les liens (lib64 -> lib, cache de uv, éventuellement en chemin absolu) ; .venv ou .cache
+def hors_place(racine: Path = RACINE) -> tuple[list[str], list[tuple[str, str]]] | None:
+    """(fichiers de consignes hors de leur place, liens (chemin, cible) vers un dossier hors de
+    l'app), chemins relatifs à la racine ; None si l'app est trop grosse pour être parcourue.
+
+    CLAUDE.md, CLAUDE.local.md, AGENTS.md, .mcp.json et .claude/ hors de leur place, quelle que
+    soit la casse, sans suivre les liens. Seuls CLAUDE.md et .claude/ de la racine en sont. Dans
+    .venv/ et .cache/, seuls CLAUDE.md, CLAUDE.local.md et .claude/ comptent. Un lien vers un
+    dossier est signalé si sa cible sort de l'app, sauf dans .venv/ et .cache/, dont uv écrit les
+    liens (lib64 -> lib, cache de uv, éventuellement en chemin absolu) ; .venv ou .cache
     eux-mêmes, s'ils sont des liens, sont signalés comme les autres."""
     trouves: list[str] = []
-    liens: list[str] = []
+    liens: list[tuple[str, str]] = []
     reelle = Path(os.path.realpath(racine))
     a_lire: list[tuple[Path, frozenset[str], Path | None]] = [(racine, NOMS_CONSIGNES, reelle)]
     lues = 0
@@ -257,7 +260,7 @@ def consignes_imbriquees(racine: Path = RACINE) -> list[str]:
             continue
         lues += len(entrees)
         if lues > PARCOURS_MAX:
-            return [TROP_GROS.format(maximum=PARCOURS_MAX)]
+            return None
         for entree in entrees:
             nom = entree.name.casefold()
             a_la_racine = dossier == racine
@@ -270,9 +273,28 @@ def consignes_imbriquees(racine: Path = RACINE) -> list[str]:
                 suite = (NOMS_CHARGES, None) if outil else (cherches, domaine)
                 a_lire.append((Path(entree.path), *suite))
             elif domaine is not None and (cible := lien_hors(entree, domaine)) is not None:
-                liens.append(f"{Path(entree.path).relative_to(racine).as_posix()} -> {cible}")
-    alertes = [CONSIGNES.format(chemins=", ".join(sorted(trouves)))] if trouves else []
-    return alertes + ([LIENS_HORS.format(liens=", ".join(sorted(liens)))] if liens else [])
+                liens.append((Path(entree.path).relative_to(racine).as_posix(), cible))
+    return sorted(trouves), sorted(liens)
+
+
+def consignes_imbriquees(racine: Path = RACINE) -> list[str]:
+    """Alertes pour la personne : consignes hors de leur place et liens vers l'extérieur."""
+    trouve = hors_place(racine)
+    if trouve is None:
+        return [TROP_GROS.format(maximum=PARCOURS_MAX)]
+    trouves, liens = trouve
+    alertes = [CONSIGNES.format(chemins=", ".join(trouves))] if trouves else []
+    if liens:
+        decrits = ", ".join(f"{chemin} -> {cible}" for chemin, cible in liens)
+        alertes.append(LIENS_HORS.format(liens=decrits))
+    return alertes
+
+
+def chemins_hors_place(racine: Path = RACINE) -> list[str]:
+    """Chemins signalés (consignes et liens), relatifs à la racine : ceux que la garde laisse
+    supprimer à Claude, et eux seuls, tant qu'ils sont là."""
+    trouve = hors_place(racine)
+    return [] if trouve is None else [*trouve[0], *(chemin for chemin, _ in trouve[1])]
 
 
 def alertes_git() -> tuple[list[str], bool]:

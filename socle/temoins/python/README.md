@@ -19,7 +19,8 @@ décision ; qui voit la demande le télécharge.
 
 - Toute personne qui a accès à l'app : elle voit et saisit ses propres demandes.
 - Rôle `valideur` (voir `app/acces.py`) : voit toutes les demandes et décide ; crée les budgets
-  et y rattache les demandes. Ce rôle se donne dans Keycloak, jamais dans le code.
+  et y rattache les demandes. Les personnes qui l'ont sont listées par e-mail dans
+  `app/acces.py`, comme les admins de l'app : en ajouter une passe par une PR.
 
 ## Règles métier
 

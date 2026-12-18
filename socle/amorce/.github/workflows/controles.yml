@@ -1,9 +1,0 @@
-# Appelant des contrôles du socle (ARCHITECTURE.md §8.1). Zone socle : ne pas modifier.
-name: Contrôles
-on: { pull_request: {}, push: { branches: [main] }, schedule: [{ cron: "17 6 * * 1" }], workflow_dispatch: {} }
-permissions: { contents: read }
-concurrency: { group: "controles-${{ github.ref }}", cancel-in-progress: true }
-jobs:
-  controles:
-    uses: murgat-apps/socle/.github/workflows/controles.yml@v0.1.0
-    permissions: { contents: read }

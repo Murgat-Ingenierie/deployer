@@ -5,6 +5,37 @@ Une section par version publiée. Les changements à venir s'écrivent sous « N
 
 ## Non publié
 
+- Mise en ligne par demande de fusion, de bout en bout par le Claude de l'app : quand la
+  personne dit que c'est prêt, il pousse sa branche, ouvre la PR, attend « socle / contrôles »
+  (`gh pr checks <n> --watch`), lit la raison d'un rouge (`gh pr view <n> --comments`), corrige
+  jusqu'au vert, puis fusionne (`gh pr merge <n> --squash --delete-branch`). Plus de clic du
+  gestionnaire, plus de commande « ! » à faire taper (skill `mettre-en-ligne`, consignes de
+  l'app et de l'amorce).
+- Contrôles lancés par le deployer, avec le socle de son dépôt (dossier `socle/`), sur chaque PR
+  puis sur le commit fusionné : les apps n'ont plus aucun workflow. Retirés : le workflow
+  réutilisable, la porte d'organisation, l'action `outils`, l'appelant des apps et de l'amorce,
+  dependabot, et l'option `--organisation` de `publier.py`. `cadrage.py --porte` compare
+  maintenant la zone socle de l'app au socle donné (S03) ; C05 refuse tout
+  `.github/workflows` ; C02 n'admet que la version du socle qui contrôle. `controler.sh` écrit,
+  avec `SOCLE_RESUME`, le résumé Markdown des échecs à poster sur la PR (`outillage/resume.py`).
+  Une app posée retire ses anciens fichiers par `poser_socle.py --mise-a-jour`.
+- Garde : `git push` seul admis hors de `main` (`push.default` simple ou current) ; de gh,
+  `pr create|view|list|status|checks|diff|comment`, `pr merge --squash [--delete-branch]`,
+  `repo view`, `auth status` ; tout autre gh refusé (`api`, `repo delete`, `secret`, `workflow`,
+  `release`, `run`…). Claude supprime lui-même (`rm`) un fichier de consignes ou un lien
+  signalé hors de sa place. Une panne de la garde laisse passer l'action en prévenant la
+  personne ; un refus reste un refus.
+- Aucun réglage de poste supposé : bloc `sandbox` et `onFailure` retirés des réglages de l'app
+  et de l'amorce ; `docs/sessions-claude.md` ne demande plus de réglages gérés ni de compte
+  dédié ; `make remettre` demande un dev si le poste refuse l'écriture.
+- Rôles tenus dans l'app : `app/acces.py` liste, par e-mail, les personnes de chaque rôle
+  (`Role("…", personnes=("paul@…",))`) et les admins de l'app (`roles(admins=(…), …)`) ; un
+  changement passe par une PR. Keycloak ne donne plus que l'e-mail et l'admin de la plateforme
+  (`role:<ROLE_ADMIN>`) : `role:app-<nom>:<rôle>` et `aussi=` sont retirés. Adresses vérifiées
+  à l'import et par S19 (adresse entière, une fois, en tuple écrit en clair). Les tests donnent
+  les rôles par `connecte()`, pris seulement en essais. `make essayer` refuse `roles=` : les
+  rôles d'une adresse sont ceux de `app/acces.py`.
+
 ## 0.1.0 — 2026-12-15
 
 Première version, pour le pilote. Python seulement : Next.js viendra après. Les contrôles sont

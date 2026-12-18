@@ -153,8 +153,8 @@ def champs_en_erreur(erreurs: Sequence[object]) -> list[ChampEnErreur]:
 
 def message_interdit(requete: Request, erreur: Exception) -> str:
     """403 : les rôles dont l'un manque. Écriture d'un objet commun (raison posée par le
-    socle) : la cause est souvent le dépôt (ecrire_commun), pas Keycloak ; le journal le dit à
-    qui développe, la page reste pour la personne."""
+    socle) : la cause est souvent le dépôt (ecrire_commun), pas app/acces.py ; le journal le dit
+    à qui développe, la page reste pour la personne."""
     roles = erreur.roles if isinstance(erreur, Interdit) else ("?",)
     if isinstance(erreur, Interdit) and erreur.raison:
         journal.warning("403 sur %s : %s", requete.url.path, erreur)

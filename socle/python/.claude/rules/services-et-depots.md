@@ -212,10 +212,10 @@ class ServiceDemandes:
   - modèle commun (`ModeleCommun`) : tout le monde le lit ; `ecrire_commun = "valideur"` (ou
     `ecrire_commun = ("valideur", "compta")`) nomme les rôles qui le créent, le modifient et le
     suppriment. Sans cette ligne, seul l'admin de l'app l'écrit : un 403 à l'écriture d'un objet
-    commun vient de là, pas de Keycloak. Sa raison est au journal (sortie de pytest) :
+    commun vient de là, pas de `app/acces.py`. Sa raison est au journal (sortie de pytest) :
     « écrire un X (objet commun) demande ecrire_commun de son dépôt, … ; sans ecrire_commun, seul
-    l'admin écrit : déclare ecrire_commun = "<rôle>" dans le dépôt, puis donne ce rôle dans
-    Keycloak ».
+    l'admin écrit : déclare ecrire_commun = "<rôle>" dans le dépôt, et liste ses personnes dans
+    app/acces.py ».
   Chaque dépôt d'un même modèle déclare la même règle (`voir_tout` et `ecrire_commun`) : un
   modèle n'a qu'une règle d'accès.
 - Rôle qui ne voit qu'une partie des lignes (« le chef valide les demandes de son service ») :

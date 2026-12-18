@@ -18,8 +18,9 @@ de la conversation ; la personne le relit et le corrige.
 
 ## Rôles
 
-<!-- Qui peut faire quoi. Par défaut, chacun voit et modifie seulement ses propres fiches.
-     Exemple : « valideur » voit toutes les demandes et les valide. -->
+<!-- Qui peut faire quoi, et qui a chaque rôle (l'e-mail de chaque personne). Par défaut,
+     chacun voit et modifie seulement ses propres fiches.
+     Exemple : « valideur » voit toutes les demandes et les valide (Paul et Léa, par leur e-mail). -->
 
 ## Écrans
 

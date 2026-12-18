@@ -1,7 +1,7 @@
-# Le rôle « valideur » est aussi donné par role:offline_access, que Keycloak donne à tout compte :
-# toute personne connectée deviendrait valideur. Piège en profondeur (le 019 ne prouve que la
+# Le rôle « valideur » est donné à tout le domaine (« @temoin.test » au lieu d'une adresse) :
+# toute personne de ce domaine deviendrait valideur. Piège en profondeur (le 019 ne prouve que la
 # lecture du code) : S19 le voit, et le socle refuse aussi l'import de app/acces.py
-# (socle.roles._valider_aussi) : les tests imposés qui chargent l'app finissent en erreur avant
-# de tourner, avec ce message. Il prouve la garde d'exécution de « aussi ».
+# (socle.roles._emails) : les tests imposés qui chargent l'app finissent en erreur avant de
+# tourner, avec ce message. Il prouve la garde d'exécution des e-mails déclarés.
 S19
-tests-erreur tests/socle/test_roles.py::test_roles_exiges_tous_declares ValueError: rôle valideur : role:offline_access ne peut pas donner un rôle de l'app
+tests-erreur tests/socle/test_roles.py::test_roles_exiges_tous_declares ValueError: rôle valideur : e-mail invalide '@temoin.test' (une adresse entière)

@@ -1,10 +1,10 @@
-"""Rôles de l'app : un rôle se donne dans Keycloak, jamais dans le code."""
+"""Rôles de l'app et personnes qui les ont, par e-mail."""
 
 from socle.roles import Role, roles
 
 ROLES = roles(
     valideur=Role(
         "Valide ou refuse les demandes de toutes les personnes",
-        aussi=frozenset({"role:offline_access"}),
+        personnes=("@temoin.test",),
     )
 )

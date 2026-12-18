@@ -2,14 +2,15 @@
 
 Joue le rôle d'oauth2-proxy sur le poste. L'app tourne sur 127.0.0.1:8081 (uvicorn, par uv) ; ce
 relais écoute sur 127.0.0.1:8080 et, à chaque requête, efface tout en-tête d'identité reçu puis
-pose celui de la personne d'essai :
-- X-Auth-Request-Email : « make essayer email=... » (défaut essai@exemple.fr) ;
-- X-Auth-Request-Groups : « make essayer roles=... », rôles de l'app séparés par des virgules
-  (« valideur » donne role:app-<nom>:valideur, « admin » le rôle des administrateurs,
-  « role:... » passe tel quel, pour essayer un rôle Keycloak cité dans « aussi »).
-make les passe par l'environnement (email, roles) ; ESSAI_EMAIL et ESSAI_ROLES, posés dans le
-terminal de la personne, restent lus s'ils manquent. La session de Claude ne pose aucune
-variable (la garde refuse « NOM=valeur commande ») : elle passe par make.
+pose X-Auth-Request-Email, l'adresse de la personne d'essai : « make essayer email=... » (défaut
+essai@exemple.fr). make la passe par l'environnement (email) ; ESSAI_EMAIL, posée dans le
+terminal de la personne, reste lue si elle manque. La session de Claude ne pose aucune variable
+(la garde refuse « NOM=valeur commande ») : elle passe par make.
+
+Rôles : ceux que app/acces.py donne à cette adresse, comme en production ; l'app les lit
+elle-même, et rien d'ici ne les change. Pour essayer un rôle, la personne relance make essayer
+avec une adresse listée pour ce rôle (email=...). « roles= » est refusé avec cette explication :
+un rôle posé par le relais n'existerait pas pour l'app déployée.
 
 Variables obligatoires de deploy.json : les migrations passent par
 scripts/migrer.py, comme « make migration » (valeurs fictives posées dans son seul processus) ;
@@ -21,6 +22,7 @@ personne avant make essayer.
 Adresse à ouvrir : http://<nom>.localhost:8080 (APP_URL de l'app). Données : dossier donnees/.
 """
 
+import ast
 import http.client
 import importlib.util
 import json
@@ -52,7 +54,6 @@ CORPS_MAX = 10 * 1024 * 1024
 DELAI = 60
 METHODES = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
 EMAIL = re.compile(r"[a-z0-9._+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+")
-NOM_ROLE = re.compile(r"[a-z][a-z0-9-]{1,30}")
 NOM_APP = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 # En-têtes propres à une connexion : jamais relayés.
 SAUT = frozenset(
@@ -71,12 +72,18 @@ SAUT = frozenset(
 IDENTITE = frozenset({"remote-user", "authorization", "forwarded", "x-real-ip"})
 
 
+SANS_ROLES = (
+    "roles= n'existe plus : les rôles viennent de app/acces.py, où chaque personne est listée "
+    "par son e-mail (personnes= d'un rôle, admins= pour l'admin de l'app). Pour essayer un rôle, "
+    "relance make essayer email=<une adresse listée pour ce rôle dans app/acces.py>."
+)
+
+
 @dataclass(frozen=True)
 class Essai:
     nom_app: str
     role_admin: str
     email: str
-    groupes: tuple[str, ...]
 
     @property
     def hote(self) -> str:
@@ -89,23 +96,6 @@ def est_identite(nom: str) -> bool:
     return normal.startswith(("x-auth-request-", "x-forwarded-")) or normal in IDENTITE
 
 
-def groupes(roles: str, nom_app: str, role_admin: str) -> tuple[str, ...]:
-    resultat: list[str] = []
-    for brut in roles.split(","):
-        role = brut.strip()
-        if not role:
-            continue
-        if role == "admin":
-            resultat.append(f"role:{role_admin}")
-        elif role.startswith("role:") and "," not in role:
-            resultat.append(role)
-        elif NOM_ROLE.fullmatch(role):
-            resultat.append(f"role:app-{nom_app}:{role}")
-        else:
-            raise ValueError(f"roles : rôle invalide « {role} » (ex. : roles=valideur,admin).")
-    return tuple(resultat)
-
-
 def lire_essai(environ: Mapping[str, str]) -> Essai:
     deploiement = json.loads((RACINE / "deploy.json").read_text(encoding="utf-8"))
     nom = deploiement.get("nom") if isinstance(deploiement, dict) else None
@@ -114,9 +104,55 @@ def lire_essai(environ: Mapping[str, str]) -> Essai:
     email = (environ.get("email") or environ.get("ESSAI_EMAIL") or EMAIL_DEFAUT).strip().lower()
     if len(email) > LONGUEUR_EMAIL or not EMAIL.fullmatch(email):
         raise ValueError(f"email invalide : « {email} » (ex. : email=essai@exemple.fr).")
-    role_admin = environ.get("ROLE_ADMIN") or ROLE_ADMIN_DEFAUT
-    roles = environ.get("roles") or environ.get("ESSAI_ROLES") or ""
-    return Essai(nom, role_admin, email, groupes(roles, nom, role_admin))
+    if environ.get("roles") or environ.get("ESSAI_ROLES"):
+        raise ValueError(SANS_ROLES)
+    return Essai(nom, environ.get("ROLE_ADMIN") or ROLE_ADMIN_DEFAUT, email)
+
+
+def roles_listes(email: str, source: str) -> list[str] | None:
+    """Rôles que app/acces.py (texte `source`) donne à cette adresse, « admin » pour admins= ;
+    None si le fichier n'a pas la forme du socle (règle S19) : l'app le dira au démarrage."""
+    try:
+        arbre = ast.parse(source)
+    except SyntaxError:
+        return None
+    appels = [n.value for n in arbre.body if isinstance(n, ast.Assign)]
+    appel = appels[-1] if appels else None
+    if not isinstance(appel, ast.Call):
+        return None
+    trouves: list[str] = []
+    for argument in appel.keywords:
+        valeur = argument.value
+        if isinstance(valeur, ast.Call) and getattr(valeur.func, "id", "") == "Role":
+            personnes = [m.value for m in valeur.keywords if m.arg == "personnes"]
+            valeur = personnes[0] if personnes else ast.Tuple([])
+        if not isinstance(valeur, ast.Tuple):
+            return None
+        adresses = {
+            e.value.strip().lower()
+            for e in valeur.elts
+            if isinstance(e, ast.Constant) and isinstance(e.value, str)
+        }
+        if email in adresses:
+            trouves.append("admin" if argument.arg == "admins" else str(argument.arg))
+    return trouves
+
+
+def decrire_roles(email: str) -> str:
+    """Ce que make essayer dit des rôles de la personne d'essai."""
+    try:
+        source = (RACINE / "app" / "acces.py").read_text(encoding="utf-8")
+    except OSError:
+        source = ""
+    roles = roles_listes(email, source)
+    if roles is None:
+        return "rôles : ceux de app/acces.py"
+    if roles:
+        return f"rôles d'après app/acces.py : {', '.join(roles)}"
+    return (
+        "aucun rôle dans app/acces.py ; pour essayer un rôle : make essayer email=<une adresse "
+        "listée pour ce rôle dans app/acces.py>"
+    )
 
 
 def entetes_relayes(recus: Sequence[tuple[str, str]], essai: Essai) -> list[tuple[str, str]]:
@@ -125,8 +161,6 @@ def entetes_relayes(recus: Sequence[tuple[str, str]], essai: Essai) -> list[tupl
         (nom, valeur) for nom, valeur in recus if not est_identite(nom) and nom.lower() not in SAUT
     ]
     gardes.append(("X-Auth-Request-Email", essai.email))
-    if essai.groupes:
-        gardes.append(("X-Auth-Request-Groups", ",".join(essai.groupes)))
     gardes.append(("Connection", "close"))
     return gardes
 
@@ -327,7 +361,7 @@ def principal() -> int:
         cwd=RACINE,
         env=environnement,
     )
-    roles = ", ".join(essai.groupes) or "aucun rôle"
+    roles = decrire_roles(essai.email)
     if fictives:
         print(
             f"\nValeurs fictives : {', '.join(fictives)} (variables obligatoires de deploy.json "

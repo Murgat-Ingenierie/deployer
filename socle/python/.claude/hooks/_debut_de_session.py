@@ -40,9 +40,8 @@ POUR_CLAUDE = (
 )
 SOCLE_ABIME = (
     "Fichiers du socle différents de ce que le socle a posé (S03) :\n{fichiers}\nRemets chacun "
-    "avec « make remettre fichier=<chemin> » avant toute autre chose ; si la sandbox l'en "
-    "empêche, la commande affiche la ligne exacte que la personne tape elle-même (« !make -r -R "
-    "-C <app> -f Makefile remettre fichier=<chemin> ») : donne-la telle quelle."
+    "avec « make remettre fichier=<chemin> » avant toute autre chose : les contrôles de la "
+    "plateforme refusent la demande de fusion tant qu'un fichier du socle diffère."
 )
 
 

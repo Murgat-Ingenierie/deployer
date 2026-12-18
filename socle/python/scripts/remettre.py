@@ -4,11 +4,9 @@
 précédentes du fichier), et seulement s'il a l'empreinte sha256 que donne le manifeste du socle
 (.squelette/manifeste.json) : on ne remet jamais une version que le socle n'a pas posée. Un
 fichier ajouté dans la zone socle (absent du manifeste) est retiré. Sinon, un message clair : il
-faut un dev. La garde de la session autorise cette commande ; si la sandbox de Claude Code empêche
-l'écriture, la personne tape elle-même dans Claude Code la commande affichée, précédée de « ! » :
-« make -r -R -C <app> -f Makefile remettre ... », qui ne lit que le Makefile du socle (jamais un
-GNUmakefile ou un makefile posé par la session, que make lirait d'abord), sans règle ni variable
-implicite de make (-r -R : aucun fichier de l'app ne fait refaire le Makefile).
+faut un dev. La garde de la session autorise cette commande, que Claude lance lui-même : aucune
+sandbox n'est supposée sur le poste. Si l'écriture est pourtant refusée (droits du poste), le
+message renvoie à un dev, sans commande à taper par la personne.
 """
 
 from __future__ import annotations
@@ -17,7 +15,6 @@ import hashlib
 import importlib
 import json
 import os
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -36,11 +33,6 @@ USAGE = "Usage : make remettre fichier=<chemin d'un fichier du socle, depuis la 
 DEV = (
     "Il faut un dev pour remettre « {chemin} » : {raison}. Note la demande avec make "
     'demande-dev sujet="remettre {chemin}", et préviens la personne.'
-)
-SANDBOX = (
-    "La protection de la session (sandbox de Claude Code) empêche d'écrire « {chemin} » ({detail})."
-    " Demande à la personne de taper elle-même, dans Claude Code : !make -r -R -C {racine} -f "
-    "Makefile remettre fichier={chemin} (ou la même commande sans « ! » dans un terminal)."
 )
 
 
@@ -149,9 +141,7 @@ def remettre(brut: str) -> str:
     except OSError as erreur:
         detail = erreur.strerror or type(erreur).__name__
         raise RefusError(
-            SANDBOX.format(
-                chemin=shlex.quote(relatif), racine=shlex.quote(str(RACINE)), detail=detail
-            )
+            DEV.format(chemin=relatif, raison=f"écriture impossible sur ce poste ({detail})")
         ) from erreur
 
 

@@ -1,11 +1,13 @@
 ---
 name: mettre-en-ligne
-description: Prépare la mise en ligne d'une modification - contrôles verts, commit sur une branche, demande de fusion (PR) - puis explique à la personne le clic final dans le tableau de la plateforme. À utiliser quand la personne veut publier, livrer ou mettre en ligne.
+description: Met en ligne une modification quand la personne dit que c'est prêt (« go », « mets en ligne », « publie ») - contrôles verts, branche, demande de fusion (PR), contrôles de la plateforme sur la PR, corrections jusqu'au vert, fusion. À utiliser quand la personne veut publier, livrer ou mettre en ligne.
 ---
 
 # Mettre en ligne
 
-Tu prépares ; la plateforme publie. Tu ne fusionnes jamais et tu ne pousses jamais sur `main`.
+La personne dit que c'est prêt ; tu fais le reste, jusqu'à la fusion. La plateforme passe ses
+contrôles sur la demande de fusion, puis de nouveau sur le commit fusionné, avant la mise en
+ligne : ce sont eux qui décident. Tu ne pousses jamais sur `main` et tu ne forces jamais.
 
 1. `make verifier` : tout doit être vert. Sinon, corrige d'abord (sans faire taire un contrôle).
 2. Si tu es sur `main`, crée une branche parlante : `git switch -c <sujet-court>`.
@@ -13,18 +15,35 @@ Tu prépares ; la plateforme publie. Tu ne fusionnes jamais et tu ne pousses jam
    message dit ce qui change pour les personnes, les rôles concernés, une migration éventuelle ;
    sur plusieurs lignes, seule la forme `git commit -m "$(cat <<'EOF'` … `EOF` `)"` est admise
    (sans parenthèse dans le message).
-4. `git push -u origin <branche>` (jamais `--force`).
+4. `git push -u origin <branche>` la première fois, `git push` ensuite (jamais `--force`).
 5. Ouvre la demande de fusion vers `main` : `gh pr create --fill` (titre et description viennent
-   des messages de commit ; pas de heredoc ni de `$(...)` pour `--body`).
-   Dans la sandbox, `git push` et `gh` n'ont pas les accès de la personne : s'ils échouent pour
-   cette raison, demande-lui de taper elle-même, dans Claude Code, `!git push -u origin <branche>`
-   puis `!gh pr create --fill` (le `!` lance la commande hors de la sandbox, en son nom).
-6. Attends le résultat des contrôles de la PR (`gh pr checks`). S'ils sont rouges, lis le
-   message, corrige sur la même branche, pousse à nouveau.
-7. Quand c'est vert, dis à la personne, simplement : « La modification est prête. La personne qui
-   gère l'app la met en ligne d'un clic dans le tableau de la plateforme. »
+   des messages de commit ; pas de heredoc ni de `$(...)` pour `--body`). gh affiche son adresse,
+   qui finit par son numéro `<n>`.
+6. Attends le résultat des contrôles de la plateforme : `gh pr checks <n> --watch`. Le contrôle
+   s'appelle « socle / contrôles » ; c'est la plateforme qui le pose sur la demande de fusion
+   (l'app n'a aucun workflow). Il prend quelques minutes. Si gh répond qu'aucun contrôle n'est
+   encore annoncé, attends une minute (`sleep 60`) puis relance la même commande.
+7. Rouge : la plateforme écrit pourquoi dans un commentaire de la demande de fusion :
+   `gh pr view <n> --comments` (le dernier commentaire « socle / contrôles »). Corrige sur la
+   même branche (`make verifier` vert d'abord), commit, `git push`, puis reviens à l'étape 6.
+   Recommence jusqu'au vert. Si la raison sort du cadre (paquet hors de la liste, accès réseau,
+   secret, fichier du socle à changer) : skill `hors-cadre`, et tu ne fusionnes pas.
+8. Vert : fusionne, si la personne a dit que c'est prêt : `gh pr merge <n> --squash
+   --delete-branch`. Puis `git switch main` et `git pull`, pour repartir de la version en ligne.
+9. Dis à la personne, simplement : « C'est parti : ce sera en ligne dans 5 à 10 minutes. La
+   personne qui gère l'app est prévenue dans le chat. »
 
 Cas particuliers :
-- Un fichier sensible a changé (`deploy.json`, `pyproject.toml`, `app/acces.py`, une migration) :
-  préviens la personne qu'un dev devra relire avant la mise en ligne.
-- Un nouveau rôle : après la mise en ligne, la personne qui gère l'app l'attribue dans Keycloak.
+- Tu ne fusionnes que si la personne a dit que c'est prêt. Si elle veut seulement montrer ou
+  faire relire, arrête-toi à l'étape 6 et donne-lui l'adresse de la demande de fusion.
+- Un rôle donné ou retiré à quelqu'un : son e-mail ajouté ou retiré dans `app/acces.py`, mis en
+  ligne avec la PR ; rien à faire dans Keycloak.
+- Un changement de `pyproject.toml`, `uv.lock`, `deploy.json`, `app/acces.py` ou d'une migration
+  suit le même chemin : les contrôles de la plateforme le jugent. Dis-le dans le message de
+  commit.
+- Après la fusion, la plateforme refait ses contrôles sur le commit fusionné. S'ils échouent,
+  rien ne change en ligne : elle l'écrit sur la demande de fusion et prévient la personne qui
+  gère l'app. Lis la raison (`gh pr view <n> --comments`), corrige sur une nouvelle branche et
+  reprends à l'étape 1.
+- `git push` ou `gh` échoue faute d'accès à GitHub : dis à la personne ce qui bloque, en une
+  phrase, sans chercher d'autre voie.

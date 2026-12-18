@@ -1,4 +1,5 @@
-"""Tests de la CI centrale (ARCHITECTURE.md §8) : cadrage, rapport JUnit, boîte noire, workflows.
+"""Tests des contrôles du socle (ARCHITECTURE.md §8) : cadrage et porte du deployer, rapport
+JUnit, boîte noire, CI du socle.
 
 Bibliothèque standard seulement. La boîte noire est essayée contre une fausse app servie par
 http.server dans le test, conforme ou fautive selon le cas.
@@ -37,31 +38,14 @@ sys.path.insert(0, str(RACINE / "scripts"))
 import boite_noire  # noqa: E402
 import cadrage  # noqa: E402
 import junit  # noqa: E402
-import publier  # noqa: E402
 
-# Organisation GitHub du socle, lue dans les références publiées (publier.py la réécrit) : aucun
-# test n'écrit son nom en dur, la suite reste verte après « publier.py --organisation X ».
-ORGANISATION = publier.organisation_actuelle(RACINE)
-DEPOT_SOCLE = f"{ORGANISATION}/socle"
 NOM = "temoin"
 ORIGINE = f"https://{NOM}.exemple.invalid"
 VERSION = (RACINE / "VERSION").read_text(encoding="utf-8").strip()
-APPELANTS = {
-    "python": RACINE / "python/.github/workflows/controles.yml",
-    "amorce": RACINE / "amorce/.github/workflows/controles.yml",
-}
+STACKS = ("python", "amorce")
 # Source unique des noms de variables (motif, noms et préfixes réservés) : socle_check, cadrage.py
 # et le Makefile de l'app la lisent.
 VARIABLES_RESERVEES = RACINE / "python/.squelette/variables_reservees.toml"
-
-
-def poser_appelant(app: Path, stack: str, version: str = VERSION) -> Path:
-    """L'appelant publié par le socle pour cette stack, ramené à `version`."""
-    texte = APPELANTS[stack].read_text(encoding="utf-8").replace(f"@v{VERSION}", f"@v{version}")
-    chemin = app / ".github/workflows/controles.yml"
-    chemin.parent.mkdir(parents=True, exist_ok=True)
-    chemin.write_text(texte, encoding="utf-8")
-    return chemin
 
 
 def lancer(fonction: Callable[[list[str]], int], arguments: list[str]) -> tuple[int, str]:
@@ -79,6 +63,9 @@ def codes(sortie: str) -> set[str]:
 
 
 class TestCadrage(unittest.TestCase):
+    """Cadrage sur un socle factice. La zone socle de la porte (S03) demande un vrai socle :
+    elle est remplacée ici par « aucun constat » et essayée dans TestPorte."""
+
     def setUp(self) -> None:
         dossier = tempfile.TemporaryDirectory()
         self.addCleanup(dossier.cleanup)
@@ -87,25 +74,22 @@ class TestCadrage(unittest.TestCase):
         self.socle.mkdir()
         self.version_socle("0.1.0")
         (self.app / ".squelette").mkdir(parents=True)
+        zone = unittest.mock.patch.object(cadrage, "verifier_zone_socle", return_value=[])
+        zone.start()
+        self.addCleanup(zone.stop)
 
     def version_socle(self, version: str) -> None:
-        """Socle factice à `version` : VERSION, modèles des appelants et source unique des noms
-        de variables (copie de celle du socle)."""
+        """Socle factice à `version` : VERSION et source unique des noms de variables (copie de
+        celle du socle)."""
         (self.socle / "VERSION").write_text(version + "\n", encoding="utf-8")
-        for stack in APPELANTS:
-            poser_appelant(self.socle / stack, stack, version)
         source = self.socle / cadrage.SOURCE_VARIABLES
         if not source.exists():
             source.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(VARIABLES_RESERVEES, source)
 
-    def poser(
-        self, stack: str = "python", version: str = "0.1.0", appelant: str | None = None
-    ) -> None:
+    def poser(self, stack: str = "python", version: str = "0.1.0") -> None:
         (self.app / ".squelette/stack.toml").write_text(f'stack = "{stack}"\n', encoding="utf-8")
         (self.app / ".squelette/version").write_text(version + "\n", encoding="utf-8")
-        if stack in APPELANTS:
-            poser_appelant(self.app, stack, appelant or version)
 
     def poser_deploy(self, donnees: object) -> None:
         (self.app / "deploy.json").write_text(json.dumps(donnees), encoding="utf-8")
@@ -388,28 +372,26 @@ class TestCadrage(unittest.TestCase):
         self.assertEqual(len(sortie.strip().splitlines()), 1)
         self.assertTrue(sortie.startswith("::error file=.squelette/stack.toml,line=1,title=C01::"))
 
-    def test_version_minimale(self) -> None:
-        """Une zone socle ramenée sous le minimum publié est refusée, porte comprise."""
+    def test_version_du_socle_qui_controle(self) -> None:
+        """Seule la version du socle qui contrôle (celui du deployer) est admise, porte comprise :
+        sous le minimum publié, elle est dite retirée ; entre les deux, l'app attend sa mise à
+        jour ; au-dessus, le fichier a été modifié."""
         self.version_socle("0.3.0")
         with unittest.mock.patch.object(cadrage, "VERSION_MINIMALE", "0.2.0"):
-            for version, options, attendu in (
-                ("0.1.9", ("--porte",), 1),
-                ("0.1.9", (), 1),
-                ("0.2.0", ("--porte",), 0),
-                ("0.3.0", ("--porte",), 0),
-                ("0.3.0", (), 0),
-                ("0.2.0", (), 1),  # réutilisable : version exacte du socle appelé
-                ("0.3.1", ("--porte",), 1),  # plus récente que le socle qui contrôle
+            for version, attendu, motif in (
+                ("0.1.9", 1, "retiré"),
+                ("0.2.0", 1, "poser_socle.py --mise-a-jour"),
+                ("0.3.0", 0, ""),
+                ("0.3.1", 1, "plus récent"),
             ):
-                with self.subTest(version=version, options=options):
-                    self.poser(version=version)
-                    code, sortie = self.cadrer(*options)
-                    self.assertEqual(code, attendu, sortie)
-                    if attendu:
-                        self.assertEqual(codes(sortie), {"C02"})
-            self.poser(version="0.1.9")
-            _, sortie = self.cadrer("--porte")
-            self.assertIn("retiré", sortie)
+                for options in ((), ("--porte",)):
+                    with self.subTest(version=version, options=options):
+                        self.poser(version=version)
+                        code, sortie = self.cadrer(*options)
+                        self.assertEqual(code, attendu, sortie)
+                        if attendu:
+                            self.assertEqual(codes(sortie), {"C02"})
+                            self.assertIn(motif, sortie)
 
     def test_version_non_canonique_refusee(self) -> None:
         """Seule la forme publiée (vX.Y.Z sans zéro de tête) est admise, porte comprise."""
@@ -432,49 +414,40 @@ class TestCadrage(unittest.TestCase):
         self.assertRegex(cadrage.VERSION_MINIMALE, cadrage.MOTIF_VERSION)
         self.assertLessEqual(cadrage.en_tuple(cadrage.VERSION_MINIMALE), cadrage.en_tuple(VERSION))
 
-    def test_appelant_remplace_ou_ajoute(self) -> None:
-        """Un appelant remplacé, un workflow ajouté ou retiré sont refusés (C05)."""
-        faux = (
-            "name: Contrôles\non: { pull_request: {} }\npermissions: { contents: read }\n"
-            "jobs:\n  controles:\n    uses: ./.github/workflows/faux.yml\n"
-        )
+    def test_workflows_refuses(self) -> None:
+        """Une app ne lance aucun workflow : .github/workflows présent, sous toute forme, est
+        refusé (C05), porte ou non, pour les deux stacks."""
         cas = {
-            "remplacé": lambda chemin: chemin.write_text(faux, encoding="utf-8"),
-            "une ligne en plus": lambda chemin: chemin.write_text(
-                chemin.read_text(encoding="utf-8") + "# rien\n", encoding="utf-8"
+            "ancien appelant": lambda dossier: (dossier / "controles.yml").write_text(
+                "jobs:\n  controles:\n    uses: autre/socle/.github/workflows/controles.yml@v0\n",
+                encoding="utf-8",
             ),
-            "workflow ajouté": lambda chemin: (chemin.parent / "x.yml").write_text(
+            "workflow ajouté": lambda dossier: (dossier / "x.yml").write_text(
                 "on: pull_request\n", encoding="utf-8"
             ),
-            "absent": lambda chemin: chemin.unlink(),
-            "lien symbolique": lambda chemin: (
-                chemin.rename(chemin.parent.parent / "ailleurs.yml"),
-                chemin.symlink_to(chemin.parent.parent / "ailleurs.yml"),
-            ),
+            "dossier vide": lambda dossier: None,
         }
-        for nom, alterer in cas.items():
-            for options in ((), ("--porte",)):
-                with self.subTest(nom, options=options):
-                    shutil.rmtree(self.app / ".github", ignore_errors=True)
-                    self.poser()
-                    alterer(self.app / ".github/workflows/controles.yml")
-                    code, sortie = self.cadrer(*options)
-                    self.assertEqual((code, codes(sortie)), (1, {"C05"}), sortie)
-
-    def test_porte_appelant_de_la_version_annoncee(self) -> None:
-        """Porte : l'appelant doit citer le socle à la version annoncée par l'app."""
-        self.version_socle("0.3.0")
-        self.poser(version="0.2.0")
-        self.assertEqual(self.cadrer("--porte")[0], 0)
-        self.poser(version="0.2.0", appelant="0.3.0")
-        code, sortie = self.cadrer("--porte")
-        self.assertEqual((code, codes(sortie)), (1, {"C05"}))
-
-    def test_amorce_appelant_verifie(self) -> None:
-        self.poser("amorce")
-        (self.app / ".github/workflows/autre.yml").write_text("on: push\n", encoding="utf-8")
-        code, sortie = self.cadrer()
-        self.assertEqual((code, codes(sortie)), (1, {"C05"}))
+        for stack in STACKS:
+            for nom, alterer in cas.items():
+                for options in ((), ("--porte",)):
+                    with self.subTest(stack=stack, cas=nom, options=options):
+                        shutil.rmtree(self.app / ".github", ignore_errors=True)
+                        self.poser(stack)
+                        (self.app / ".github/workflows").mkdir(parents=True)
+                        alterer(self.app / ".github/workflows")
+                        code, sortie = self.cadrer(*options)
+                        self.assertEqual((code, codes(sortie)), (1, {"C05"}), sortie)
+                        self.assertIn("make remettre", sortie)
+        # Lien symbolique, même vers un dossier absent : refusé aussi.
+        shutil.rmtree(self.app / ".github")
+        (self.app / ".github").mkdir()
+        (self.app / ".github/workflows").symlink_to(self.app / "ailleurs")
+        self.assertEqual(codes(self.cadrer()[1]), {"C05"})
+        # Hors de .github/workflows, rien pour C05 (la porte juge la zone socle par S03).
+        shutil.rmtree(self.app / ".github")
+        (self.app / ".github").mkdir()
+        (self.app / ".github/dependabot.yml").write_text("version: 2\n", encoding="utf-8")
+        self.assertEqual(self.cadrer()[0], 0)
 
     def test_format_json(self) -> None:
         self.poser(version="9.9.9")
@@ -486,6 +459,96 @@ class TestCadrage(unittest.TestCase):
         self.assertEqual(
             set(donnees["constats"][0]), {"code", "niveau", "chemin", "ligne", "message", "phrase"}
         )
+
+
+class TestPorte(unittest.TestCase):
+    """Porte du deployer avec le vrai socle : cadrage.py --porte --deploy, lancé comme le
+    deployer (python3 -I -B, depuis un dossier vide), sur une app posée par poser_socle."""
+
+    def poser(self, stack: str) -> Path:
+        dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(dossier.cleanup)
+        app = Path(dossier.name, "app")
+        app.mkdir()
+        fini = subprocess.run(
+            [sys.executable, "-B", str(RACINE / "scripts/poser_socle.py"), "--stack", stack,
+             "--app", str(app), "--nom", NOM],
+            capture_output=True, text=True, check=False, env=environnement_sans_ci(),
+        )  # fmt: skip
+        self.assertEqual(fini.returncode, 0, fini.stderr)
+        return app
+
+    def porte(self, app: Path, *options: str) -> subprocess.CompletedProcess[str]:
+        with tempfile.TemporaryDirectory() as vide:
+            fini = subprocess.run(
+                [sys.executable, "-I", "-B", str(OUTILLAGE / "cadrage.py"), "--socle",
+                 str(RACINE), "--app", str(app), "--porte", "--deploy", *options],
+                capture_output=True, text=True, check=False, cwd=vide, timeout=120,
+                env=environnement_sans_ci(),
+            )  # fmt: skip
+            self.assertEqual(list(Path(vide).iterdir()), [])
+        return fini
+
+    def test_app_posee_admise(self) -> None:
+        for stack in STACKS:
+            with self.subTest(stack=stack):
+                fini = self.porte(self.poser(stack))
+                self.assertEqual(fini.returncode, 0, fini.stdout + fini.stderr)
+                self.assertIn(f"stack={stack}\nversion={VERSION}\n", fini.stdout)
+
+    def test_zone_socle_modifiee_refusee(self) -> None:
+        """Un fichier du socle modifié, retiré ou ajouté : S03, avec la phrase pour la
+        personne ; un workflow ajouté : C05 en plus. Format json : les mêmes constats."""
+        for stack in STACKS:
+            for cas, alterer, attendus in (
+                ("modifié", lambda app: (app / "Makefile").write_text("x\n"), {"S03"}),
+                ("retiré", lambda app: (app / ".claude/settings.json").unlink(), {"S03"}),
+                ("ajouté", lambda app: (app / ".claude/autre.md").write_text("x\n"), {"S03"}),
+                ("workflow", lambda app: (
+                    (app / ".github/workflows").mkdir(parents=True),
+                    (app / ".github/workflows/x.yml").write_text("on: push\n"),
+                ), {"S03", "C05"}),
+            ):
+                with self.subTest(stack=stack, cas=cas):
+                    app = self.poser(stack)
+                    alterer(app)
+                    fini = self.porte(app)
+                    self.assertEqual(fini.returncode, 1, fini.stderr)
+                    self.assertEqual(set(re.findall(r"\b([CS][0-9]{2})\b", fini.stdout)),
+                                     attendus)  # fmt: skip
+                    self.assertIn("Pour la personne :", fini.stdout)
+                    donnees = json.loads(self.porte(app, "--format", "json").stdout)
+                    self.assertTrue(donnees["bloquant"])
+                    self.assertEqual({c["code"] for c in donnees["constats"]}, attendus)
+
+    def test_variables_de_deploy(self) -> None:
+        app = self.poser("python")
+        for variable, attendu in (("CLE_API", 0), ("MON_CLIENT_SECRET", 1), ("PATH", 1)):
+            with self.subTest(variable=variable):
+                (app / "deploy.json").write_text(
+                    json.dumps({"nom": NOM, "variables": [{"nom": variable}]}), encoding="utf-8"
+                )
+                fini = self.porte(app, "--format", "github")
+                self.assertEqual(fini.returncode, attendu, fini.stdout + fini.stderr)
+                if attendu:
+                    self.assertIn("title=C04", fini.stdout)
+                    self.assertNotIn("S03", fini.stdout)  # deploy.json est métier
+
+    def test_socle_invalide(self) -> None:
+        """Un socle sans référentiel ni socle_check : erreur (code 2), jamais un vert."""
+        app = self.poser("python")
+        with tempfile.TemporaryDirectory() as dossier:
+            socle = Path(dossier)
+            (socle / "VERSION").write_text(VERSION + "\n", encoding="utf-8")
+            (socle / cadrage.SOURCE_VARIABLES).parent.mkdir(parents=True)
+            shutil.copyfile(VARIABLES_RESERVEES, socle / cadrage.SOURCE_VARIABLES)
+            erreurs = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(erreurs):
+                code = cadrage.principal(
+                    ["--socle", str(socle), "--app", str(app), "--porte", "--deploy"]
+                )
+        self.assertEqual(code, 2)
+        self.assertIn("Socle invalide", erreurs.getvalue())
 
 
 # --- Rapport JUnit ---------------------------------------------------------------------------
@@ -1155,26 +1218,12 @@ class TestCoherence(unittest.TestCase):
 
 # --- Workflows et scripts --------------------------------------------------------------------
 
-WORKFLOWS = [
-    RACINE / ".github/workflows/controles.yml",
-    RACINE / ".github/workflows/ci-socle.yml",
-    RACINE / ".github/workflows/porte.yml",
-    RACINE / ".github/actions/outils/action.yml",
-    RACINE / "python/.github/workflows/controles.yml",
-    RACINE / "amorce/.github/workflows/controles.yml",
-]
-SCRIPTS = ["controler.sh", "lancer_conteneur.sh", "installer_outils.sh"]
-USES_AUTORISES = re.compile(
-    r"[\w.-]+/[\w.-]+@[0-9a-f]{40}"  # action tierce épinglée par SHA exact
-    rf"|{re.escape(DEPOT_SOCLE)}/\.github/(workflows/[\w-]+\.yml|actions/[\w-]+)"
-    r"@v[0-9]+\.[0-9]+\.[0-9]+"
-)
-# Seul appel local admis : la CI du socle essaie le workflow réutilisable de son propre commit.
-APPEL_LOCAL = "./.github/workflows/controles.yml"
+# Seul workflow du dépôt : la CI du socle (gardée pour référence ; dans le dépôt deployer, c'est
+# le workflow de sa racine qui contrôle les apps). Aucun workflow d'app, aucune action à nous.
 CI_SOCLE = RACINE / ".github/workflows/ci-socle.yml"
-REUTILISABLE = RACINE / ".github/workflows/controles.yml"
-CONDITION_PUBLIEE = "    if: needs.publication.outputs.publiee == 'true'"
-CONDITION_NON_PUBLIEE = "    if: needs.publication.outputs.publiee == 'false'"
+WORKFLOWS = [CI_SOCLE]
+SCRIPTS = ["controler.sh", "lancer_conteneur.sh", "installer_outils.sh"]
+USES_AUTORISES = re.compile(r"(actions/checkout|actions/setup-python)@[0-9a-f]{40}")
 
 
 def blocs_run(texte: str) -> list[str]:
@@ -1220,58 +1269,50 @@ class TestWorkflows(unittest.TestCase):
         for chemin in WORKFLOWS:
             for valeur in re.findall(r"uses:\s*(\S+)", chemin.read_text(encoding="utf-8")):
                 with self.subTest(chemin=chemin.name, uses=valeur):
-                    if valeur == APPEL_LOCAL and chemin.name == "ci-socle.yml":
-                        continue
                     self.assertRegex(valeur, f"^(?:{USES_AUTORISES.pattern})$")
 
-    def test_references_a_la_version_du_socle(self) -> None:
-        """Workflows, porte et appelants citent le socle à sa VERSION (publier.py les réécrit)."""
-        for chemin in WORKFLOWS:
-            for trouve in publier.MOTIF_REFERENCE.finditer(chemin.read_text(encoding="utf-8")):
-                with self.subTest(chemin=chemin.name):
-                    self.assertEqual(
-                        (trouve["organisation"], trouve["version"]), (ORGANISATION, VERSION)
-                    )
-
-    def test_source_du_socle_jamais_choisie_par_l_app(self) -> None:
-        """Le réutilisable prend le socle du commit dans le seul dépôt socle.
-
-        Ni entrée, ni secret, ni variable : le choix ne dépend que de github.repository, et le nom
-        comparé est celui de l'organisation des références publiées.
-        """
-        texte = (RACINE / ".github/workflows/controles.yml").read_text(encoding="utf-8")
-        self.assertRegex(texte, r"\non:\n  workflow_call:\n\n")
-        self.assertNotIn("inputs", texte)
-        self.assertNotIn("vars.", texte)
-        organisations = {t["organisation"] for t in publier.MOTIF_REFERENCE.finditer(texte)}
-        self.assertEqual(organisations, {ORGANISATION})
-        for nom, contenu in jobs(texte).items():
-            if nom == "verdict":
-                continue
-            with self.subTest(job=nom):
-                self.assertIn(
-                    f"        if: github.repository != '{DEPOT_SOCLE}'\n"
-                    f"        uses: {DEPOT_SOCLE}/.github/actions/outils@v",
-                    contenu,
-                )
-                self.assertIn(f'if [[ "$DEPOT" == "{DEPOT_SOCLE}" ]]; then', contenu)
-                self.assertIn("DEPOT: ${{ github.repository }}", contenu)
-                self.assertIn('socle="$SOCLE_PUBLIE" app="$GITHUB_WORKSPACE"', contenu)
-                self.assertEqual(contenu.count("socle=\"$GITHUB_WORKSPACE\""), 1)
-
-    def test_ci_socle_essaie_le_reutilisable(self) -> None:
-        """Ci-socle exécute le workflow réutilisable lui-même dès que les
-        actions qu'il cite existent ; sinon, les mêmes étapes de controler.sh directement."""
-        trouves = jobs(CI_SOCLE.read_text(encoding="utf-8"))
-        self.assertIn(f"    uses: {APPEL_LOCAL}", trouves["reutilisable"])
-        self.assertIn(CONDITION_PUBLIEE + "\n", trouves["reutilisable"])
-        self.assertIn(CONDITION_NON_PUBLIEE + "\n", trouves["temoin"])
-        self.assertIn(
-            "needs: [unitaires, publication, reutilisable, temoin, pieges]", trouves["verdict"]
+    def test_seul_workflow_du_depot(self) -> None:
+        """Plus de workflow réutilisable, de porte, d'action ni d'appelant d'app : les apps
+        n'appellent rien, le deployer lance outillage/controler.sh avec son socle."""
+        trouves = sorted(
+            str(chemin.relative_to(RACINE))
+            for chemin in RACINE.rglob("*")
+            if ".github" in chemin.relative_to(RACINE).parts and chemin.is_file()
+            and ".git" not in chemin.relative_to(RACINE).parts
         )
-        self.assertIn("python3 scripts/essayer_pieges.py --preparer-temoin", trouves["temoin"])
-        self.assertIn("for etape in cadrage statique tests execution; do", trouves["temoin"])
-        self.assertIn('outillage/controler.sh "$etape" "$GITHUB_WORKSPACE" "$app"', trouves["temoin"])
+        self.assertEqual(trouves, [".github/workflows/ci-socle.yml"])
+
+    def test_aucune_reference_a_un_socle_publie(self) -> None:
+        """Aucun fichier du dépôt ne cite un workflow ou une action du socle par
+        « <organisation>/socle/.github/…@vX.Y.Z » : tout vient du socle posé chez le deployer."""
+        motif = re.compile(r"[\w.-]+/socle/\.github/(?:workflows|actions)/")
+        fichiers = subprocess.run(
+            ["git", "-C", str(RACINE), "ls-files", "-z"], capture_output=True, check=False
+        ).stdout.decode("utf-8", errors="replace").split("\0")
+        if not any(fichiers):  # copie sans .git : on parcourt le dossier
+            fichiers = [str(c.relative_to(RACINE)) for c in RACINE.rglob("*") if c.is_file()]
+        cites = [
+            relatif
+            for relatif in fichiers
+            if relatif and relatif.endswith((".yml", ".yaml", ".py", ".sh", ".md", ".toml"))
+            and (RACINE / relatif).is_file()
+            and motif.search((RACINE / relatif).read_text(encoding="utf-8", errors="replace"))
+            and relatif != "tests/test_ci.py"
+        ]
+        self.assertEqual(cites, [])
+
+    def test_ci_socle_controle_le_temoin_comme_le_deployer(self) -> None:
+        """Le témoin passe la porte (cadrage --porte --deploy), puis les quatre étapes de
+        controler.sh, comme une app chez le deployer ; le verdict exige tous les jobs."""
+        trouves = jobs(CI_SOCLE.read_text(encoding="utf-8"))
+        self.assertEqual(list(trouves), ["unitaires", "temoin", "pieges", "verdict"])
+        temoin = trouves["temoin"]
+        self.assertIn("python3 scripts/essayer_pieges.py --preparer-temoin", temoin)
+        self.assertIn("outillage/cadrage.py --socle", temoin)
+        self.assertIn("--porte --deploy --format github", temoin)
+        self.assertIn("for etape in cadrage statique tests execution; do", temoin)
+        self.assertIn('outillage/controler.sh "$etape" "$GITHUB_WORKSPACE" "$app"', temoin)
+        self.assertIn("needs: [unitaires, temoin, pieges]", trouves["verdict"])
         self.assertIn('python3 scripts/essayer_pieges.py --tranche "$TRANCHE/', trouves["pieges"])
         self.assertNotIn("--statique", trouves["pieges"])
         self.assertNotIn("--local", trouves["pieges"])
@@ -1314,23 +1355,6 @@ class TestWorkflows(unittest.TestCase):
             sum(essayer_pieges.budget_du_mutant(m) for m in mutants),
             len(mutants) * essayer_pieges.BUDGET_TESTS_NOMMES,
         )
-
-    def test_ci_socle_ne_monte_aucune_action_du_socle_non_publiee(self) -> None:
-        """Au montage d'un job, GitHub résout chaque action citée, étapes sautées comprises.
-
-        Aucun job de ci-socle ne cite directement une action ou un workflow publié du socle ; le
-        seul chemin vers eux, le réutilisable local (qui cite l'action outils@vX.Y.Z), passe par
-        un job conditionné, au niveau du job, sur la publication de cette version.
-        """
-        self.assertIsNotNone(publier.MOTIF_REFERENCE.search(REUTILISABLE.read_text("utf-8")))
-        for nom, contenu in jobs(CI_SOCLE.read_text(encoding="utf-8")).items():
-            with self.subTest(job=nom):
-                self.assertIsNone(publier.MOTIF_REFERENCE.search(contenu))
-                for valeur in re.findall(r"uses:\s*(\S+)", contenu):
-                    if valeur.startswith("./"):
-                        self.assertEqual(valeur, APPEL_LOCAL)
-                        self.assertIn(CONDITION_PUBLIEE + "\n", contenu)
-                        self.assertRegex(contenu, r"(?m)^    needs: \[[^\]]*\bpublication\b")
 
     def test_ci_socle_lance_les_essais_optionnels(self) -> None:
         """Le job unitaires pose SOCLE_PYTHON_ESSAIS (paquets épinglés
@@ -1401,156 +1425,30 @@ class TestWorkflows(unittest.TestCase):
         retrait = min(len(ligne) - len(ligne.lstrip()) for ligne in lignes if ligne.strip())
         return "\n".join(ligne[retrait:] for ligne in lignes) + "\n"
 
-    def test_publication_detectee(self) -> None:
-        """« publiee » vaut true seulement si chaque fichier cité existe au tag de VERSION.
-
-        Dépôt git local : avant le premier tag, après le tag, PR de publication (VERSION et
-        références à la version suivante, tag pas encore posé), autre dépôt (fork), références
-        incohérentes avec VERSION, tag sans l'action.
-        """
-        script = self.script("publication", "publiee=")
-        with tempfile.TemporaryDirectory() as dossier:
-            depot = Path(dossier, "socle")
-            env_git = {
-                "PATH": os.environ.get("PATH", ""), "HOME": dossier,
-                "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
-                "GIT_AUTHOR_NAME": "essai", "GIT_AUTHOR_EMAIL": "essai@exemple.fr",
-                "GIT_COMMITTER_NAME": "essai", "GIT_COMMITTER_EMAIL": "essai@exemple.fr",
-            }
-
-            def git(*arguments: str) -> None:
-                subprocess.run(
-                    ["git", "-C", str(depot), *arguments], env=env_git, check=True,
-                    capture_output=True,
-                )
-
-            def poser(version: str, *, action: bool = True, reference: str = "") -> None:
-                (depot / "VERSION").write_text(version + "\n", encoding="utf-8")
-                cite = reference or version
-                (depot / ".github/workflows/controles.yml").write_text(
-                    f"# uses: {DEPOT_SOCLE}/.github/workflows/controles.yml@v{cite}\n"
-                    f"      - uses: {DEPOT_SOCLE}/.github/actions/outils@v{cite}\n",
-                    encoding="utf-8",
-                )
-                outils = depot / ".github/actions/outils/action.yml"
-                if action:
-                    outils.write_text("name: Outils\n", encoding="utf-8")
-                elif outils.exists():
-                    outils.unlink()
-                git("add", "-A")
-                git("commit", "-q", "--allow-empty", "-m", f"version {version}")
-
-            def publiee(repository: str = DEPOT_SOCLE) -> tuple[int, str, str]:
-                sortie = Path(dossier, "sortie")
-                sortie.write_text("", encoding="utf-8")
-                fini = subprocess.run(
-                    ["bash", "-c", script], cwd=depot, capture_output=True, text=True,
-                    check=False, env={**env_git, "GITHUB_REPOSITORY": repository,
-                                      "GITHUB_OUTPUT": str(sortie)},
-                )
-                return fini.returncode, sortie.read_text(encoding="utf-8"), fini.stdout
-
-            (depot / ".github/workflows").mkdir(parents=True)
-            (depot / ".github/actions/outils").mkdir(parents=True)
-            subprocess.run(["git", "init", "-q", str(depot)], env=env_git, check=True)
-            poser("0.1.0")
-            code, sortie, texte = publiee()
-            self.assertEqual((code, sortie), (0, "publiee=false\n"), texte)  # avant le 1er tag
-            self.assertIn("pas encore publiée", texte)
-            self.assertIn("title=Verrou du témoin", texte)
-            git("tag", "v0.1.0")
-            self.assertEqual(publiee()[:2], (0, "publiee=true\n"))
-            self.assertEqual(publiee("quelquun/socle")[:2], (0, "publiee=false\n"))  # fork
-            poser("0.2.0")  # PR de publication : v0.2.0 sera posé après la fusion
-            self.assertEqual(publiee()[:2], (0, "publiee=false\n"))
-            git("tag", "v0.2.0")
-            self.assertEqual(publiee()[:2], (0, "publiee=true\n"))
-            poser("0.3.0", reference="0.2.0")  # références en retard sur VERSION
-            self.assertEqual(publiee()[:2], (1, ""))
-            poser("0.3.0", action=False)
-            git("tag", "v0.3.0")  # tag posé sur un commit sans l'action citée
-            self.assertEqual(publiee()[:2], (0, "publiee=false\n"))
-            (depot / "temoins/python").mkdir(parents=True)
-            (depot / "temoins/python/uv.lock").write_text("version = 1\n", encoding="utf-8")
-            self.assertNotIn("Verrou du témoin", publiee()[2])
-            # VERSION non canonique (zéro de tête), refusée comme par cadrage.py.
-            for version in ("0.03.0", "00.3.0", "0.3.00", "0.3", "v0.3.0"):
-                with self.subTest(version=version):
-                    (depot / "VERSION").write_text(version + "\n", encoding="utf-8")
-                    code, sortie, texte = publiee()
-                    self.assertEqual((code, sortie), (1, ""), texte)
-                    self.assertIn("non canonique", texte)
-
     def test_verdict_ci_socle(self) -> None:
-        """Témoin contrôlé par le réutilisable (version publiée) ou directement, jamais
-        aucun des deux ; unitaires, publication et pièges toujours exigés."""
+        """Unitaires, témoin et pièges toujours exigés, en succès."""
         script = self.script("verdict", "exiger unitaires")
         issues = ("success", "skipped", "failure", "cancelled")
-        for publiee in ("true", "false", ""):
-            for reutilisable in issues:
-                for temoin in issues:
-                    for autres in ("success", "failure", "skipped"):
-                        if publiee == "true":
-                            temoin_ok = (reutilisable, temoin) == ("success", "skipped")
-                        else:
-                            temoin_ok = publiee == "false" and (reutilisable, temoin) == (
-                                "skipped", "success"
-                            )
-                        vert = temoin_ok and autres == "success"
-                        for job in ("UNITAIRES", "PUBLICATION", "PIEGES"):
-                            env = {
-                                "PATH": os.environ.get("PATH", ""), "PUBLIEE": publiee,
-                                "UNITAIRES": "success", "PUBLICATION": "success",
-                                "PIEGES": "success", job: autres,
-                                "REUTILISABLE": reutilisable, "TEMOIN": temoin,
-                            }
-                            fini = subprocess.run(
-                                ["bash", "-c", script], env=env, capture_output=True,
-                                text=True, check=False,
-                            )
-                            with self.subTest(env=env):
-                                self.assertEqual(fini.returncode == 0, vert, fini.stdout)
-
-    def test_porte(self) -> None:
-        """La porte d'organisation lance cadrage.py --porte avec le socle publié ;
-        Avec --deploy, les variables de deploy.json y sont aussi jugées."""
-        trouves = jobs((RACINE / ".github/workflows/porte.yml").read_text(encoding="utf-8"))
-        self.assertEqual(list(trouves), ["porte"])
-        self.assertIn(f"if: github.repository != '{DEPOT_SOCLE}'", trouves["porte"])
-        self.assertIn('outillage/cadrage.py" --socle "$SOCLE"', trouves["porte"])
-        self.assertIn("--porte --deploy --format github", trouves["porte"])
-        commande = next(
-            b for b in blocs_run(trouves["porte"]) if "outillage/cadrage.py" in b
-        )
-        # Bloc replié (>-) : une seule commande, lancée telle quelle sur une app réservée.
-        ligne = " ".join(
-            morceau.strip() for morceau in commande.splitlines()[1:] if morceau.strip()
-        )
-        with tempfile.TemporaryDirectory() as dossier:
-            app = Path(dossier, "app")
-            (app / ".squelette").mkdir(parents=True)
-            (app / ".squelette/stack.toml").write_text('stack = "python"\n', encoding="utf-8")
-            (app / ".squelette/version").write_text(VERSION + "\n", encoding="utf-8")
-            poser_appelant(app, "python")
-            for variable, attendu in (("CLE_API", 0), ("MON_CLIENT_SECRET", 1), ("PATH", 1)):
-                with self.subTest(variable=variable):
-                    (app / "deploy.json").write_text(
-                        json.dumps({"nom": NOM, "variables": [{"nom": variable}]}),
-                        encoding="utf-8",
-                    )
+        for unitaires in issues:
+            for temoin in issues:
+                for pieges in issues:
+                    env = {
+                        "PATH": os.environ.get("PATH", ""), "UNITAIRES": unitaires,
+                        "TEMOIN": temoin, "PIEGES": pieges,
+                    }
                     fini = subprocess.run(
-                        ["bash", "-c", ligne], capture_output=True, text=True, check=False,
-                        env={"PATH": os.environ.get("PATH", ""), "SOCLE": str(RACINE),
-                             "GITHUB_WORKSPACE": str(app), "PYTHONDONTWRITEBYTECODE": "1"},
+                        ["bash", "-c", script], env=env, capture_output=True, text=True,
+                        check=False,
                     )
-                    self.assertEqual(fini.returncode, attendu, fini.stdout + fini.stderr)
-                    if attendu:
-                        self.assertIn("title=C04", fini.stdout)
+                    with self.subTest(env=env):
+                        vert = unitaires == temoin == pieges == "success"
+                        self.assertEqual(fini.returncode == 0, vert, fini.stdout)
 
-    def test_motif_de_version_de_la_publication_comme_cadrage(self) -> None:
-        """Le job publication de ci-socle juge VERSION comme
-        cadrage.MOTIF_VERSION (et publier.py), sur les mêmes exemples."""
-        script = self.script("publication", "publiee=")
+    def test_temoin_au_verrou_et_version_canonique(self) -> None:
+        """Le job témoin juge VERSION comme cadrage.MOTIF_VERSION (et publier.py), sur les mêmes
+        exemples, et rappelle le verrou du témoin non versionné."""
+        script = self.script("temoin", 'version="$(')
+        self.assertIn("title=Verrou du témoin", script)
         debut = script.index('version="$(')
         fin = script.index("\nfi\n", debut) + 4
         controle = script[debut:fin].replace(
@@ -1623,56 +1521,6 @@ class TestWorkflows(unittest.TestCase):
             if chemin.parent.name == "workflows":
                 with self.subTest(chemin.name):
                     self.assertIn("concurrency:", chemin.read_text(encoding="utf-8"))
-
-    def test_verdict_reutilisable(self) -> None:
-        texte = (RACINE / ".github/workflows/controles.yml").read_text(encoding="utf-8")
-        trouves = jobs(texte)
-        self.assertEqual(list(trouves), ["cadrage", "statique", "tests", "execution", "verdict"])
-        self.assertIn("if: always()", trouves["verdict"])
-        self.assertIn("needs: [cadrage, statique, tests, execution]", trouves["verdict"])
-        for nom in ("cadrage", "statique", "tests", "execution"):
-            self.assertIn(f'controler.sh" {nom} "$socle" "$app"', trouves[nom])
-        for nom in ("tests", "execution"):
-            self.assertIn("if: needs.cadrage.outputs.stack == 'python'", trouves[nom])
-        self.assertIn("stack: ${{ steps.cadrage.outputs.stack }}", trouves["cadrage"])
-        self.assertIn("        id: cadrage\n", trouves["cadrage"])
-
-    def script_du_verdict(self) -> str:
-        texte = (RACINE / ".github/workflows/controles.yml").read_text(encoding="utf-8")
-        bloc = next(b for b in blocs_run(jobs(texte)["verdict"]) if "exiger cadrage" in b)
-        lignes = bloc.splitlines()[1:]
-        retrait = min(len(ligne) - len(ligne.lstrip()) for ligne in lignes if ligne.strip())
-        return "\n".join(ligne[retrait:] for ligne in lignes) + "\n"
-
-    def test_script_du_verdict(self) -> None:
-        """Le verdict du réutilisable, exécuté sur toutes les combinaisons."""
-        script = self.script_du_verdict()
-        issues = ("success", "skipped", "failure", "cancelled")
-        for stack in ("python", "amorce", ""):
-            for cadrage_ in issues:
-                for statique in issues:
-                    for tests in issues:
-                        for execution in issues:
-                            if stack == "python":
-                                vert = {cadrage_, statique, tests, execution} == {"success"}
-                            else:
-                                vert = (
-                                    stack == "amorce"
-                                    and cadrage_ == statique == "success"
-                                    and tests in ("skipped", "success")
-                                    and execution in ("skipped", "success")
-                                )
-                            env = {
-                                "PATH": os.environ.get("PATH", ""), "STACK": stack,
-                                "CADRAGE": cadrage_, "STATIQUE": statique, "TESTS": tests,
-                                "EXECUTION": execution,
-                            }
-                            fini = subprocess.run(
-                                ["bash", "-c", script], env=env, capture_output=True,
-                                text=True, check=False,
-                            )
-                            with self.subTest(env=env):
-                                self.assertEqual(fini.returncode == 0, vert, fini.stdout)
 
     def test_epingles_du_contrat(self) -> None:
         texte = (RACINE / "ARCHITECTURE.md").read_text(encoding="utf-8")
@@ -1771,11 +1619,18 @@ class TestWorkflows(unittest.TestCase):
                 self.assertIn("--no-build", options.split())
                 self.assertNotIn("--frozen", options)
 
-    def test_appelants(self) -> None:
-        python = (RACINE / "python/.github/workflows/controles.yml").read_text(encoding="utf-8")
-        amorce = (RACINE / "amorce/.github/workflows/controles.yml").read_text(encoding="utf-8")
-        self.assertEqual(python, amorce)
-        self.assertIn(f"uses: {DEPOT_SOCLE}/.github/workflows/controles.yml@v", python)
+    def test_aucun_workflow_dans_les_apps(self) -> None:
+        """Les apps et les amorces n'ont aucun fichier sous .github/ ; .github/ reste en zone
+        socle (un fichier ajouté y est refusé par S03) et la session ne peut pas y écrire."""
+        for stack in STACKS:
+            with self.subTest(stack=stack):
+                self.assertFalse((RACINE / stack / ".github").exists())
+                structure = (RACINE / stack / ".squelette/structure.toml").read_text("utf-8")
+                self.assertIn('".github/**"', structure)
+                reglages = json.loads(
+                    (RACINE / stack / ".claude/settings.json").read_text(encoding="utf-8")
+                )
+                self.assertIn("Edit(/.github/**)", reglages["permissions"]["deny"])
 
 
 def fichiers_copies(etape: str, contexte: Path) -> set[str]:
@@ -1824,55 +1679,29 @@ def environnement_sans_ci(**variables: str) -> dict[str, str]:
     return env
 
 
-class TestOrganisation(unittest.TestCase):
-    def test_suite_des_workflows_verte_apres_changement_d_organisation(self) -> None:
-        """Après « publier.py --organisation X », les tests des workflows passent.
-
-        Les références et les noms « <org>/socle » sont réécrits dans une copie comme le fait
-        publier.py, puis TestWorkflows tourne dans la copie.
-        """
-        with tempfile.TemporaryDirectory() as dossier:
-            copie = copier_socle(Path(dossier, "socle"))
-            nouvelle = f"{ORGANISATION}-autre"
-            anciennes = publier.organisations_citees(copie)
-            references = publier.fichiers_references(copie)
-            for relatif in sorted({*references, *publier.fichiers_github(copie)}):
-                chemin = copie / relatif
-                texte = chemin.read_text(encoding="utf-8")
-                if relatif in references:
-                    texte = publier.remplacer_references(texte, relatif, nouvelle, VERSION)
-                chemin.write_text(
-                    publier.renommer_organisation(texte, anciennes, nouvelle), encoding="utf-8"
-                )
-            self.assertNotIn(
-                DEPOT_SOCLE + "/", (copie / ".github/workflows/controles.yml").read_text("utf-8")
-            )
-            fini = subprocess.run(
-                [sys.executable, "-B", "-m", "unittest", "test_ci.TestWorkflows"],
-                cwd=copie / "tests", capture_output=True, text=True, check=False, timeout=300,
-                env=environnement_sans_ci(),
-            )
-        self.assertEqual(fini.returncode, 0, fini.stderr[-3000:])
-
-
 class TestDocumentation(unittest.TestCase):
     def test_commandes_du_deployer(self) -> None:
         """Chaque commande « python3 … » de docs/prerequis-plateforme.md marche telle
-        qu'écrite, sur le témoin assemblé (<socle>, <copie> et <R> remplacés)."""
+        qu'écrite, sur le témoin assemblé (<socle> et <copie> remplacés), depuis un dossier vide
+        qu'elle laisse vide ; la porte y est."""
         texte = (RACINE / "docs/prerequis-plateforme.md").read_text(encoding="utf-8")
         commandes = re.findall(r"`(python3 [^`]+)`", texte)
-        self.assertGreaterEqual(len(commandes), 3, commandes)
+        self.assertIn(
+            "python3 -I -B <socle>/outillage/cadrage.py --socle <socle> --app <copie> --porte "
+            "--deploy",
+            commandes,
+        )
         with tempfile.TemporaryDirectory() as dossier:
             copie = Path(dossier, "copie")
             assemble = subprocess.run(
                 [sys.executable, "-B", str(RACINE / "scripts/assembler.py"), "--sortie",
                  str(copie), "--nom", NOM, "--surcouche", str(RACINE / "temoins/python")],
                 capture_output=True, text=True, check=False, env=environnement_sans_ci(),
-            )
+            )  # fmt: skip
             self.assertEqual(assemble.returncode, 0, assemble.stderr)
             vide = Path(dossier, "vide")
             vide.mkdir()
-            valeurs = {"<socle>": str(RACINE), "<copie>": str(copie), "<R>": str(Path(dossier, "R"))}
+            valeurs = {"<socle>": str(RACINE), "<copie>": str(copie)}
             for commande in commandes:
                 for repere, valeur in valeurs.items():
                     commande = commande.replace(repere, valeur)
@@ -1886,51 +1715,50 @@ class TestDocumentation(unittest.TestCase):
                     self.assertEqual(fini.returncode, 0, fini.stdout[-2000:] + fini.stderr)
             self.assertEqual(list(vide.iterdir()), [])
 
-    def test_organisation_jamais_ecrite_en_dur(self) -> None:
-        """coherence1 : après « publier.py --organisation X », la liste à cocher vise encore le
-        bon dépôt : le prérequis dit <organisation>, jamais le nom du moment."""
+    def test_etapes_du_deployer(self) -> None:
+        """Le prérequis nomme les quatre étapes de controler.sh, dans l'ordre, et ses variables ;
+        le contrôle sur la PR s'appelle partout « socle / contrôles »."""
         texte = (RACINE / "docs/prerequis-plateforme.md").read_text(encoding="utf-8")
-        self.assertNotIn(ORGANISATION, texte)
-        self.assertIn("`<organisation>/socle`", texte)
-        self.assertIn("## 1. Règles d'organisation GitHub (`<organisation>`)", texte)
+        self.assertIn("`cadrage`, `statique`, `tests`, `execution`", texte)
+        controleur = (OUTILLAGE / "controler.sh").read_text(encoding="utf-8")
+        for variable in re.findall(r"(?m)^#   (SOCLE_[A-Z]+) ", controleur):
+            with self.subTest(variable=variable):
+                self.assertIn(f"`{variable}", texte)
+        for chemin in (
+            "docs/prerequis-plateforme.md",
+            "python/CLAUDE.md",
+            "python/.claude/skills/mettre-en-ligne/SKILL.md",
+            "amorce/CLAUDE.md",
+        ):
+            with self.subTest(chemin=chemin):
+                self.assertIn("« socle / contrôles »", (RACINE / chemin).read_text("utf-8"))
 
-    def test_actions_autorisees_celles_des_workflows(self) -> None:
-        """§1.4 : la liste des actions tierces autorisées est celle qu'utilisent les workflows du
-        socle, ni plus (astral-sh/setup-uv n'est plus utilisé) ni moins."""
-        utilisees = {
-            trouve.group(1)
-            for chemin in WORKFLOWS
-            for trouve in re.finditer(
-                r"^\s*uses:\s*([\w.-]+/[\w.-]+)@[0-9a-f]{40}\b",
-                chemin.read_text(encoding="utf-8"),
-                re.MULTILINE,
+    def test_aucun_poste_regle_par_un_admin(self) -> None:
+        """Ni réglages gérés, ni sandbox, ni compte dédié, ni commande à faire taper à la
+        personne : les sessions tournent dans le navigateur, l'application de bureau ou un
+        terminal, sans machine préparée par un admin."""
+        interdits = (
+            "managed-settings", "allowManagedHooksOnly", "onFailure", "!git push", "!gh pr",
+            "!make", "!rm", "compte `claude`", "excludedCommands", "failIfUnavailable",
+        )
+        fichiers = [
+            chemin
+            for dossier in ("python", "amorce", "docs")
+            for chemin in (RACINE / dossier).rglob("*")
+            if chemin.is_file() and chemin.suffix in (".md", ".py", ".json", ".toml", "")
+            and "__pycache__" not in chemin.parts
+        ]
+        for chemin in fichiers:
+            texte = chemin.read_text(encoding="utf-8", errors="replace")
+            for interdit in interdits:
+                with self.subTest(chemin=str(chemin.relative_to(RACINE)), interdit=interdit):
+                    self.assertNotIn(interdit, texte)
+        for stack in STACKS:
+            reglages = json.loads(
+                (RACINE / stack / ".claude/settings.json").read_text(encoding="utf-8")
             )
-        }
-        self.assertEqual(utilisees, {"actions/checkout", "actions/setup-python"})
-        texte = (RACINE / "docs/prerequis-plateforme.md").read_text(encoding="utf-8")
-        paragraphe = next(p for p in texte.split("\n- ") if p.startswith("Actions autorisées"))
-        citees = set(re.findall(r"`([\w.-]+/[\w.-]+)`", paragraphe))
-        self.assertEqual(citees, utilisees)
-
-    def test_hooks_geres_redeclares(self) -> None:
-        """allowManagedHooksOnly coupe aussi les hooks du projet : le prérequis le dit et nomme
-        chacun d'eux ; docs/sessions-claude.md donne le JSON qui les redéclare tous."""
-        hooks = sorted(
-            set(re.findall(r"\.claude/hooks/(\w+)\.py", (RACINE / "python/.claude/settings.json")
-                           .read_text(encoding="utf-8")))
-        )
-        self.assertGreaterEqual(len(hooks), 4)
-        prerequis = (RACINE / "docs/prerequis-plateforme.md").read_text(encoding="utf-8")
-        paragraphe = next(
-            p for p in prerequis.split("\n\n") if "coupe **aussi les hooks du projet**" in p
-        )
-        sessions = (RACINE / "docs/sessions-claude.md").read_text(encoding="utf-8")
-        self.assertIn("docs/sessions-claude.md", paragraphe)
-        self.assertIn('"allowManagedHooksOnly": true', sessions)
-        for hook in hooks:
-            with self.subTest(hook=hook):
-                self.assertIn(f"`{hook}`", paragraphe)
-                self.assertIn(f".claude/hooks/{hook}.py", sessions)
+            with self.subTest(stack=stack):
+                self.assertNotIn("sandbox", reglages)
 
 
 # Outils de CI factices : un environnement virtuel sans pip, où lint-imports (paquet
@@ -1996,7 +1824,6 @@ class TestOutilsSurLHote(unittest.TestCase):
         (app / ".squelette").mkdir(parents=True)
         (app / ".squelette/stack.toml").write_text('stack = "python"\n', encoding="utf-8")
         (app / ".squelette/version").write_text(VERSION + "\n", encoding="utf-8")
-        poser_appelant(app, "python")
         (app / "uv.lock").write_text("version = 1\n", encoding="utf-8")
         gabarits = app / "app/templates/pages"
         gabarits.mkdir(parents=True)
@@ -2133,7 +1960,6 @@ class TestScripts(unittest.TestCase):
         (app / ".squelette").mkdir(parents=True)
         (app / ".squelette/stack.toml").write_text(f'stack = "{stack}"\n', encoding="utf-8")
         (app / ".squelette/version").write_text(VERSION + "\n", encoding="utf-8")
-        poser_appelant(app, stack)
         return app
 
     def test_usage(self) -> None:
@@ -2172,6 +1998,89 @@ class TestScripts(unittest.TestCase):
                 resultat = self.controler(etape, str(RACINE), str(app), TMPDIR=str(app.parent))
                 self.assertEqual(resultat.returncode, 0, resultat.stdout + resultat.stderr)
                 self.assertIn("sans objet", resultat.stdout)
+
+    def test_resume_pour_la_demande_de_fusion(self) -> None:
+        """SOCLE_RESUME : chaque contrôle en échec y ajoute sa section (étape, contrôle, fin de
+        sa sortie en bloc de code) ; vert, le fichier reste vide. Le texte de l'app ne sort pas
+        du bloc de code."""
+        app = self.app("python")
+        resume = app.parent / "resume.md"
+        vert = self.controler(
+            "cadrage", str(RACINE), str(app), SOCLE_RESUME=str(resume), TMPDIR=str(app.parent)
+        )
+        self.assertEqual(vert.returncode, 0, vert.stdout + vert.stderr)
+        self.assertEqual(resume.read_text(encoding="utf-8"), "")
+        (app / ".squelette/stack.toml").write_text(
+            'stack = "py ```\n@quelquun [lien](https://exemple.invalid)"\n', encoding="utf-8"
+        )
+        rouge = self.controler(
+            "cadrage", str(RACINE), str(app), SOCLE_RESUME=str(resume), TMPDIR=str(app.parent)
+        )
+        self.assertEqual(rouge.returncode, 1)
+        texte = resume.read_text(encoding="utf-8")
+        self.assertTrue(texte.startswith("### Étape cadrage : Cadrage\n"), texte)
+        self.assertIn("C01", texte)
+        self.assertIn("Pour la personne :", texte)
+        bloc = re.search(r"(?ms)^(`{3,})text\n(.*?)\n\1\n", texte)
+        self.assertIsNotNone(bloc, texte)
+        assert bloc is not None
+        self.assertIn("C01", bloc.group(2))
+        self.assertNotIn("@quelquun", texte.replace(bloc.group(0), ""))
+        self.assertIn("l'app n'est pas cadrée pour ce socle", texte)
+
+    def test_resume_hors_de_l_app(self) -> None:
+        app = self.app("python")
+        for resume in (app / "resume.md", RACINE / "resume.md", app.parent / "absent/resume.md"):
+            with self.subTest(resume=resume):
+                fini = self.controler(
+                    "cadrage", str(RACINE), str(app), SOCLE_RESUME=str(resume),
+                    TMPDIR=str(app.parent),
+                )
+                self.assertEqual(fini.returncode, 2, fini.stdout + fini.stderr)
+                self.assertIn("SOCLE_RESUME", fini.stderr)
+                self.assertFalse(resume.exists())
+
+
+class TestResume(unittest.TestCase):
+    """outillage/resume.py : la sortie d'un contrôle, traitée comme une donnée."""
+
+    def section(self, journal: str, **options: str) -> str:
+        import resume  # outillage/resume.py
+
+        with tempfile.TemporaryDirectory() as dossier:
+            fichier = Path(dossier, "resume.md")
+            source = Path(dossier, "journal.txt")
+            source.write_text(journal, encoding="utf-8")
+            arguments = ["--resume", str(fichier), "--etape", options.get("etape", "statique"),
+                         "--controle", options.get("controle", "ruff check"),
+                         "--journal", str(source)]  # fmt: skip
+            self.assertEqual(resume.principal(arguments), 0)
+            return fichier.read_text(encoding="utf-8")
+
+    def test_bloc_que_le_texte_ne_ferme_pas(self) -> None:
+        texte = self.section("avant\n``````\n# Titre\n@quelquun\napres\n")
+        cloture = re.match(r"(?s).*?\n(`+)text\n", texte)
+        assert cloture is not None
+        self.assertGreater(len(cloture.group(1)), 6)
+        self.assertTrue(texte.endswith(cloture.group(1) + "\n\n"))
+        self.assertEqual(texte.count(cloture.group(1)), 2)
+
+    def test_caracteres_de_controle_et_ansi_retires(self) -> None:
+        texte = self.section("\x1b[31mrouge\x1b[0m\x07 \u202eenvers\r\nfin\n")
+        self.assertIn("rouge envers\nfin", texte)
+        self.assertNotRegex(texte, "[\x00-\x08\x0b-\x1f\x7f\u202e]")
+
+    def test_fin_gardee_et_bornee(self) -> None:
+        lignes = "".join(f"ligne {n} " + "x" * 2000 + "\n" for n in range(500))
+        texte = self.section(lignes)
+        self.assertIn("ligne 499", texte)
+        self.assertNotIn("ligne 0 ", texte)
+        self.assertLess(len(texte), 9000)
+
+    def test_titre_sur_une_ligne(self) -> None:
+        texte = self.section("x\n", controle="nom\n### faux titre", etape="tests")
+        self.assertTrue(texte.startswith("### Étape tests : nom ### faux titre\n"), texte)
+        self.assertEqual(texte.count("\n### "), 0)
 
 
 
@@ -2235,7 +2144,6 @@ class TestEtapeTests(unittest.TestCase):
         (self.app / ".squelette").mkdir(parents=True)
         (self.app / ".squelette/stack.toml").write_text('stack = "python"\n', encoding="utf-8")
         (self.app / ".squelette/version").write_text(VERSION + "\n", encoding="utf-8")
-        poser_appelant(self.app, "python")
         (self.app / "deploy.json").write_text(
             json.dumps({"nom": NOM, "variables": [{"nom": "CLE_API"}]}), encoding="utf-8"
         )
@@ -2272,6 +2180,19 @@ class TestEtapeTests(unittest.TestCase):
     def echecs(self, fini: subprocess.CompletedProcess[str]) -> str:
         trouve = re.search(r"^ÉCHEC Étape tests : en échec : (.*)$", fini.stdout, re.MULTILINE)
         return trouve.group(1) if trouve else ""
+
+    def test_resume_d_un_test_metier_en_echec(self) -> None:
+        """Avec SOCLE_RESUME, le test métier en échec est nommé dans le résumé ; la sortie
+        écrite à l'écran reste la même."""
+        sans, _ = self.lancer(FAUX_METIER="echec")
+        resume = self.dossier / "resume.md"
+        avec, _ = self.lancer(FAUX_METIER="echec", SOCLE_RESUME=str(resume))
+        self.assertEqual((sans.returncode, avec.returncode), (1, 1))
+        self.assertEqual(self.echecs(sans), self.echecs(avec))
+        texte = resume.read_text(encoding="utf-8")
+        self.assertIn("### Étape tests : Rapport JUnit des tests métier", texte)
+        self.assertIn("test_accueil", texte)
+        self.assertIn("### Étape tests : bilan", texte)
 
     def test_deux_processus_pytest_et_rapports_separes(self) -> None:
         """Tests imposés seuls dans un processus, tests métier dans un autre."""

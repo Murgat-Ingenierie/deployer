@@ -968,21 +968,27 @@ class TestS19(AppEssai):
     CHEMIN = "app/acces.py"
 
     def test_formes_refusees(self) -> None:
+        tete = "from socle.roles import Role, roles\n\n"
         cas = [
             "import os\n\nfrom socle.roles import Role, roles\n\nROLES = roles()\n",
-            "from socle.roles import Role, roles\n\nROLES = roles(admin=Role('x'))\n",
-            "from socle.roles import Role, roles\n\n# chef@exemple.fr\nROLES = roles()\n",
-            "from socle.roles import Role, roles\n\n"
-            "ROLES = roles(a1=Role('x', aussi=frozenset({'role:offline_access'})))\n",
-            "from socle.roles import Role, roles\n\n"
-            "ROLES = roles(ab=Role('x', aussi=frozenset({'role:account:manage-account'})))\n",
-            "from socle.roles import Role, roles\n\nROLES = roles(ab=Role('x', aussi={'compta'}))\n",
-            "from socle.roles import Role, roles\n\nROLES = roles(Role('x'))\n",
-            "from socle.roles import Role, roles\n\nROLES = roles()\nROLES = roles()\n",
-            "from socle.roles import Role, roles\n\nNOM = 'x'\nROLES = roles(ab=Role(NOM))\n",
+            tete + "ROLES = roles(admin=Role('x'))\n",
+            tete + "ROLES = roles(Role('x'))\n",
+            tete + "ROLES = roles()\nROLES = roles()\n",
+            tete + "NOM = 'x'\nROLES = roles(ab=Role(NOM))\n",
             "from socle import roles as r\n\nROLES = r.roles()\n",
-            "from socle.roles import Role, roles\n\n"
-            "ROLES = roles(ab=Role('x', aussi=frozenset({'role:a'}, x=1)))\n",
+            # Rôles venus de Keycloak : la forme aussi= n'existe plus.
+            tete + "ROLES = roles(a1=Role('x', aussi=frozenset({'role:compta'})))\n",
+            # Personnes : un tuple d'adresses entières, écrites en clair, une fois chacune.
+            tete + "ROLES = roles(ab=Role('x', personnes='paul@entreprise.fr'))\n",
+            tete + "ROLES = roles(ab=Role('x', personnes=['paul@entreprise.fr']))\n",
+            tete + "ROLES = roles(ab=Role('x', personnes=('@entreprise.fr',)))\n",
+            tete + "ROLES = roles(ab=Role('x', personnes=('*@entreprise.fr',)))\n",
+            tete + "ROLES = roles(ab=Role('x', personnes=('entreprise.fr',)))\n",
+            tete + "ROLES = roles(ab=Role('x', personnes=('p@e.fr', 'P@E.fr')))\n",
+            tete + "EMAIL = 'p@e.fr'\nROLES = roles(ab=Role('x', personnes=(EMAIL,)))\n",
+            tete + "ROLES = roles(admins='marie@entreprise.fr')\n",
+            tete + "ROLES = roles(admins=('marie',))\n",
+            tete + "ROLES = roles(admins=('m@e.fr', ' m@e.fr '))\n",
         ]
         for contenu in cas:
             with self.subTest(contenu=contenu):
@@ -991,8 +997,9 @@ class TestS19(AppEssai):
 
     def test_propre(self) -> None:
         self.ecrire(self.CHEMIN, '"""Rôles."""\n\nfrom socle.roles import Role, roles\n\n'
-                    "ROLES = roles(\n    valideur=Role('Valide'),\n"
-                    "    chef=Role('Chef', aussi=frozenset({'role:app-autre:chef', 'role:compta'})),\n)\n")
+                    "ROLES = roles(\n    admins=('marie@entreprise.fr',),\n"
+                    "    valideur=Role('Valide'),\n"
+                    "    chef=Role('Chef', personnes=('paul@entreprise.fr', 'Lea.M+x@ville.fr')),\n)\n")
         self.assertPropre("S19")
         self.ecrire(self.CHEMIN, "from socle.roles import roles\n\nROLES = roles()\n")
         self.assertPropre("S19")
@@ -2682,9 +2689,8 @@ class TestCoordinationSocleCheck(unittest.TestCase):
         self.assertEqual(
             CATALOGUE["S03"].remede,
             "La zone socle est figée : remets le fichier tel que le socle l'a posé avec « make "
-            "remettre fichier=<chemin> » (si la commande le demande, la personne la tape dans "
-            "Claude Code précédée de « ! ») et n'y écris jamais ; un besoin hors cadre passe par "
-            "la skill hors-cadre.",
+            "remettre fichier=<chemin> » et n'y écris jamais ; un besoin hors cadre passe par la "
+            "skill hors-cadre.",
         )
 
     def test_liste_blanche_sans_balisage_ni_hasard(self) -> None:
@@ -4928,21 +4934,23 @@ class TestBonneFoiTour6(AppDurcie):
             "    return vue.rediriger(\"/essais\")\n")}, "S12", "S14")
 
     def test_messages_des_roles(self) -> None:
-        # Le nom et aussi= ont leur forme admise.
+        # Le nom et les personnes ont leur forme admise.
         self.ecrire("app/acces.py", (
             "\"\"\"Rôles.\"\"\"\n\nfrom socle.roles import Role, roles\n\n"
             "ROLES = roles(\n    chef_chantier=Role(\"Chef\"),\n"
-            "    gestion=Role(\"Gestion\", aussi=frozenset({\"compta\"})),\n"
-            "    compta=Role(\"Compta\", aussi={\"role:compta\"}),\n)\n"))
+            "    gestion=Role(\"Gestion\", personnes=(\"@entreprise.fr\",)),\n"
+            "    compta=Role(\"Compta\", personnes=\"lea@entreprise.fr\"),\n)\n"))
         messages = self.messages("S19", "app/acces.py")
         self.assertEqual(len(messages), 3, messages)
         nom, valeur, forme = messages
         self.assertIn("« chef_chantier »", nom)
         self.assertIn("sans « _ »", nom)
         self.assertIn("chefchantier=Role(", nom)
+        self.assertIn("« @entreprise.fr »", valeur)
         for message in (valeur, forme):
-            self.assertIn("aussi=frozenset({\"role:compta\"})", message)
-            self.assertIn("n'écris pas aussi=", message)
+            self.assertIn("personnes=(\"paul.martin@entreprise.fr\",))", message)
+            self.assertIn("admins=(\"marie@entreprise.fr\",)", message)
+            self.assertIn("connecte(email, \"valideur\")", message)
 
     def test_largeur_d_un_gabarit(self) -> None:
         # Couper la balise, pas extraire un composant.

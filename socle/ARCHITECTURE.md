@@ -1,16 +1,17 @@
 # Socle des apps : architecture et contrats (v0.1)
 
-Ce dépôt (`<organisation>/socle`, privé) fournit le cadre imposé aux apps que Claude écrit pour
-des personnes qui ne codent pas : modèle de départ, squelette Python, contrôles, CI centrale,
-seuils. `<organisation>` est l'organisation GitHub des apps : aucun script ne la fige,
-`scripts/publier.py` la lit dans les références des workflows (§10). Next.js viendra après le
-pilote. Ce document fixe les contrats entre les morceaux : qui lit quoi, sous quel nom, dans quel
-format, et pourquoi. Toute dérogation se discute ici d'abord. Le détail vit dans le code et dans
-`docs/`.
+Ce dépôt fournit le cadre imposé aux apps que Claude écrit pour des personnes qui ne codent
+pas : modèle de départ, squelette Python, contrôles, seuils. Il est destiné à vivre dans le dépôt
+deployer, dossier `socle/` : c'est ce socle-là qui contrôle les apps (§8). Aucune organisation
+GitHub n'est supposée ; les dépôts d'app restent sur le compte qui les héberge. Next.js viendra
+après le pilote. Ce document fixe les contrats entre les morceaux : qui lit quoi, sous quel nom,
+dans quel format, et pourquoi. Toute dérogation se discute ici d'abord. Le détail vit dans le
+code et dans `docs/`.
 
 Principe directeur : **guider n'est pas garantir**. Les consignes et les hooks de Claude guident ;
-seuls la CI centrale (configurations prises dans le socle, jamais dans l'app), les règles GitHub,
-la porte du deployer et le pare-feu garantissent. Un contrôle sauté, planté ou neutralisé = échec.
+seuls les contrôles que lance le deployer (porte et `controler.sh`, configurations prises dans son
+socle, jamais dans l'app), sur chaque demande de fusion puis sur le commit fusionné, et le
+pare-feu garantissent. Un contrôle sauté, planté ou neutralisé = échec.
 
 Décisions communes :
 
@@ -31,9 +32,11 @@ Décisions communes :
 3. **Une seule règle pour lire un attribut par son nom**, quelle que soit la syntaxe (`x.nom`,
    motif `case C(nom=…)`, `hasattr`, alias pydantic, `format`, noms des champs d'un
    `Formulaire`) : sinon chaque syntaxe oubliée devient un détour.
-4. **Session de Claude : la sandbox de Claude Code et les réglages gérés protègent le poste**, la
-   garde par hooks est une défense en profondeur, fermée par défaut. La CI protège la branche
-   principale.
+4. **Session de Claude : la garde guide, la porte du deployer garantit.** Les personnes
+   travaillent depuis le navigateur, l'application de bureau ou un terminal, sur un poste que
+   personne ne règle pour elles (ni réglages gérés, ni sandbox imposée). La garde par hooks
+   refuse tôt, par listes blanches ; une garde en panne laisse passer en prévenant la personne,
+   pour ne jamais rendre la session inutilisable. Ce qui part en ligne, la porte en juge (§8).
 5. **Aucun nouveau nom public du socle pour l'app** sans l'écrire ici et dans la liste blanche
    (§7.7). Les noms internes (`socle.figer`, `socle.portee`…) ne s'importent ni depuis `app/`, ni
    depuis les tests métier, les données fictives ou les migrations.
@@ -82,21 +85,18 @@ jamais de mémoire. `tests/test_ci.py` compare ce tableau aux workflows, à `con
 ```
 VERSION                         version du socle (0.1.0)
 README.md  CHANGELOG.md  ARCHITECTURE.md
-docs/prerequis-plateforme.md    verrous bloquants avant la première app (règles GitHub, deployer)
-docs/sessions-claude.md         ce que l'admin des machines de session doit poser (réglages gérés)
+docs/prerequis-plateforme.md    ce que le deployer lance sur chaque PR d'app, et quand (§8)
+docs/sessions-claude.md         ce que le socle pose dans une session, ce qui reste hors d'atteinte
 amorce/                         modèle de départ : dépôt créé sans code (§9)
 python/                         squelette Python posé dans chaque app (§3 à §6, §11)
 outillage/
   socle_check/                  contrôleur maison, bibliothèque standard seulement (§7)
   configs/                      ruff.toml, mypy.ini, importlinter.ini, pytest.ini, djlint.toml,
                                 gitleaks.toml, dependances.toml, imports.toml (§7.6, §7.7)
-  controler.sh                  séquence des contrôles de la CI, source unique (§8.2)
-  cadrage.py  junit.py  boite_noire.py  lancer_conteneur.sh
+  controler.sh                  séquence des contrôles, source unique, lancée par le deployer (§8.2)
+  cadrage.py  junit.py  boite_noire.py  lancer_conteneur.sh  resume.py
   installer_outils.sh  requirements-outils.txt                                         (§8)
-.github/workflows/controles.yml workflow réutilisable appelé par chaque app (§8.2)
-.github/workflows/porte.yml     porte imposée par l'organisation (§8.6)
-.github/workflows/ci-socle.yml  CI du socle lui-même (§8.5)
-.github/actions/outils/action.yml  action composite : donne le chemin du socle à la bonne version
+.github/workflows/ci-socle.yml  CI du socle lui-même, gardée pour référence (§8.5)
 temoins/python/                 app témoin : surcouche métier qui doit passer partout (§10)
 pieges/python/<nnn-nom>/        surcouches piégées : chacune échoue pour sa raison (§10)
 pieges/python/INVENTAIRE.toml   ce qui prouve que tests imposés, gardes et asserts voient un défaut
@@ -124,9 +124,10 @@ Une app posée a l'arborescence de `python/` plus son code métier. Les zones so
   `tests/donnees_fictives/**`, `migrations/versions/<nnnn>_<nom>.py`, des documents sous `docs/`
   (extensions de documentation seulement, jamais un script), `README.md`, `deploy.json`,
   `pyproject.toml`, `uv.lock`.
-- **sensibles** (sous-ensemble du métier) : un changement demande l'accord d'un dev (signal non
-  bloquant en v0.1, la porte le lira) : `pyproject.toml`, `uv.lock`, `deploy.json`,
-  `app/acces.py`, `migrations/versions/*`.
+- **sensibles** (sous-ensemble du métier) : `pyproject.toml`, `uv.lock`, `deploy.json`,
+  `app/acces.py`, `migrations/versions/*`. Ils suivent le chemin commun (contrôles du deployer,
+  fusion par le Claude de l'app) ; le message de commit les nomme, et un dev peut les relire
+  après coup (§13.8).
 - **requis** : fichiers métier que lint-imports exige (`app/__init__.py`, `app/principal.py`,
   `app/acces.py` et les `__init__.py` des couches) ; les supprimer est un S01.
 - **noms réservés** : `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `.claude`, `.mcp.json`,
@@ -140,11 +141,17 @@ Fichiers métier initiaux (posés seulement s'ils sont absents, jamais écrasés
 L'app reçoit aussi, en zone socle, une copie des outils pour la session de Claude :
 `.squelette/outils/socle_check/` et `.squelette/outils/configs/`, plus `.squelette/manifeste.json`,
 `.squelette/version`, `.squelette/structure.toml`, `.squelette/seuils.toml`,
-`.squelette/stack.toml`, `.squelette/variables_reservees.toml` (§4). **La CI n'utilise jamais ces
-copies** : elle prend tout dans le socle, à la version appelée.
+`.squelette/stack.toml`, `.squelette/variables_reservees.toml` (§4). **Les contrôles n'utilisent
+jamais ces copies** : ils prennent tout dans le socle du deployer.
 
 ## 4. Contrat avec la plateforme (deployer, lu dans CONSIGNE.md et synchro.sh)
 
+- Mise en ligne : par demande de fusion vers `main`. Le deployer contrôle chaque PR d'une app
+  posée sur le socle (statut « socle / contrôles », commentaire s'il est rouge), puis le commit
+  fusionné avant de construire ; la fusion d'une PR verte met l'app en ligne en 5 à 10 minutes,
+  et la personne qui gère l'app est prévenue dans le chat. Le Claude de l'app fusionne lui-même
+  (`gh pr merge --squash --delete-branch`), quand c'est vert et que la personne a dit que c'est
+  prêt. Une app sans `.squelette/` garde son chemin actuel.
 - `Dockerfile` à la racine ; `USER` numérique non nul (10001:10001) ; écoute HTTP sur 8080
   (`PORT`) ; `GET /healthz` répond 200 quand l'app est prête ; système de fichiers en lecture
   seule sauf `/tmp` (64 Mo) et `/data` ; aucune capacité ; 1 CPU ; 512 Mo ; pas de serveur de
@@ -153,12 +160,15 @@ copies** : elle prend tout dans le socle, à la version appelée.
   nom de l'app du premier label d'`APP_URL` et refuse de démarrer s'il diffère de
   `deploy.json["nom"]`.
 - `ROLE_ADMIN` : nom du rôle Keycloak des administrateurs de la plateforme, défaut `admin-apps`.
+  Ils sont admins de chaque app. C'est le seul rôle que l'app tient de Keycloak : on ne crée ni
+  rôle ni client Keycloak par app ; les rôles d'une app et les personnes qui les ont se listent
+  par e-mail dans l'app (`app/acces.py`, §5.2).
 - `DATA_DIR` : défaut `/data`. Base : SQLite, `deploy.json["base"] = "sqlite:app.db"` →
   `/data/app.db`. `donnees: true`.
 - Identité : en-têtes `X-Auth-Request-Email` (une valeur) et `X-Auth-Request-Groups` (lignes
   répétées et/ou valeurs séparées par des virgules ; `role:<rôle realm>`,
-  `role:<client>:<rôle>`), posés par oauth2-proxy, effacés en amont par Traefik.
-  `/oauth2/sign_out` déconnecte.
+  `role:<client>:<rôle>`), posés par oauth2-proxy, effacés en amont par Traefik. L'app ne lit
+  dans les groupes que `role:<ROLE_ADMIN>`. `/oauth2/sign_out` déconnecte.
 - `deploy.json` (forme du deployer) : `nom`, `donnees` (true), `memoire` (512), `base`
   (`"sqlite:app.db"`), `base_initiale` (`[]`), `variables` (liste `{nom, secret, obligatoire,
   description}`), `donnees_personnelles`, `justification`, `sorties_reseau` (`[]`), `remarques`.
@@ -174,8 +184,8 @@ copies** : elle prend tout dans le socle, à la version appelée.
   (`version = 1` ; `motif` `^[A-Z][A-Z0-9_]{1,63}$`, majuscules seulement ; `noms` ;
   `prefixes` ; `contient`, facultative, sous-chaînes refusées où qu'elles soient :
   `CLIENT_SECRET`). Quatre lecteurs, sans liste à eux : socle_check (S22, sur la copie du
-  référentiel), `outillage/cadrage.py --deploy` (C04 : CI, porte et deployer),
-  `python/scripts/migrer.py` (`make migration`, et `make essayer` qui s'en sert) et
+  référentiel), `outillage/cadrage.py --deploy` (C04 : étapes de `controler.sh` et porte du
+  deployer), `python/scripts/migrer.py` (`make migration`, et `make essayer` qui s'en sert) et
   `socle.reglages` au démarrage (§5.1). Fichier mal formé ou d'une autre version : erreur, jamais
   une liste vide. Un test du dépôt vérifie que chaque lecteur refuse un nom qui contient
   `CLIENT_SECRET`. L'image finale porte ce fichier (`/app/.squelette/variables_reservees.toml`,
@@ -246,22 +256,45 @@ motif) ».
 ### 5.2 `socle/roles.py`
 
 ```python
+EMAIL = re.compile(r"[a-z0-9._+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+")   # forme d'une adresse, ≤ 254
 @dataclass(frozen=True, slots=True)
 class Role:
     description: str
-    aussi: frozenset[str] = frozenset()   # rôles Keycloak existants qui donnent aussi ce rôle : "role:compta"
+    personnes: tuple[str, ...] = ()       # e-mails des personnes qui ont ce rôle
 
-def roles(**declares: Role) -> Mapping[str, Role]   # MappingProxyType ; valide les noms
+@dataclass(frozen=True, slots=True, eq=False)
+class Roles(Mapping[str, Role]):          # nom → Role, en lecture seule
+    declares: Mapping[str, Role]
+    admins: tuple[str, ...] = ()          # e-mails des admins de l'app
+
+def roles(*, admins: tuple[str, ...] = (), **declares: Role) -> Roles   # vérifie, met en minuscules
 ```
 
-App : `app/acces.py` contient seulement `ROLES = roles(valideur=Role("Valide les demandes"))` (ou
-`ROLES = roles()`), forme imposée par S19. Noms : `[a-z][a-z0-9-]{1,30}`, `admin` réservé ; un
-rôle se déclare en argument nommé (`chefchantier=Role("Chef de chantier")`), où un tiret est
-impossible : le message de S19 donne donc la forme en minuscules et chiffres, de 2 à 31
-caractères, sans « _ » ni accent. `aussi` est facultatif : il donne ce rôle, en plus, aux
-personnes qui ont déjà un rôle Keycloak existant (`aussi=frozenset({"role:compta"})`). `aussi`
-refuse `role:default-roles-*`, `role:offline_access`, `role:uma_authorization`,
-`role:account:*` et tout ce qui contient `@` ; chaque valeur commence par `role:`.
+App : `app/acces.py` contient seulement `ROLES = roles(…)`, forme imposée par S19 :
+
+```python
+ROLES = roles(
+    admins=("marie@exemple.fr",),
+    valideur=Role("Valide les demandes", personnes=("paul@exemple.fr", "lea@exemple.fr")),
+)
+```
+
+(ou `ROLES = roles()`). Les rôles de l'app se tiennent dans l'app : Keycloak ne dit que qui est
+connecté (son e-mail) ; on ne crée ni rôle ni client Keycloak par app. Donner ou retirer un rôle
+à quelqu'un, c'est changer cette liste par une PR, comme le reste du code : la porte du deployer
+la contrôle avant la mise en ligne. Les admins de l'app (`admins=`) ont tous les rôles, comme les
+admins de la plateforme (`role:<ROLE_ADMIN>`, §5.3), qui restent admins de chaque app. Noms :
+`[a-z][a-z0-9-]{1,30}`, `admin` réservé ; un rôle se déclare en argument nommé
+(`chefchantier=Role("Chef de chantier")`), où un tiret est impossible : le message de S19 donne
+donc la forme en minuscules et chiffres, de 2 à 31 caractères, sans « _ » ni accent ; `admins`
+n'est pas un nom de rôle. `personnes=` et `admins=` : un tuple de textes, chacun une adresse
+entière qui suit `EMAIL` après `strip().lower()` (même forme que l'e-mail lu au §5.3), 254
+caractères au plus, une fois chacune (doublon refusé, casse comprise) ; ils sont gardés en
+minuscules. Refusé dès l'import (`TypeError`, `ValueError`) : un texte au lieu d'un tuple (la
+virgule de `("paul@exemple.fr",)` oubliée), un domaine seul (`"@exemple.fr"`), un motif, une
+liste. S19 fait les mêmes contrôles à la lecture du code, et S13 y refuse les adresses d'essai
+(`exemple.fr`, `.invalid`) : `app/acces.py` liste de vraies personnes, les tests donnent leurs
+rôles par `connecte()` (§6). `creer_app` revérifie `ROLES` et le fige.
 
 ### 5.3 `socle/identite.py`
 
@@ -272,12 +305,12 @@ class Interdit(Exception):                        # → 403 ; plusieurs rôles :
 @dataclass(frozen=True, slots=True)
 class Personne:
     email: str                                     # minuscules, clé « propriétaire »
-    roles_app: frozenset[str]                      # noms déclarés dans ROLES
+    roles_app: frozenset[str]                      # noms de ROLES dont personnes= contient l'e-mail
     admin: bool
     _bruts: frozenset[str] = field(repr=False, compare=False)
     def a_le_role(self, role: str) -> bool         # admin ou role in roles_app
 
-def lire(entetes: Headers, *, nom_app: str, role_admin: str, roles: Mapping[str, Role]) -> Personne
+def lire(entetes: Headers, *, role_admin: str, roles: Roles) -> Personne
 async def personne(conn: HTTPConnection) -> Personne     # interne : dépendance de chaque route
 Moi = Annotated[Personne, Depends(personne)]
 def exiger(role: str, *autres: str) -> params.Depends    # 403 si aucun des rôles ; l'un suffit ; "admin" admis
@@ -288,13 +321,24 @@ Règles de `lire` (dans cet ordre) :
    `remote-user`, `authorization`, et toute variante avec `_` d'un en-tête d'identité
    (`x_auth_request_email`…).
 2. `x-auth-request-email` : exactement une ligne, sinon 401. `strip().lower()`, ≤ 254 caractères,
-   `[a-z0-9._+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+` en entier, sinon 401.
+   `[a-z0-9._+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+` en entier (`roles.EMAIL`), sinon 401.
 3. Groupes : toutes les lignes de `x-auth-request-groups`, découpées sur `,`, `strip()`, gardées si
    1 ≤ longueur ≤ 200, 500 premières au plus.
-4. `admin` = `role:<role_admin>` ou `role:app-<nom_app>:admin` présent (comparaison exacte, casse
-   comprise).
-5. `roles_app` = noms `n` de ROLES tels que `role:app-<nom_app>:<n>` présent ou l'un de `aussi`
-   présent.
+4. `admin` = `role:<role_admin>` présent dans les groupes (comparaison exacte, casse comprise), ou
+   l'e-mail dans `ROLES.admins`.
+5. `roles_app` = noms `n` de ROLES dont `personnes` contient l'e-mail (comparaison exacte, les
+   deux côtés en minuscules). Aucun groupe ne donne un rôle de l'app : `role:app-<nom>:<n>`,
+   `role:<n>` et les rôles par défaut de Keycloak sont sans effet.
+
+Rôles d'essai : en essais seulement (`Reglages.essais` : `SOCLE_ESSAIS=1` et `APP_URL` en
+`.invalid`, jamais en production), si la requête porte la clé `ROLES_D_ESSAI`
+(`"socle.roles_d_essai"`) dans son scope ASGI, `personne()` prend les rôles qu'elle nomme à la
+place de ceux de `app/acces.py` (`admin` : admin de l'app ; l'admin de la plateforme vient
+toujours de l'en-tête ; un nom non déclaré est ignoré). Seule la fixture `connecte()` des tests
+la pose (§6), dans le processus de tests : une requête HTTP ne la pose pas, et hors essais elle
+est ignorée (test imposé `test_roles_d_essai_seulement_en_essais`, mutant
+`roles-d-essai-hors-essais`). Raison : un test donne un rôle à une personne d'essai sans écrire
+d'adresse dans `app/acces.py`, et `make essayer`, qui tourne hors essais, n'a pas ce passage.
 
 `personne()` lit `app.state.socle` (§5.5) et **refuse tant que le démarrage n'a pas été vérifié**
 (`Contexte.demarrage.verifie`) : si la pile des middlewares était contournée, chaque route
@@ -360,13 +404,13 @@ SessionDep = Annotated[Session, Depends(session)]
 ```python
 class Demarrage: verifie: bool                     # vrai une fois les contrôles du démarrage passés
 @dataclass(frozen=True) class Contexte:           # app.state.socle
-    reglages: Reglages; roles: Mapping[str, Role]; moteurs: Moteurs
+    reglages: Reglages; roles: Roles; moteurs: Moteurs
     vues: Environment                              # en pratique le bac à sable du socle (§5.8)
     demarrage: Demarrage
 class Routeur(APIRouter):
     def __init__(self, *, prefix: str = "") -> None   # dependencies=[Depends(personne)], réponses HTML,
                                                        # route_class = route du socle (figée avec lui)
-def creer_app(*, titre: str, routeurs: Sequence[Routeur], roles: Mapping[str, Role]) -> FastAPI
+def creer_app(*, titre: str, routeurs: Sequence[Routeur], roles: Roles) -> FastAPI
 ```
 
 `creer_app` :
@@ -482,8 +526,9 @@ secours sans gabarit si le rendu échoue) :
   d'écrire un objet commun porte en plus une raison, journalisée (« 403 sur <chemin> : … ») et
   jamais montrée à la personne : « écrire un X (objet commun) demande ecrire_commun de son
   dépôt, … ; sans ecrire_commun, seul l'admin écrit : déclare ecrire_commun = "<rôle>" dans le
-  dépôt, puis donne ce rôle dans Keycloak ». Pour Claude, dans `CLAUDE.md` : un 403 se règle
-  dans Keycloak, jamais dans le code, sauf ce cas, qui se règle dans le dépôt. 403 de
+  dépôt, et liste ses personnes dans app/acces.py ». Pour Claude, dans `CLAUDE.md` : un 403 se
+  règle en ajoutant l'e-mail de la personne dans `app/acces.py` (`personnes=` du rôle, ou
+  `admins=`), par une PR ; sauf ce cas, qui se règle dans le dépôt. 403 de
   `MemeOrigine` : action refusée, elle ne venait pas de l'app.
 - 400, 404, 405, 413, 422 (champs du formulaire en erreur, en français ; un fichier envoyé
   refusé, `FichierRefuse`, donne son message au nom de son champ), 500 (sans détail).
@@ -983,8 +1028,9 @@ applique les migrations (`alembic upgrade head`). Fixtures :
 app_essai            # l'app FastAPI, lifespan compris (portée session)
 client               # navigateur sans identité (Sec-Fetch-Site: same-origin)
 connecte(email: str = "essai@exemple.fr", *roles: str, admin: bool = False) -> TestClient
-                     # fabrique : X-Auth-Request-Email, X-Auth-Request-Groups ("role:app-<nom>:<r>",
-                     # et "role:admin-apps" si admin), Sec-Fetch-Site: same-origin
+                     # fabrique : X-Auth-Request-Email, X-Auth-Request-Groups ("role:admin-apps"
+                     # si admin), Sec-Fetch-Site: same-origin ; les rôles passent par le scope
+                     # de chaque requête (ROLES_D_ESSAI, §5.3), à la place de app/acces.py
 essai, autre, admin  # essai@exemple.fr, autre@exemple.fr, admin@exemple.fr (admin)
 donnees              # fabrique : donnees(taille) vide la base, appelle
                      # tests/donnees_fictives/generer.py:generer(session, taille, emails) puis valide
@@ -1009,13 +1055,18 @@ ce qu'autrui reçoit et dans les objets communs. `make page` ajoute une fonction
 l'exécution (routes, rôles, liens, identifiants en base) : les tests valent pour toute app posée.
 
 - `test_identite.py` : `lire()` (e-mail absent, doublé, invalide, trop long ; en-têtes interdits ;
-  groupes sur lignes et virgules ; admin ; rôles ; aussi ; casse ; autre app ; bornes).
+  groupes sur lignes et virgules ; admin de la plateforme et de l'app ; faux admins ; rôles par
+  e-mail, casse comprise ; groupes Keycloak et e-mails voisins sans effet ; bornes) ; e-mails
+  déclarés vérifiés par `roles()` ; rôles d'essai ignorés hors essais.
 - `test_ferme_par_defaut.py` : aucune route hors du contrôle du socle ; chaque route × méthode sans
   identité → 401, sauf `/healthz` ; en-têtes forgés → 401 ; méthodes non déclarées jamais servies ;
   chemin inconnu 401 sans identité, 404 avec.
-- `test_roles.py` : pour chaque route avec `exiger(r)` : sans rôle 403 ; `role:app-<nom>:<r>` ok ;
-  autre app 403 ; casse différente 403 ; `aussi` ok ; admin (deux formes) ok ;
-  `default-roles-x` 403 ; rôles exigés tous déclarés ; une garde à plusieurs rôles
+- `test_roles.py` : pour chaque route avec `exiger(r)` : sans rôle 403 ; rôles d'essai de la
+  route ok ; admin de l'app et admin de la plateforme ok ; groupes Keycloak au nom des rôles
+  (`role:app-<nom>:<r>`, `role:<r>`, `default-roles-x`…) sans effet ; la première personne de
+  chaque rôle et le premier admin de `app/acces.py`, envoyés comme par la plateforme, puis en
+  majuscules, ont exactement leurs droits, et une voisine (même domaine) les siens seuls ;
+  rôles exigés tous déclarés ; une garde à plusieurs rôles
   (`exiger("chef", "direction")`) admet chacun d'eux seul et refuse sans aucun, avec un 403 qui
   les nomme tous.
 - `test_get_n_ecrit_pas.py` : le moteur de lecture refuse une écriture ; parcourir toutes les pages
@@ -1299,7 +1350,7 @@ S01, S03 et S05 s'appliquent. Les refus qui relèvent d'une règle plus précise
 | S16 | Gabarits, découpés par un lexeur fidèle à celui de Jinja (chaînes et leurs échappements, `{% raw %}`, commentaires ; bloc ou chaîne non fermés refusés) : `\|safe`, `{% autoescape`, `{% set`, `<script` en ligne ou externe, attribut `on…=`, `javascript:`, `hx-on`, `style=` autre que `--x: …`, filtres de calcul, opérateurs arithmétiques, `type="password"`, nom « _x » ou dunder, filtre `\|attr`, texte littéral qui commence par « _ », contient « __ » ou une barre oblique inverse, lecture `.nom` ou `["nom"]` d'un nom d'introspection, de fichier ou d'évaluation, `.to_x`, texte pointé (`attribute="a.b"`) lu morceau par morceau ; appel hors de la liste du bac à sable (§5.8 : filtres, tests, macros du gabarit, `caller()`, `super()`, `self.<bloc>()`, `loop.cycle()`, `loop.changed()`, `statique`, `range`, `dict` et les méthodes listées), appel sur « ) » ou « ] » ; nom appelable (`range`, `dict`, `statique`, `caller`, `super`, `loop`, `self`, une macro, un gabarit importé) relié par `for`, `with`, un paramètre de macro ou de `call`, ou un alias d'import ; profondeur HTML > seuil |
 | S17 | Connexion maison : chemin `login`, `logout`, `auth`, `token`, `session`… ; colonne `password`, `mot_de_passe`, `hash`, `token`, `secret` ; chaîne `grant_type` |
 | S18 | `Set-Cookie`, `set_cookie`, `delete_cookie`, `Access-Control-`, `CORSMiddleware`, `SessionMiddleware` dans `app/` |
-| S19 | Forme exacte de `app/acces.py` (§5.2, aucun `@`) et de `app/principal.py` (§5.5). Un nom de rôle refusé reçoit la forme (minuscules et chiffres, de 2 à 31 caractères, `chefchantier=Role("Chef de chantier")`) ; un `aussi=` refusé reçoit son usage (facultatif, `aussi=frozenset({"role:compta"})`, ni e-mail ni rôle par défaut de Keycloak) |
+| S19 | Forme exacte de `app/acces.py` (§5.2) et de `app/principal.py` (§5.5). Un nom de rôle refusé reçoit la forme (minuscules et chiffres, de 2 à 31 caractères, `chefchantier=Role("Chef de chantier")`) ; `personnes=` et `admins=` : un tuple d'adresses entières écrites en clair, chacune une fois (pas de domaine seul, de motif, de liste ni de calcul) ; un refus reçoit la forme (`personnes=("paul.martin@entreprise.fr",)`, `admins=(…)`, et `connecte(email, "valideur")` pour les tests) |
 | S20 | Tailles (§7.3) : lignes par fichier selon le type, lignes réelles, largeur (HTML, CSS, JS ; Python par ruff ; le message dit comment couper une balise de gabarit, un argument ou un attribut par ligne), lignes par fonction et par gestionnaire, paramètres, imbrication |
 | S21 | Une page sans test : `app/pages/<r>.py` sans `tests/pages/test_<r>.py` |
 | S22 | `deploy.json` refusé (§4), noms de variables réservés compris (motif, `noms`, `prefixes`, sous-chaînes `contient`) ; `nom` ≠ `--depot` si fourni |
@@ -1501,46 +1552,51 @@ alignés : le bac à sable (`socle/vues.py`) et S16 (`outillage/socle_check/regl
 de même `FONCTIONS_ADMISES`, dans `socle/portee.py` et dans socle_check (S14), comparées par un
 test.
 
-## 8. CI centrale
+## 8. Contrôles : lancés par le deployer
 
-### 8.1 Appelant (dans chaque app, zone socle) : `.github/workflows/controles.yml`
+Une app n'a aucun workflow GitHub, et aucune organisation ni règle GitHub n'est supposée : les
+dépôts d'app restent sur le compte qui les héberge. Les contrôles tournent dans les workflows du
+dépôt deployer (machines de GitHub, gratuites pour un dépôt public), avec le socle de ce dépôt
+(dossier `socle/`), sur une copie du commit de l'app. Rien dans le dépôt de l'app ne choisit ce
+qui tourne ni avec quelle configuration (docs/prerequis-plateforme.md).
 
-```yaml
-name: Contrôles
-on: { pull_request: {}, push: { branches: [main] }, schedule: [{ cron: "17 6 * * 1" }], workflow_dispatch: {} }
-permissions: { contents: read }
-concurrency: { group: "controles-${{ github.ref }}", cancel-in-progress: true }
-jobs:
-  controles:
-    uses: <organisation>/socle/.github/workflows/controles.yml@vX.Y.Z
-    permissions: { contents: read }
-```
+### 8.1 Quand
 
-L'organisation et la version (tag `vX.Y.Z`, protégé par une règle de tags) sont écrites par
-`scripts/publier.py`. L'amorce a le même appelant. `.github/workflows/` de l'app ne contient que
-ce fichier, identique octet pour octet à l'appelant publié pour sa version (C05, §8.2).
+- Sur chaque demande de fusion d'une app posée sur le socle (`.squelette/` présent) : le
+  deployer pose le statut « socle / contrôles » sur le dernier commit de la PR et, s'il est
+  rouge, un commentaire qui dit pourquoi (§8.4). Le Claude de l'app le lit, corrige, repousse,
+  puis fusionne une fois vert si la personne a dit que c'est prêt (skill `mettre-en-ligne`).
+- Sur le commit fusionné, avant de construire et de lancer l'app : la fusion déclenche la mise
+  en ligne, que ces contrôles peuvent encore arrêter (rien ne change en ligne ; la PR et la
+  personne qui gère l'app sont prévenues).
+- Une app sans `.squelette/` (en ligne avant le socle) garde son chemin actuel, sans ces
+  contrôles.
 
-### 8.2 Réutilisable : `.github/workflows/controles.yml` (`on: workflow_call`)
+### 8.2 Quoi : la porte, puis `outillage/controler.sh`
 
-Aucun secret, aucune entrée, `permissions: { contents: read }` sur chaque job, actions épinglées
-par SHA (§1), `persist-credentials: false`. Les outils et configurations viennent du socle via
-l'action composite `<organisation>/socle/.github/actions/outils@vX.Y.Z`, dont
-`github.action_path` donne le dépôt socle à cette version ; l'app n'est jamais source d'une
-configuration. Chaque job délègue
-à `outillage/controler.sh <etape> <socle> <app>`, source unique des contrôles (un dev peut la
-lancer à la main). Dans le dépôt socle lui-même (`github.repository`), les jobs contrôlent le
-témoin avec le socle du commit (`essayer_pieges.py --preparer-temoin`) ; une app n'a aucun moyen
-de choisir la source de son socle. Jobs :
+D'abord la porte, sans réseau ni docker :
+`python3 -I -B <socle>/outillage/cadrage.py --socle <socle> --app <copie> --porte --deploy`.
+En plus du cadrage (ci-dessous), `--porte` compare la zone socle de l'app à celle que pose
+`<socle>` (S03 de `socle_check manifeste`, référentiel produit par `scripts/referentiel.py` du
+même socle, lancés en `python -I` depuis un dossier vide, sans exécuter l'app) ; socle invalide
+ou sortie illisible : code 2, jamais un vert.
+
+Puis `outillage/controler.sh <etape> <socle> <copie>`, source unique des contrôles (la CI du
+socle et un dev la lancent de même), pour chaque étape dans l'ordre ; toutes doivent finir en
+code 0 (`tests` et `execution` sont « sans objet » pour une amorce, en code 0). Variables :
+`SOCLE_DEPOT` (dépôt de l'app, `deploy.json["nom"]` doit valoir son nom), `SOCLE_FORMAT`
+(`texte` pour le deployer), `SOCLE_TRAVAIL` (outils gardés d'un lancement à l'autre),
+`SOCLE_RESUME` (résumé Markdown des échecs, §8.4). Étapes :
 
 1. `cadrage` : `outillage/cadrage.py` lit `.squelette/stack.toml` et `.squelette/version` ; sorties
    `stack`, `version`. Codes : C01 stack illisible (trop imbriqué compris : un constat, jamais
    une trace `RecursionError`) ; C02 version mal formée (X.Y.Z sans zéro de tête), antérieure à
-   `VERSION_MINIMALE` (retirée) ou différente du socle appelé ; C03 amorce qui contient du code ;
-   C04 (avec `--deploy`, aux étapes `tests` et `execution`, à la porte et chez le deployer)
+   `VERSION_MINIMALE` (retirée) ou différente du socle qui contrôle ; C03 amorce qui contient
+   du code ; C04 (avec `--deploy`, aux étapes `tests` et `execution` et à la porte)
    `deploy.json` illisible (trop imbriqué compris), nom invalide, ou variable dont le nom sort du
    motif, est réservé, commence par un préfixe réservé ou contient une sous-chaîne réservée, jugé
-   contre la source unique du socle (§4) ; C05 `.github/workflows/` autre que l'appelant publié pour
-   cette version. Une `VERSION` du socle non canonique, ou une source des variables absente, mal
+   contre la source unique du socle (§4) ; C05 `.github/workflows/` présent (une app ne lance aucun
+   workflow). Une `VERSION` du socle non canonique, ou une source des variables absente, mal
    formée ou d'une version autre que 1, est une erreur interne (code 2).
 2. `statique` : référentiel (`scripts/referentiel.py`) ; gitleaks (binaire vérifié par sha256,
    `--config` du socle, `--ignore-gitleaks-allow`, répertoire et historique) ; `socle_check
@@ -1551,7 +1607,8 @@ de choisir la source de son socle. Jobs :
    vide, l'app ajoutée en fin de `sys.path` (aucun `sitecustomize.py` ni module de l'app ne
    masque ceux des outils) ; djlint lit une copie des seuls `.html` de `app/templates`, avec la
    configuration du socle et une liste de règles vide (aucune règle Python de l'app). Raison :
-   l'hôte de la CI n'exécute jamais de code de l'app. Amorce : gitleaks et socle_check seulement.
+   l'hôte des contrôles n'exécute jamais de code de l'app. Amorce : gitleaks et socle_check
+   seulement.
 3. `tests` (python) : image cible `tests` du Dockerfile du socle (installée depuis `uv.lock`),
    puis, chacun dans un conteneur `--network none`, `--read-only`, `/tmp` en tmpfs, utilisateur
    10001, sans capacité, configurations du socle montées en lecture seule et
@@ -1583,9 +1640,6 @@ de choisir la source de son socle. Jobs :
    autres en-têtes du §5.6 ; B07 aucun Set-Cookie ; B08 aucun Access-Control-* ; B09 `/docs`,
    `/redoc`, `/openapi.json` ≠ 200 ; B10 et B11 écriture d'une autre origine 403 ; B12 mémoire au
    repos ≤ 40 % ; B13 redémarrage puis `/healthz` en 30 s.
-5. `verdict` : `if: always()`, `needs` = tous les jobs ; rouge si un job a échoué, a été sauté
-   (sauf `tests` et `execution` quand `stack = amorce`) ou annulé. **Seul check requis par les
-   règles GitHub.**
 
 ### 8.3 Outils de CI (`outillage/`)
 
@@ -1594,13 +1648,24 @@ de choisir la source de son socle. Jobs :
 conteneur de tests (§8.2). Les hachages (`--require-hashes`) sont à générer par un dev
 (`uv pip compile --generate-hashes`) : tant qu'ils manquent, la CI l'annonce en avertissement.
 
-### 8.4 Dependabot (app, zone socle) : `.github/dependabot.yml`
+### 8.4 Ce que la personne et Claude lisent
 
-`uv` (pyproject/uv.lock), hebdomadaire, groupe `versions` (correctifs et mineures), majeures à
-part, `cooldown` 7 jours ; les paquets épinglés par le socle sont ignorés (ils changent avec le
-socle, S24) ; `github-actions` désactivé côté app (l'appelant est géré par le socle).
+- Porte : une ligne par constat, `chemin:ligne: CODE [niveau] message — Pour la personne :
+  phrase` (ou `--format json` : `constats[]` avec `code`, `niveau`, `chemin`, `ligne`,
+  `message`, `phrase`).
+- Étapes : avec `SOCLE_RESUME=<fichier>` (hors de l'app et du socle), chaque contrôle en échec
+  ajoute une section Markdown (« ### Étape <étape> : <contrôle> », puis la fin de sa sortie dans
+  un bloc de code). La sortie de l'app y est une donnée (`outillage/resume.py`) : séquences ANSI
+  et caractères de contrôle ou d'inversion retirés, lignes et longueur bornées, la fin gardée,
+  clôture du bloc plus longue que toute suite d'accents graves du texte (le texte ne peut ni
+  fermer le bloc, ni faire un lien, ni mentionner quelqu'un). Fichier vide : tout est vert. Le
+  deployer le poste tel quel en commentaire de la PR ; le Claude de l'app le lit par
+  `gh pr view <n> --comments`.
 
 ### 8.5 CI du socle : `.github/workflows/ci-socle.yml`
+
+Gardée pour référence : dans le dépôt deployer, le socle vit sous `socle/`, et GitHub ne lit que
+les workflows de la racine. Aucune action ni aucun workflow distant, aucune organisation.
 
 - `unitaires` (30 min au plus) : `python3 -m unittest discover -s tests`, puis les essais
   optionnels : `installer_outils.sh` (uv et ruff épinglés), `essayer_pieges.py
@@ -1611,20 +1676,13 @@ socle, S24) ; `github-actions` désactivé côté app (l'appelant est géré par
   des migrations), et l'essai de la règle qui suit FastAPI tourne avec le fastapi épinglé.
   `tests/test_ci.py` vérifie que chaque module qui lit ces variables est relancé ici. Seuls les
   pièges et mutants en `--local` n'y sont pas : le job `pieges` les fait en mode complet.
-- `publication` : refuse une `VERSION` non canonique (X.Y.Z sans zéro de tête, motif de
-  `cadrage.py`) ; relit les références `<organisation>/socle/.github/…@vX.Y.Z` du réutilisable ;
-  elles doivent toutes être à la version de `VERSION` (sinon rouge). Sortie `publiee=true`
-  seulement si le dépôt cité est celui-ci et que chaque fichier cité existe au tag `vX.Y.Z`.
-  Avertit tant que `temoins/python/uv.lock` n'est pas versionné.
-- `reutilisable` : `uses: ./.github/workflows/controles.yml`, avec une condition **de niveau job**
-  `publiee == 'true'`. Raison : GitHub résout chaque action citée au montage d'un job, même sautée
-  par un `if` d'étape ; avant le premier tag et sur la PR qui publie `vX.Y.Z` (tag posé après la
-  fusion), l'action `outils@vX.Y.Z` n'existe pas encore.
-- `temoin` (`publiee == 'false'`, 60 min au plus) : `essayer_pieges.py --preparer-temoin`, puis
-  `controler.sh` cadrage, statique, tests et execution sur le socle du commit, sans aucune action
-  distante.
   Le verdict du banc des pièges (code de sortie d'`essayer_pieges.py`) y est aussi essayé, sans
   ces variables : déroulement simulé, et un `--statique` réel sur un ATTENDU faussé.
+- `temoin` (60 min au plus) : refuse une `VERSION` non canonique (X.Y.Z sans zéro de tête, motif
+  de `cadrage.py`), avertit tant que `temoins/python/uv.lock` n'est pas versionné, puis
+  `essayer_pieges.py --preparer-temoin`, la porte (`cadrage.py --porte --deploy`) et
+  `controler.sh` cadrage, statique, tests et execution sur le socle du commit : le témoin est
+  contrôlé comme le deployer contrôle une app.
 - `pieges` : matrice de 8 tranches parallèles (`essayer_pieges.py --tranche i/8`), 60 min au
   plus chacune, en mode complet (pièges et mutants avec leur contrôle, docker). Les pièges et
   mutants sont répartis selon un budget de durée estimé pour chacun (`BUDGET_*` du script) ; le
@@ -1634,26 +1692,17 @@ socle, S24) ; `github-actions` désactivé côté app (l'appelant est géré par
   plus chargée (environ 51 min estimées en v0.1) : un ajout qui le dépasserait demande une
   tranche de plus. L'inventaire (tests imposés, gardes, asserts) est vérifié par les tests du
   dépôt (`unitaires`). Ces durées sont des estimations, jamais mesurées sur GitHub (§13.5).
-- `verdict` : exige `unitaires`, `publication` et `pieges` en succès, et **exactement l'un** des
-  deux chemins du témoin (`reutilisable` réussi et `temoin` sauté, ou l'inverse) ; une publication
-  inconnue donne rouge.
+- `verdict` : exige `unitaires`, `temoin` et `pieges` en succès.
 
-### 8.6 Porte d'organisation et deployer
+### 8.6 Ce qui a été retiré, et pourquoi
 
-Une PR d'app peut remplacer son appelant et produire un faux « verdict » vert : le dépôt de l'app
-ne peut pas s'en protéger seul. Deux verrous, **bloquants avant la première app**, détaillés dans
-`docs/prerequis-plateforme.md` :
-
-- `.github/workflows/porte.yml` : imposé par une règle d'organisation (« Require workflows to pass
-  before merging »), depuis ce dépôt, au dernier tag. Il lance `cadrage.py --porte --deploy` :
-  appelant publié intact (C05), version de l'app admise, entre `VERSION_MINIMALE` (constante de
-  `cadrage.py`) et la version du socle qui contrôle (C02), et variables de `deploy.json` admises
-  par la source unique du socle (C04). Relever `VERSION_MINIMALE` retire les versions
-  antérieures (correctif de sécurité).
-- Le deployer, avant toute mise en ligne, vérifie sur un SHA exact : `cadrage.py --porte --deploy`,
-  le check `controles / verdict` de ce SHA, et la zone socle contre le socle de la version
-  annoncée (`referentiel.py` puis `socle_check manifeste`). Le Dockerfile utilisé est celui du
-  socle.
+Le workflow réutilisable, la porte d'organisation, l'action `outils`, l'appelant de chaque app et
+dependabot supposaient une organisation GitHub et ses règles (offre Team), et des workflows qui
+tournent dans le dépôt de l'app, où une PR peut les remplacer. Le deployer, qui lance lui-même
+les contrôles avec son socle, ferme ce trou sans eux. Dependabot est retiré : ses PR n'auraient
+personne pour les fusionner (les paquets suivent le socle, S24) ; voir §13.5. Une app posée avec
+un ancien socle perd ces fichiers à sa mise à jour (`poser_socle.py --mise-a-jour` retire les
+fichiers de zone socle absents du nouveau plan) ; d'ici là, C05 la refuse.
 
 ## 9. Amorce (amorce/) : le dépôt « sans code »
 
@@ -1663,9 +1712,8 @@ README.md                ce qu'est ce dépôt et la suite
 docs/besoin.md           gabarit : à quoi sert l'app, pour qui, données, rôles, écrans
 docs/cadrage.toml        réponses aux 5 questions (format ci-dessous)
 .amorce/choisir.py       règle de choix (bibliothèque standard)
-.claude/settings.json    garde (PreToolUse), sandbox, env CLAUDE_CODE_SHELL=/bin/bash
+.claude/settings.json    garde (PreToolUse), permissions, env CLAUDE_CODE_SHELL=/bin/bash
 .claude/hooks/garde.py   lanceur ; règles dans _garde.py : écriture dans docs/ seulement
-.github/workflows/controles.yml   appelant (§8.1)
 .squelette/stack.toml    stack = "amorce"
 .squelette/structure.toml        zones : tout est socle sauf des documents sous docs/
 .squelette/version       version du socle
@@ -1677,25 +1725,27 @@ La garde de l'amorce refuse toute écriture hors `docs/` (`.md` et `cadrage.toml
 appartiennent au même sous-langage de bash que dans une app (§11, même lecteur au caractère
 près), sans heredoc (le message de commit tient sur une ligne) ; programmes en liste fermée :
 lecture, `rm` dans `docs/`, git sans forcer ni viser `main`, `make proposer`,
-`python3 .amorce/choisir.py`, `gh pr`. git a une spec d'options par sous-commande (`status`,
+`python3 .amorce/choisir.py`, `gh pr` (création, lecture, contrôles, `merge --squash`). git a une
+spec d'options par sous-commande (`status`,
 `log`, `show`, `diff`, `shortlog`, `blame`, `rev-parse`, `ls-files`, `describe`…) : une option
 n'y prend une valeur séparée que si git l'exige (sinon collée seulement : `--pretty=…`, `-U3`),
 et ni `--output` ni `-o` ne passent (un `-o` groupé, `git ls-files -co`, reçoit le même message,
 qui donne `git ls-files --others`). Avant toute action, lectures comprises (le matcher de
 `.claude/settings.json` inclut `Read|Glob|Grep`), un fichier de consignes de Claude hors de sa
 place (`docs/sous/CLAUDE.md`…) ou un lien symbolique vers un dossier hors de l'amorce bloque
-tout : la personne le supprime (`!rm <lien>`, sans « / » final). `Read`, `Glob` et `Grep` ne
-visent ni `.git/`, ni un fichier de consignes hors de sa place, ni un chemin qui passe par un
+tout, sauf sa suppression par Claude (`rm <chemin>`, un lien sans « / » final). `Read`, `Glob`
+et `Grep` ne visent ni `.git/`, ni un fichier de consignes hors de sa place, ni un chemin qui
+passe par un
 lien symbolique (le refus donne le vrai chemin). Avant chaque commande, elle
 vérifie `.git` : un `.git` qui n'est pas un dossier ordinaire, un `commondir`, `gitdir`,
 `config.worktree` ou `objects/info/alternates`, un distant à l'ancienne (`.git/remotes/`,
 `.git/branches/` non vide), un crochet actif ou un réglage git hors d'une liste sûre (qui admet
 les annotations de `gh`, de VS Code et de GitLens, jamais `remote.<d>.uploadpack`, `receivepack`
-ou `vcs`) bloquent toute commande, et Claude dit à la personne de ne rien taper (ni `!git push`, ni
-`!gh pr create`) avant qu'un dev ait regardé. Raison : l'amorce n'a ni `make verifier` ni
-contrôle de début de session. La sandbox met la zone socle et `.git/` sensibles en lecture seule
-(mêmes entrées que l'app, `.git/remotes` et `.git/branches` comprises, §11) ; le Makefile coupe
-les règles et variables implicites de make, comme celui de l'app.
+ou `vcs`) bloquent toute commande, et Claude ne pousse rien avant qu'un dev ait regardé.
+Raison : l'amorce n'a ni `make verifier` ni contrôle de début de session. Le Makefile coupe les
+règles et variables implicites de make, comme celui de l'app. Une demande de fusion de l'amorce
+passe la porte et l'étape `statique` du deployer (C03 si elle contient du code) ; verte, Claude
+la fusionne si la personne a dit que c'est prêt, puis un dev pose le socle.
 
 `docs/cadrage.toml` :
 ```toml
@@ -1820,8 +1870,8 @@ Scripts du dépôt : bibliothèque standard de Python 3.13 seulement (plus socle
   profondeur : S14 et `test_portee`), rôle exigé mais non déclaré (109, démarrage refusé),
   journal commun écrit à la décision d'un valideur (110, refus au flush vu par `test_saisies`),
   portée remplacée par `.params()` (111, en profondeur : S14 et parcours des pages GET), route
-  `PUT` (112, en profondeur : S12 et démarrage refusé), rôle élargi par `aussi` à
-  `role:offline_access` (113, en profondeur : S19 et refus au démarrage), deux dépôts en
+  `PUT` (112, en profondeur : S12 et démarrage refusé), rôle donné à tout un domaine
+  (`personnes=("@temoin.test",)`, 113, en profondeur : S19 et refus au démarrage), deux dépôts en
   désaccord sur un modèle (114), `recharger_base` dans `deploy.json` (115, en profondeur : S22
   et refus au démarrage), `proprietaire` avec une valeur par défaut dans une migration (116,
   barrière des migrations), synthèse calculée par `len(depot.lister())` (117, `TropDeLignes`
@@ -1886,17 +1936,16 @@ Scripts du dépôt : bibliothèque standard de Python 3.13 seulement (plus socle
   `--preparer-temoin DIR` (témoin et son verrou, pour la CI). Les deux processus pytest tournent
   avec `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`, comme en CI. Code 1 si le témoin est en défaut, si un
   piège passe ou si un mutant survit.
-- `scripts/publier.py --version X.Y.Z [--organisation ORG] [--date AAAA-MM-JJ]` : écrit `VERSION`,
-  la constante de socle_check, les références `@vX.Y.Z` de tous les YAML des dossiers `.github`
-  qui citent le socle (appelants, réutilisable, porte…), et date la section « Non publié » du
-  CHANGELOG. La version demandée et `VERSION` suivent le motif de `cadrage.py` : X.Y.Z, sans
-  zéro de tête ni espace (`00.3.0` est refusée ici plutôt que par la CI de chaque app).
-  L'organisation est celle que citent déjà les références (une seule) ; `--organisation`
-  la change partout, conditions `github.repository` comprises. Rejouable : relancé avec la même
-  version après une publication complète ou interrompue, il termine ce qui manque (« déjà
-  préparée »). Une version déjà datée n'accepte plus de changement, ni d'organisation : il faut
-  une version postérieure. Refuse tant que `temoins/python/uv.lock` manque ou ne suit pas son
-  `pyproject.toml`. Ne crée jamais de tag (un dev, règle de tags).
+- `scripts/publier.py --version X.Y.Z [--date AAAA-MM-JJ]` : écrit `VERSION`, la constante de
+  socle_check, et date la section « Non publié » du CHANGELOG. La version demandée et `VERSION`
+  suivent le motif de `cadrage.py` : X.Y.Z, sans zéro de tête ni espace (`00.3.0` est refusée
+  ici plutôt qu'au contrôle de chaque app). Aucune référence à une organisation ni à un
+  workflow : le deployer contrôle avec le socle de son dépôt, et chaque app posée monte ensuite
+  par `poser_socle.py --mise-a-jour` (le cadrage n'admet que la version du socle qui contrôle).
+  Rejouable : relancé avec la même version après une publication complète ou interrompue, il
+  termine ce qui manque (« déjà préparée »). Une version déjà datée n'accepte plus de
+  changement : il faut une version postérieure. Refuse tant que `temoins/python/uv.lock` manque
+  ou ne suit pas son `pyproject.toml`. Ne crée jamais de tag.
 - `python/scripts/nouvelle_page.py <r> [--classe Nom | --modele Nom | --sans-table 1]` (zone
   socle de l'app, `make page nom=<r> [classe=<Nom> | modele=<Classe> | sans_table=1]`) : trois
   sortes de page, sur le modèle du témoin, à 70 % des seuils. Page complète (défaut ; `classe=`
@@ -1965,17 +2014,18 @@ Scripts du dépôt : bibliothèque standard de Python 3.13 seulement (plus socle
 
 ## 11. Session de Claude dans une app (zone socle)
 
-La sandbox de Claude Code et les réglages gérés de la machine protègent le poste ; les hooks
-guident et refusent tôt (décision 4). Ce que l'admin des machines doit poser (réglages gérés avec
-`allowManagedHooksOnly`, qui coupe aussi les hooks du projet : les quatre hooks sont donc
-redéclarés, avec le même matcher que l'app) est dans `docs/sessions-claude.md`. Plateforme
-recommandée : Linux, compte dédié.
+Les hooks guident et refusent tôt ; la porte du deployer garantit (décision 4). La personne
+travaille depuis le navigateur (claude.ai/code), l'application de bureau (Mac, Windows) ou un
+terminal ; aucun poste n'est réglé par un admin. Ce que le socle pose, et ce qui reste hors
+d'atteinte : `docs/sessions-claude.md`.
 
 - `CLAUDE.md` : court ; où va chaque chose ; `make page` ; liste blanche des imports et skill
-  `hors-cadre` ; ne jamais faire taire un contrôle ; zone socle intouchable ; 403 → Keycloak,
-  sauf le 403 d'une écriture d'objet commun, qui se règle par `ecrire_commun` dans le dépôt ;
-  mise en ligne = PR verte puis clic du gestionnaire ; commandes que la personne tape avec « ! »,
-  et aucune tant que `.git` est signalé abîmé ; options de git collées, pas de `curl` ; une
+  `hors-cadre` ; ne jamais faire taire un contrôle ; zone socle intouchable ; 403 → e-mail
+  ajouté dans `app/acces.py` par une PR, sauf le 403 d'une écriture d'objet commun, qui se règle par `ecrire_commun` dans le dépôt ;
+  mise en ligne quand la personne dit que c'est prêt (branche, PR, « socle / contrôles » attendu
+  et corrigé jusqu'au vert, `gh pr merge --squash --delete-branch`) ; aucune commande à faire
+  taper à la personne, et rien de poussé tant que `.git` est signalé abîmé ; options de git
+  collées, pas de `curl` ; une
   écriture de `make page` interrompue (message, ou dossier `.page-en-cours/`) se termine en
   relançant la même commande ; options de lecture de `uv run pytest` ; app neuve (`uv.lock`
   absent) ou dépendance changée : `make verrou`, puis `make verifier`.
@@ -1987,24 +2037,21 @@ recommandée : Linux, compte dédié.
   - `permissions` : `disableBypassPermissionsMode`, refus indicatifs (zone socle, fichiers de
     consignes, `git push --force` ou vers `main`, `--no-verify`, `git -c`, `pip install`, lecture
     de `.env`) ;
-  - `sandbox` : activée, `failIfUnavailable`, `allowUnsandboxedCommands: false` ; en lecture
-    seule : zone socle, `GNUmakefile`, `makefile`, fichiers de consignes, `.git/hooks`,
-    `.git/config`, `.git/info`, `.git/modules`, `.git/worktrees`, et ce qui ferait lire à git un
-    autre dossier, d'autres objets ou un autre distant (`.git/commondir`, `.git/gitdir`,
-    `.git/config.worktree`, `.git/objects/info`, `.git/remotes`, `.git/branches`) ; aucun
-    `allowWrite` hors de l'app. Écart voulu : `refs`, `objects` et
-    `index` restent inscriptibles, sinon un `git commit` demanderait « ! » à chaque fois ;
-  - hooks ci-dessous, lancés en `python3 -I -B -S`.
+  - aucune `sandbox` ni aucun réglage de la machine supposés : les sessions tournent dans le
+    navigateur, l'application de bureau ou un terminal (docs/sessions-claude.md) ;
+  - hooks ci-dessous, lancés en `python3 -I -B -S`, sans `onFailure` : un hook qui ne peut pas
+    tourner ne bloque pas la session.
 - `.claude/hooks/garde.py` (PreToolUse,
-  `Read|Glob|Grep|Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell`, `onFailure: "block"`,
-  délai 60 s) refuse avant qu'elle ait lieu :
+  `Read|Glob|Grep|Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell`, délai 60 s) refuse avant
+  qu'elle ait lieu :
   - l'écriture en zone socle, hors liste fermée, hors de l'app, à travers un lien, dans un fichier
     de consignes de Claude, d'une configuration locale ou d'un contenu avec échappatoire ;
   - toute action, lecture comprise, tant qu'un fichier de consignes de Claude est apparu hors de
     sa place (`app/pages/CLAUDE.md`…, y compris sous `.venv/` et `.cache/`, que git ignore), ou
     qu'un lien symbolique mène à un dossier hors de l'app : Claude chargerait ces consignes, ou
-    celles du dossier visé ; la personne supprime d'abord le fichier ou le lien (`rm <chemin>`,
-    sans « / » final). Les liens rangés dans `.venv/` et `.cache/` ne sont pas signalés (uv y
+    celles du dossier visé. Seule commande admise d'ici là : `rm` (`-r`, `-f`) des chemins
+    signalés, écrits en toutes lettres, sans « / » final ; Claude la lance lui-même et le dit à
+    la personne. Les liens rangés dans `.venv/` et `.cache/` ne sont pas signalés (uv y
     écrit les siens, `lib64 -> lib`, cache, parfois en chemin absolu) ; `.venv` ou `.cache`
     eux-mêmes, s'ils sont des liens, le sont ;
   - une lecture (`Read`, `Glob`, `Grep`) sous `.git/` (lien résolu, casse ignorée), d'un fichier
@@ -2012,8 +2059,8 @@ recommandée : Linux, compte dédié.
     écrit différent du chemin réel ; le refus donne le vrai chemin) ;
   - toute commande tant que `.git` a un crochet actif, un réglage qui fait exécuter un programme
     ou un détour (`objects/info/alternates`, `remotes/`, `branches/` non vide, `commondir`,
-    `gitdir`, `.git` lien symbolique) : l'état est revérifié avant chaque commande, et Claude dit
-    à la personne de ne taper aucune commande « ! » avant qu'un dev ait regardé ;
+    `gitdir`, `.git` lien symbolique) : l'état est revérifié avant chaque commande, et Claude ne
+    pousse rien avant qu'un dev ait regardé ;
   - toute commande qui sort d'un **sous-langage de bash** assez petit pour que bash ne puisse pas
     le lire autrement que la garde. La garde n'imite pas bash : elle vérifie l'appartenance à ce
     sous-langage et refuse le reste, avec la forme admise. Une ligne ; des mots faits de
@@ -2039,7 +2086,12 @@ recommandée : Linux, compte dédié.
     `-p`, `-o`, `-c`, `--junitxml`, `--basetemp`, `--rootdir`, `--log-file`, ni une valeur
     séparée qui commence par « - », que pytest lirait comme un `-p`) ; une
     commande n'écrit que là où Write le pourrait ; ni poussée forcée ou vers `main`, ni
-    `--no-verify`, ni changement de la configuration git, ni `pip install`. Une option n'est lue
+    `--no-verify`, ni changement de la configuration git, ni `pip install`. Mise en ligne :
+    `git push -u origin <branche>` et `git push` seul (hors de `main`, `push.default` à `simple`
+    ou `current`) ; de gh, `pr create|view|list|status|checks|diff|comment`,
+    `pr merge [<n>] --squash [--delete-branch]`, `repo view`, `auth status`, options en liste
+    fermée ; tout autre gh est refusé (`api`, `repo delete`, `secret`, `variable`, `workflow`,
+    `release`, `run`, `pr edit`, `pr merge --admin`…). Une option n'est lue
     avec une valeur séparée que si le programme exige une valeur : git a une spec par
     sous-commande, où `--pretty`, `--format`, `--abbrev`, `--unified` et `-U` ne prennent qu'une
     valeur collée, et tout mot qui commence par `--output`, ou qui vaut `-o`, est refusé avant
@@ -2057,10 +2109,12 @@ recommandée : Linux, compte dédié.
     du fichier de sortie ; une page se vérifie par un test de `tests/pages` ou se regarde par
     `make essayer`.
   Les zones viennent de socle_check. Le lecteur des commandes est commun avec l'amorce, au
-  caractère près. **Échoue fermé** : le lanceur pose le refus avant tout ; panne, Python trop
-  ancien ou délai interne (50 s) dépassé = code 2. `onFailure: "block"` existe dans Claude Code ;
-  les lanceurs n'en dépendent pas. Si `python3` manque, seule la sandbox protège. Liste
-  détaillée : docstring de `_garde.py`.
+  caractère près. Un refus de ses règles est un refus (code 2). **Une panne laisse passer** : le
+  lanceur pose sa sortie avant tout ; erreur imprévue, Python trop ancien ou délai interne (50 s)
+  dépassé = code 0 et un `systemMessage` qui prévient la personne. Raison : une garde absente ne
+  doit pas rendre la session inutilisable, et la porte du deployer reste la garantie. Si
+  `python3` manque, Claude Code affiche l'erreur du hook et continue. Liste détaillée :
+  docstring de `_garde.py`.
 - `.claude/hooks/apres_ecriture.py` (PostToolUse, `Edit|Write|MultiEdit|Bash`) : `socle_check
   verifier --fichiers <fichier> --format json` ; bloquant → renvoyé à Claude ; > 80 % d'un seuil →
   avertissement ; `ruff format` et `ruff check` sur un fichier Python métier si ruff est là. Après
@@ -2105,11 +2159,14 @@ recommandée : Linux, compte dédié.
   - `verifier` : état de la session, socle_check, puis, si uv est là : ruff, ruff format, mypy,
     lint-imports (comme la CI), puis pytest en deux processus comme la CI (`tests/socle`, puis
     `--ignore=tests/socle tests`), avec `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1` et
-    `-p no:cacheprovider`. La CI fait foi ;
+    `-p no:cacheprovider`. Les contrôles du deployer font foi ;
   - `essayer` (`$(PYTHON) -I -B scripts/essayer.py` : migrations par `scripts/migrer.py`, comme
     `make migration` ; l'app sur 127.0.0.1:8081, un relais sur 8080 qui efface puis pose
-    l'identité d'essai depuis `email=` et `roles=` ; `ESSAI_EMAIL` et `ESSAI_ROLES`, posés par
-    la personne dans son terminal, restent lus ; exclu de l'image). Chaque variable obligatoire
+    l'identité d'essai depuis `email=` (seul `X-Auth-Request-Email` : les rôles sont ceux que
+    `app/acces.py` donne à cette adresse, affichés au lancement) ; `ESSAI_EMAIL`, posé par la
+    personne dans son terminal, reste lu ; `roles=` et `ESSAI_ROLES` sont refusés avec la marche
+    à suivre (essayer une adresse listée pour ce rôle), aucun rôle ne s'ajoute hors de
+    `app/acces.py` ; exclu de l'image). Chaque variable obligatoire
     de `deploy.json` absente de l'environnement reçoit, dans l'app seule, la valeur fictive
     `valeur-factice-d-essai` (noms admis par la source unique, liste affichée) ; une vraie valeur
     se pose dans le terminal avant `make essayer` ;
@@ -2120,10 +2177,10 @@ recommandée : Linux, compte dédié.
     d'abord, puis `uv lock --no-config --no-build` : aucun paquet construit ; sans `uv.lock`,
     `make verifier` s'arrête et renvoie à `make verrou`), `formater` (code métier seulement),
     `demande-dev sujet="…"` (`docs/demandes-dev.md`) ;
-  - `remettre fichier=<chemin>` : si la sandbox empêche l'écriture, la personne tape elle-même
-    `!make -r -R -C <app> -f Makefile remettre fichier=<chemin>` ; `-f Makefile` pour que make ne
-    lise jamais un `GNUmakefile` ou un `makefile` posé par la session, `-r -R` pour qu'aucune
-    règle ni variable implicite ne joue, même sous make 3.81.
+  - `remettre fichier=<chemin>` : lancé par Claude ; ne remet que la version dont l'empreinte
+    est celle du manifeste du socle, prise dans git ; un fichier ajouté en zone socle est
+    retiré ; si l'écriture est refusée (droits du poste), ou si git n'a pas la bonne version, la
+    commande demande un dev (`make demande-dev`), jamais une commande à taper.
 
 Ces Makefiles n'ont tourné que sous les tests du dépôt, qui extraient leurs recettes : GNU make
 était absent du poste de développement (§13).
@@ -2132,16 +2189,16 @@ Ces Makefiles n'ont tourné que sous les tests du dépôt, qui extraient leurs r
 
 Next.js (l'amorce propose Python pour tous) ; jscpd, stylelint et ESLint (outillage Node
 verrouillé) ; Playwright, temps, mémoire et rafale sur 10 000 à 50 000 lignes ; mesures dans le
-conteneur ; image N-1 sur base migrée ; osv-scanner ; captures ; mise en ligne et fusion
-automatiques ; bouton « Valider » du tableau (un dev pose le socle à la main) ; tâches planifiées
-(`@tache`) ; brouillon de formulaire ; SSE ; hachages des outils de CI ; empreintes du verrou
-comparées à celles de PyPI ; règle de sandbox pour empêcher (et non seulement signaler) un fichier
-de consignes écrit par le code de l'app dans un sous-dossier. Les fermetures prévues des limites
-connues sont dites avec chacune, au §13.
+conteneur ; image N-1 sur base migrée ; osv-scanner ; captures ; bouton « Valider » du tableau
+(un dev pose le socle à la main) ; tâches planifiées (`@tache`) ; brouillon de formulaire ; SSE ;
+hachages des outils de CI ; empreintes du verrou comparées à celles de PyPI ; montée automatique
+des apps posées à chaque publication du socle. Les fermetures prévues des limites connues sont
+dites avec chacune, au §13.
 
-**Pas hors v0.1, mais hors de ce dépôt et bloquant avant la première app** : la porte
-d'organisation, la vérification par le deployer (§8.6, `docs/prerequis-plateforme.md`) et les
-réglages gérés des machines de session (`docs/sessions-claude.md`).
+**Pas hors v0.1, mais hors de ce dépôt et bloquant avant la première app** : le workflow du
+deployer qui lance la porte et les quatre étapes sur chaque PR d'une app posée sur le socle, pose
+« socle / contrôles » et le commentaire, puis refait les contrôles sur le commit fusionné avant
+la mise en ligne (§8, `docs/prerequis-plateforme.md`).
 
 ## 13. Limites connues
 
@@ -2151,9 +2208,10 @@ socle_check, CI, garde), et deux nouvelles sessions de Claude ont été simulée
 pilotes réalistes (demandes d'achat avec devis, budgets et synthèses ; suivi de chantier). Pour
 chaque classe : ce qui passe, ce qu'il faut pour y arriver, et la couche qui le rattrape s'il y
 en a une. « **Exprès** » : il faut du code écrit pour contourner (le cas d'une injection de
-prompt). « **Maladresse** » : un Claude de bonne foi peut l'écrire. Pour le pilote, la revue
-humaine à la fusion est une couche à part entière ; ce qu'elle doit regarder est listé au
-§13.8.
+prompt). « **Maladresse** » : un Claude de bonne foi peut l'écrire. Aucune revue humaine
+n'attend la fusion : le Claude de l'app fusionne une PR verte quand la personne dit que c'est
+prêt. Ce qu'un dev gagne à relire après coup est listé au §13.8 ; ce que seule une relecture
+rattrape y est dit « Rattrapé : la revue ».
 
 Bilan. À l'exécution, lire ou modifier directement les données d'une autre personne est fermé
 pour toutes les formes de requête connues, et chaque instruction d'une migration est jugée sur
@@ -2285,22 +2343,35 @@ CHECK dans une migration, `usefixtures`, cellules Excel. Restent les impasses du
   Ce que uv écrit vraiment là, et que `Glob` et `Grep` de Claude Code suivent les liens, n'est
   pas vérifié (uv absent du poste de développement). *Exprès* pour le premier point.
 - **Verrou de l'app.** L'assemblage ne pose pas `uv.lock` : une app neuve fait d'abord `make
-  verrou`. Que `uv lock --no-config --no-build` aboutisse sur les paquets épinglés, et que la
-  sandbox de la session laisse uv joindre `pypi.org`, n'est pas vérifié (uv absent du poste de
-  développement).
+  verrou`. Que `uv lock --no-config --no-build` aboutisse sur les paquets épinglés depuis une
+  session du navigateur ou de l'application de bureau (accès à `pypi.org`) n'est pas vérifié.
+- **Garde en panne, garde absente.** Une panne de la garde (erreur imprévue sur une entrée,
+  Python trop ancien, délai dépassé) laisse passer l'action, avec un message à la personne ; sans
+  `python3` (poste Windows sans Python), aucun hook ne tourne. Une entrée qui ferait planter les
+  règles passerait donc sans vérification. *Exprès.* Rattrapé : la porte du deployer pour tout
+  ce qui part en ligne ; rien pour le poste lui-même (commandes lancées sur la machine de la
+  personne).
+- **Mise en ligne par Claude.** Claude pousse, ouvre la PR et la fusionne une fois verte, si la
+  personne a dit que c'est prêt : rien n'empêche une session de fusionner sans cet accord (la
+  garde ne voit pas la conversation). *Maladresse.* Rattrapé : les contrôles du deployer, sur la
+  PR puis sur le commit fusionné ; la personne qui gère l'app est prévenue de chaque mise en
+  ligne. `gh pr merge` n'est admis qu'en `--squash` ; la garde ne lit pas l'état des contrôles
+  avant la fusion (gh refuse une PR en conflit, pas une PR rouge si le dépôt n'a pas de règle de
+  branche) : c'est la seconde passe du deployer, sur le commit fusionné, qui empêche une PR
+  rouge fusionnée de partir en ligne.
 - **Refus en trop qui arrêtent une commande ou la session.** Une clé git d'un éditeur hors de la
   liste sûre bloque encore toutes les commandes (le message donne `git config --unset <clé>`).
   *Maladresse* ; blocage.
 - **Options écrites à la main.** Seul git a un test différentiel contre le vrai programme ; les
   options admises de `grep`, `sort`, `tree`, `gh`, `pytest`… sont relues à la main.
-- **Hors de portée des hooks.** Une commande que la personne tape avec « ! » échappe à tous les
-  hooks : seuls les consignes et les signaux de début et de fin de tour la protègent. Une
+- **Hors de portée des hooks.** Un `.claude/settings.local.json` ou un réglage utilisateur peut
+  couper les hooks : signalé au début de la session et par `make verifier`, pas empêché. Une
   commande admise lancée en arrière-plan (`run_in_background`) peut écrire un fichier de
-  consignes que la garde ne voit qu'à l'outil suivant ; seule une règle de sandbox l'empêcherait.
-  Que `denyWrite` s'applique à un chemin encore absent (`.git/remotes`…) dépend de Claude Code.
-  Les hooks ne sont pas dans la section `[gardes]` de l'inventaire : leurs refus sont prouvés
-  par `tests/test_hooks.py` et par des mutants essayés à la main.
-- **`make page`.** Sur un système de fichiers sans `flock` (ou une sandbox qui le refuse),
+  consignes que la garde ne voit qu'à l'outil suivant. Ce qu'écrit le code des tests métier
+  (`.git/`, réglages de la personne) n'est vu qu'après coup. Les hooks ne sont pas dans la
+  section `[gardes]` de l'inventaire : leurs refus sont prouvés par `tests/test_hooks.py` et par
+  des mutants essayés à la main.
+- **`make page`.** Sur un système de fichiers sans `flock`,
   `make page` tourne sans verrou. Chaque lancement écrit ses copies dans son propre dossier
   (`.page-en-cours/copies-…/`) et ne renomme que les siennes : deux pages ne sont jamais
   mêlées ; celui qui constate l'autre s'arrête (code 2, ce qu'il avait écrit est retiré). Restent
@@ -2318,9 +2389,9 @@ CHECK dans une migration, `usefixtures`, cellules Excel. Restent les impasses du
   peuvent ne rien dire du métier. Une page complète crée toujours un `ModeleProprietaire` (pas
   d'option pour un modèle commun : décision reportée). *Maladresse* ; l'état reste récupérable
   en relançant la même commande. Consigne à la personne : un seul `make page` à la fois.
-- **GNU make.** Les Makefiles de l'app et de l'amorce, et la commande `!make -r -R …`, n'ont
-  jamais tourné sous un vrai GNU make (ni sous make 3.81 de macOS) : seulement par extraction de
-  leurs recettes dans les tests du dépôt.
+- **GNU make.** Les Makefiles de l'app et de l'amorce n'ont jamais tourné sous un vrai GNU make
+  (ni sous make 3.81 de macOS) : seulement par extraction de leurs recettes dans les tests du
+  dépôt.
 
 ### 13.5 CI et pièges (§8, §10)
 
@@ -2344,9 +2415,22 @@ CHECK dans une migration, `usefixtures`, cellules Excel. Restent les impasses du
   fichiers de surcouche d'une version antérieure, sans effet sur ce qu'ils prouvent ; à
   nettoyer.
 - **Jamais lancés ici.** Le mode complet de `essayer_pieges.py` (docker, contrôle du mutant
-  compris, tranches), l'étape `execution`, l'image finale qui porte `variables_reservees.toml`
-  et les codes B.. de la boîte noire n'ont tourné que dans leur équivalent local (`--local`, et
-  la boîte noire contre uvicorn). La CI du socle n'a jamais tourné sur GitHub.
+  compris, tranches), les étapes `tests` et `execution` de `controler.sh`, l'image finale qui
+  porte `variables_reservees.toml` et les codes B.. de la boîte noire n'ont tourné que dans leur
+  équivalent local (`--local`, et la boîte noire contre uvicorn). La CI du socle n'a jamais
+  tourné sur GitHub, et le workflow du deployer qui lance ces contrôles n'existe pas encore.
+- **Une seule version admise.** Le deployer contrôle avec un seul socle : une app dont
+  `.squelette/version` diffère est rouge (C02) jusqu'à sa mise à jour par un dev
+  (`poser_socle.py --mise-a-jour`). À chaque publication, toutes les apps posées sont à monter.
+- **Plus de dependabot.** Retiré avec les workflows d'app : ses PR n'auraient personne pour les
+  fusionner, et les paquets de l'app suivent les épingles du socle (S24). Les failles des
+  dépendances ne sont donc signalées par rien tant qu'osv-scanner n'est pas là (§12) ; une
+  épingle se relève dans le socle, puis à la mise à jour des apps.
+- **Résumé posté sur la PR.** `SOCLE_RESUME` reprend la fin de la sortie des contrôles,
+  nettoyée et dans un bloc de code ; un nom de fichier, un nom de test ou un message d'erreur de
+  l'app y figure tel quel. Le deployer le poste tel quel : un texte écrit par la session y est
+  lu par le Claude de l'app comme la raison du rouge. *Exprès.* Rattrapé : rien n'y change le
+  verdict, que seul le deployer pose.
 
 ### 13.6 Bonne foi : impasses et consignes muettes
 
@@ -2384,15 +2468,17 @@ une personne qui ne code pas ne peut pas guider Claude hors d'elles. Toutes sont
 
 ### 13.7 Hors de ce dépôt
 
-Bloquants avant la première app : la porte d'organisation et la vérification par le deployer
-(`docs/prerequis-plateforme.md`), les réglages gérés des machines de session, sandbox gérée et
-`allowManagedHooksOnly` compris (`docs/sessions-claude.md`), le verrou `temoins/python/uv.lock`,
-les hachages de `outillage/requirements-outils.txt`, un premier passage vert du mode complet de
-la CI du socle sur GitHub et la mesure des tranches du job `pieges`. Consigne à la personne :
-ne taper que `!git push -u origin <branche>` et `!gh pr create --fill`, et aucune commande
-« ! » quand Claude signale `.git`.
+Bloquants avant la première app : le workflow du deployer qui lance la porte et les quatre
+étapes sur chaque PR d'une app posée sur le socle, puis sur le commit fusionné avant la mise en
+ligne (`docs/prerequis-plateforme.md`), le verrou `temoins/python/uv.lock`, les hachages de
+`outillage/requirements-outils.txt`, un premier passage vert du mode complet de la CI du socle
+sur GitHub et la mesure des tranches du job `pieges`. Aucun réglage de poste n'est demandé
+(`docs/sessions-claude.md`).
 
-### 13.8 À regarder à la revue d'une PR d'app
+### 13.8 À regarder en relisant après coup une PR d'app
+
+Facultatif : la PR est déjà fusionnée et en ligne quand un dev la relit. Ce qui suit est ce que
+les contrôles ne voient pas.
 
 - chaque fichier de `migrations/versions/` retouché à la main, en entier : tout code Python qui
   n'est pas une opération d'alembic, tout nom qui mène à la connexion (S11 les refuse ; la revue

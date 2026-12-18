@@ -105,8 +105,8 @@ Modes :
      échouent alors sont listés, l'exemption est à remplacer par un mutant. --garde restreint
      le balayage. Code 1 si une exemption est vue par un test imposé.
    - --preparer-temoin DIR : assemble seulement le témoin dans DIR, avec son uv.lock (utilisé par
-     la CI du socle : réutilisable en mode socle, ou job « temoin » quand la version qu'il cite
-     n'est pas encore publiée).
+     le job « temoin » de la CI du socle, qui lui passe la porte et les étapes de controler.sh
+     comme le deployer).
 Les deux processus pytest tournent avec PYTEST_DISABLE_PLUGIN_AUTOLOAD=1, comme en CI.
 
 uv.lock : l'image de l'app s'installe depuis ce verrou. Tant que temoins/python/uv.lock n'est pas
@@ -1592,6 +1592,7 @@ MOTEUR_DE_LECTURE = GET_N_ECRIT + "test_le_moteur_de_lecture_refuse_d_ecrire"
 MATRICE = IMPOSES + "test_roles.py::test_matrice_des_roles"
 PARCOURS = "tests/socle/parcours.py"
 IDENTITE = "socle/identite.py"
+ROLES = "socle/roles.py"
 PORTEE = "socle/portee.py"
 APP = "socle/app.py"
 FIGER = "socle/figer.py"
@@ -1610,12 +1611,13 @@ for pragma in PRAGMAS:
     connexion.execute(pragma)
 if cles_etrangeres:
     connexion.execute("PRAGMA foreign_keys=ON")"""
-# Ligne de socle.identite.lire qui accorde les rôles de l'app (casse, « aussi ») : les mutants
-# d'identité la changent par Substitution, le reste de lire() tel quel.
-ROLES_DE_L_APP = 'if f"{prefixe}{nom}" in bruts or role.aussi & bruts'
-ADMIN_PAR_LES_GROUPES = (
-    'admin = f"role:{role_admin}" in bruts or f"{prefixe}{NOM_RESERVE}" in bruts'
+# Lignes de socle.identite.lire qui accordent les rôles de l'app (e-mails de app/acces.py) et
+# l'admin (groupe Keycloak de la plateforme, ou admins= de app/acces.py) : les mutants
+# d'identité les changent par Substitution, le reste de lire() tel quel.
+ROLES_DE_L_APP = (
+    "roles_app = frozenset(nom for nom, role in roles.items() if email in role.personnes)"
 )
+ADMIN_PAR_LES_GROUPES = 'admin = f"role:{role_admin}" in bruts or email in roles.admins'
 
 # Chaque test imposé a son mutant, son piège ou une exemption écrite (pieges/python/
 # INVENTAIRE.toml, vérifié par tests/test_pieges.py). Deux familles de mutants :
@@ -2258,11 +2260,11 @@ MUTANTS = (
         (Mutation(IDENTITE, "_groupes", "return frozenset(entetes.getlist(ENTETE_GROUPES))"),),
         (
             _vu("test_identite.py", "test_groupes_sur_lignes_et_virgules",
-                "assert frozenset({'valideur'}) == "),
+                "Admin de la plateforme non lu dans une liste de groupes"),
             _vu("test_identite.py", "test_au_plus_500_groupes_lus",
-                "assert frozenset({'valideur'}) == frozenset()"),
+                "Groupe lu après les 500 premiers"),
             _vu("test_identite.py", "test_groupes_de_plus_de_200_caracteres_ignores",
-                "= frozenset({'long'})"),
+                "Groupe de plus de 200 caractères lu"),
         ),
     ),
     Mutant(
@@ -2294,12 +2296,12 @@ MUTANTS = (
         ),
         (
             _vu("test_identite.py", "test_faux_admins_refuses",
-                "Groupes qui donnent l'admin à tort"),
+                "Groupes ou e-mails qui donnent l'admin à tort"),
         ),
     ),
     Mutant(
         "admin-de-l-app-ignore",
-        "l'admin de l'app (role:app-<nom>:admin) n'est plus reconnu",
+        "l'admin de l'app (admins= de app/acces.py) n'est plus reconnu",
         (
             Substitution(
                 IDENTITE, "lire", ADMIN_PAR_LES_GROUPES, 'admin = f"role:{role_admin}" in bruts'
@@ -2307,34 +2309,89 @@ MUTANTS = (
         ),
         (
             _vu("test_identite.py", "test_admin_de_la_plateforme_et_de_l_app",
-                "role:app-mon-app:admin"),
-            f"{MATRICE} [admin de l'app] -> 403, accès",
+                "Admins (Keycloak, ou admins= de app/acces.py) non admis"),
+            f"{MATRICE} Matrice des rôles non respectée",
         ),
     ),
     Mutant(
-        "roles-sans-casse",
-        "un rôle de l'app est reconnu quelle que soit sa casse",
+        "personnes-ignorees",
+        "les personnes listées dans app/acces.py n'ont plus leur rôle",
+        (Substitution(IDENTITE, "lire", ROLES_DE_L_APP, "roles_app = frozenset[str]()"),),
+        (
+            _vu("test_identite.py", "test_role_de_l_app",
+                "assert frozenset() == frozenset({'valideur'})"),
+            f"{MATRICE} Matrice des rôles non respectée",
+        ),
+    ),
+    Mutant(
+        "roles-par-domaine",
+        "un rôle de l'app est donné à toute adresse du domaine d'une personne listée",
         (
             Substitution(
                 IDENTITE,
                 "lire",
                 ROLES_DE_L_APP,
-                'if f"{prefixe}{nom}" in {g.lower() for g in bruts} or role.aussi & bruts',
+                "roles_app = frozenset(nom for nom, role in roles.items() if any(email.endswith("
+                'p[p.index("@"):]) for p in role.personnes))',
             ),
         ),
         (
-            _vu("test_identite.py", "test_casse_autre_app_et_roles_par_defaut_sans_effet",
-                "Groupes qui donnent un droit à tort"),
+            _vu("test_identite.py", "test_e_mails_voisins_sans_effet",
+                "E-mails voisins d'une personne listée qui en ont les droits"),
             f"{MATRICE} Matrice des rôles non respectée",
         ),
     ),
     Mutant(
-        "aussi-ignore",
-        "un rôle Keycloak déclaré dans « aussi » ne donne plus le rôle de l'app",
-        (Substitution(IDENTITE, "lire", ROLES_DE_L_APP, 'if f"{prefixe}{nom}" in bruts'),),
+        "groupes-donnent-les-roles",
+        "un groupe Keycloak au nom d'un rôle de l'app (role:<rôle>, role:app-<nom>:<rôle>) "
+        "donne ce rôle",
         (
-            _vu("test_identite.py", "test_role_donne_aussi_par_un_role_keycloak",
-                "assert frozenset() == frozenset("),
+            Substitution(
+                IDENTITE,
+                "lire",
+                ROLES_DE_L_APP,
+                "roles_app = frozenset(nom for nom, role in roles.items() if email in "
+                'role.personnes or any(g.endswith(f":{nom}") for g in bruts))',
+            ),
+        ),
+        (
+            _vu("test_identite.py", "test_groupes_keycloak_sans_effet",
+                "Groupes Keycloak qui donnent un rôle de l'app"),
+            f"{MATRICE} Matrice des rôles non respectée",
+        ),
+    ),
+    Mutant(
+        "roles-d-essai-hors-essais",
+        "les rôles d'essai posés dans la requête (connecte) valent hors essais, en production",
+        (
+            Substitution(
+                IDENTITE,
+                "personne",
+                "if reglages.essais and isinstance(essai, frozenset):",
+                "if isinstance(essai, frozenset):",
+            ),
+        ),
+        (
+            _vu("test_identite.py", "test_roles_d_essai_seulement_en_essais",
+                "Rôles d'essai pris hors essais"),
+        ),
+    ),
+    Mutant(
+        "emails-declares-libres",
+        "app/acces.py admet n'importe quoi pour un e-mail : forme, doublon, tuple",
+        (Mutation(ROLES, "_emails", "return tuple(valeur) if isinstance(valeur, tuple) else ()"),),
+        (
+            _vu("test_identite.py", "test_emails_declares_verifies",
+                "Déclarations d'e-mails acceptées à tort"),
+        ),
+    ),
+    Mutant(
+        "emails-declares-tels-quels",
+        "un e-mail de app/acces.py garde sa casse et ses espaces : la personne n'a pas son rôle",
+        (Substitution(ROLES, "_emails", "emails.append(email)", "emails.append(str(brut))"),),
+        (
+            _vu("test_identite.py", "test_role_de_l_app",
+                "E-mail listé (en minuscules ou non, dans app/acces.py comme dans l'en-tête)"),
         ),
     ),
     Mutant(

@@ -41,9 +41,8 @@ PREVENIR = (
     "réglé : demande à Claude de corriger, ou à un dev si cela se répète."
 )
 REMETTRE = (
-    "Fichier du socle modifié (S03) : remets-le avec « make remettre fichier=<chemin> » ; si la "
-    "sandbox l'en empêche, la commande affiche la ligne exacte que la personne tape elle-même "
-    "(« !make -r -R -C <app> -f Makefile remettre fichier=<chemin> ») : donne-la telle quelle."
+    "Fichier du socle modifié (S03) : remets-le avec « make remettre fichier=<chemin> » ; les "
+    "contrôles de la plateforme refusent la demande de fusion tant qu'il diffère."
 )
 
 

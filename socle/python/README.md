@@ -5,7 +5,8 @@
 ## Pour qui
 
 - Qui s'en sert, et pour faire quoi.
-- Les rôles de l'app (voir `app/acces.py`) : à demander à la personne qui gère l'app, dans Keycloak.
+- Les rôles de l'app et les personnes qui les ont, par e-mail : `app/acces.py` (un changement
+  passe par une PR, comme le reste du code).
 
 ## Ce que l'app garde
 
@@ -17,4 +18,5 @@
 - Le code métier est dans `app/` ; le dossier `socle/` est fourni par la plateforme et ne se modifie pas.
 - `make verifier` lance les contrôles, `make page nom=…` ajoute une page, `make migration message="…"`
   prépare une évolution de la base.
-- La mise en ligne passe par une demande de fusion verte, puis par le tableau de la plateforme.
+- La mise en ligne passe par une demande de fusion : la plateforme la contrôle ; une fois verte
+  et fusionnée, l'app est en ligne quelques minutes plus tard.

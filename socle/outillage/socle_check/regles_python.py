@@ -269,18 +269,16 @@ FORME_NOM_DE_ROLE = (
     "lettre, sans « _ » ni accent, et jamais « admin » (réservé à la plateforme) : "
     "chefchantier=Role(\"Chef de chantier\"), et exiger(\"chefchantier\") sur la route"
 )
-# À quoi sert aussi= : le rôle de l'app se donne dans Keycloak sous son nom ;
-# aussi= le donne en plus aux personnes qui ont déjà un rôle Keycloak d'ailleurs.
-FORME_AUSSI = (
-    "aussi= est facultatif : il donne ce rôle, en plus, aux personnes qui ont déjà un rôle "
-    "Keycloak existant, écrit « role:<nom> » (compta=Role(\"Comptabilité\", "
-    "aussi=frozenset({\"role:compta\"}))) ; ni e-mail, ni rôle par défaut de Keycloak "
-    "(role:offline_access, role:uma_authorization, role:default-roles-…, role:account:…). Sans "
-    "rôle Keycloak existant à reprendre, n'écris pas aussi= : chaque rôle de l'app se donne "
-    "dans Keycloak sous son propre nom."
-)
-_ROLES_KEYCLOAK_REFUSES = re.compile(
-    r"role:(default-roles-.*|offline_access|uma_authorization|account:.*)"
+# Les rôles de l'app se donnent dans app/acces.py, par e-mail (Keycloak ne dit que qui est
+# connecté) : même forme d'adresse que l'en-tête lu par socle.identite, en minuscules.
+_EMAIL = re.compile(r"[a-z0-9._+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+")
+_EMAIL_MAX = 254
+FORME_PERSONNES = (
+    "les personnes d'un rôle et les admins de l'app se listent par leur adresse e-mail entière, "
+    "écrite en clair, une fois chacune, dans un tuple : valideur=Role(\"Valide les demandes\", "
+    "personnes=(\"paul.martin@entreprise.fr\",)) (la virgule compte pour une seule personne), et "
+    "admins=(\"marie@entreprise.fr\",) dans roles(…) ; jamais un domaine seul ni un motif, ni une "
+    "adresse d'essai (les tests donnent un rôle par connecte(email, \"valideur\"))"
 )
 
 
@@ -2624,10 +2622,6 @@ def _acces(analyse: Analyse) -> Iterator[Constat]:
     chemin = "app/acces.py"
     if chemin not in analyse.cibles or not analyse.existe(chemin):
         return
-    texte = analyse.texte(chemin)
-    for numero, ligne in enumerate(texte.splitlines(), start=1):
-        if "@" in ligne:
-            yield constat("S19", chemin, numero, "« @ » interdit dans app/acces.py (pas d'e-mail).")
     arbre = analyse.arbre(chemin)
     affectations = 0
     for rang, noeud in enumerate(arbre.body):
@@ -2668,6 +2662,9 @@ def _verifier_roles(chemin: str, appel: ast.Call) -> Iterator[Constat]:
         if argument.arg is None:
             yield constat("S19", chemin, ligne, "roles(**…) interdit : nomme chaque rôle.")
             continue
+        if argument.arg == "admins":
+            yield from _verifier_emails(chemin, argument.value, "admins=")
+            continue
         if not _NOM_ROLE.fullmatch(argument.arg) or argument.arg == "admin":
             detail = f"Nom de rôle refusé : « {argument.arg} » : {FORME_NOM_DE_ROLE}."
             yield constat("S19", chemin, ligne, detail)
@@ -2677,47 +2674,41 @@ def _verifier_roles(chemin: str, appel: ast.Call) -> Iterator[Constat]:
 def _verifier_role(chemin: str, valeur: ast.expr) -> Iterator[Constat]:
     ligne = valeur.lineno
     if not (isinstance(valeur, ast.Call) and _appel_de(valeur, "Role")):
-        yield constat("S19", chemin, ligne, "Chaque rôle s'écrit Role(\"description\", aussi=…).")
+        detail = "Chaque rôle s'écrit Role(\"description\", personnes=(\"adresse@…\", …))."
+        yield constat("S19", chemin, ligne, detail)
         return
     textes = [a for a in valeur.args if isinstance(a, ast.Constant) and isinstance(a.value, str)]
     if len(valeur.args) != 1 or len(textes) != 1:
         yield constat("S19", chemin, ligne, "Role() prend une description littérale.")
     for mot_cle in valeur.keywords:
-        if mot_cle.arg != "aussi":
-            yield constat("S19", chemin, ligne, f"Argument « {mot_cle.arg} » refusé dans Role().")
+        if mot_cle.arg != "personnes":
+            detail = f"Argument « {mot_cle.arg} » refusé dans Role() : seul personnes= est admis."
+            yield constat("S19", chemin, ligne, detail)
             continue
-        yield from _verifier_aussi(chemin, mot_cle.value)
+        yield from _verifier_emails(chemin, mot_cle.value, "personnes=")
 
 
 def _appel_de(appel: ast.Call, nom: str) -> bool:
     return isinstance(appel.func, ast.Name) and appel.func.id == nom
 
 
-def _elements_frozenset(valeur: ast.expr) -> list[ast.expr] | None:
-    """Éléments de frozenset(), frozenset({…}) ou frozenset([…]) ; None pour toute autre forme."""
-    if not isinstance(valeur, ast.Call) or not _appel_de(valeur, "frozenset"):
-        return None
-    if valeur.keywords or len(valeur.args) > 1:
-        return None
-    if not valeur.args:
-        return []
-    contenu = valeur.args[0]
-    return list(contenu.elts) if isinstance(contenu, ast.Set | ast.List | ast.Tuple) else None
-
-
-def _verifier_aussi(chemin: str, valeur: ast.expr) -> Iterator[Constat]:
+def _verifier_emails(chemin: str, valeur: ast.expr, nom: str) -> Iterator[Constat]:
+    """personnes= ou admins= : tuple d'adresses écrites en clair, valides, une fois chacune."""
     ligne = valeur.lineno
-    elements = _elements_frozenset(valeur)
-    if elements is None:
-        detail = f"aussi= s'écrit frozenset({{\"role:…\", …}}). {FORME_AUSSI}"
-        yield constat("S19", chemin, ligne, detail)
+    if not isinstance(valeur, ast.Tuple):
+        yield constat("S19", chemin, ligne, f"{nom} s'écrit en tuple : {FORME_PERSONNES}.")
         return
-    for element in elements:
+    vues: set[str] = set()
+    for element in valeur.elts:
         if not (isinstance(element, ast.Constant) and isinstance(element.value, str)):
-            detail = f"aussi= ne contient que des chaînes littérales. {FORME_AUSSI}"
-            yield constat("S19", chemin, ligne, detail)
+            detail = f"{nom} ne contient que des adresses écrites en clair : {FORME_PERSONNES}."
+            yield constat("S19", chemin, element.lineno, detail)
             continue
-        role = element.value
-        if not role.startswith("role:") or "@" in role or _ROLES_KEYCLOAK_REFUSES.fullmatch(role):
-            detail = f"Rôle Keycloak refusé dans aussi= : « {role} ». {FORME_AUSSI}"
-            yield constat("S19", chemin, ligne, detail)
+        email = element.value.strip().lower()
+        if len(email) > _EMAIL_MAX or not _EMAIL.fullmatch(email):
+            detail = f"Adresse refusée dans {nom} : « {element.value} » : {FORME_PERSONNES}."
+            yield constat("S19", chemin, element.lineno, detail)
+        elif email in vues:
+            detail = f"Adresse écrite deux fois dans {nom} : « {email} »."
+            yield constat("S19", chemin, element.lineno, detail)
+        vues.add(email)

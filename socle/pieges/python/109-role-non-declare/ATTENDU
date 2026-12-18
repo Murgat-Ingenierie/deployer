@@ -1,5 +1,5 @@
 # app/acces.py ne déclare plus le rôle « valideur » que la route de décision exige
-# (exiger("valideur")) : le rôle ne se donnerait dans Keycloak sous aucun nom attendu, ou
+# (exiger("valideur")) : personne ne pourrait y être listé sous le nom attendu, ou le rôle
 # s'écrirait à la main. Le démarrage le refuse (le test imposé finit en erreur avant de tourner) ;
 # sans ce refus (mutant roles-exiges-non-verifies), le test le voit par un assert.
 tests-erreur tests/socle/test_roles.py::test_roles_exiges_tous_declares RuntimeError: rôle exigé mais absent de app/acces.py

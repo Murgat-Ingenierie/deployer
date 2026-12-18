@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Séquence des contrôles de la CI centrale (ARCHITECTURE.md §8), source unique : le workflow
-# réutilisable et la CI du socle l'appellent, un dev peut la lancer à la main.
+# Séquence des contrôles du socle (ARCHITECTURE.md §8), source unique. Le deployer l'appelle, avec
+# le socle de son propre dépôt (dossier socle/), sur chaque demande de fusion d'une app posée sur
+# le socle, puis sur le commit fusionné avant la mise en ligne ; la CI du socle l'appelle sur le
+# témoin ; un dev peut la lancer à la main. Les apps n'ont aucun workflow.
 #
 # Usage : controler.sh <etape> <dossier-socle> <dossier-app>
 #   cadrage    stack et version (outillage/cadrage.py) ; écrit stack= et version= dans
@@ -20,6 +22,9 @@
 #   SOCLE_FORMAT   texte | github (défaut : github sous GitHub Actions, texte sinon)
 #   SOCLE_DEPOT    dépôt GitHub de l'app (propriétaire/nom) : deploy.json["nom"] doit valoir nom
 #   SOCLE_TRAVAIL  dossier de travail gardé d'un lancement à l'autre (défaut : temporaire)
+#   SOCLE_RESUME   fichier (hors de l'app et du socle) où chaque contrôle en échec ajoute une
+#                  section Markdown, la fin de sa sortie dans un bloc de code (outillage/resume.py) :
+#                  le texte que le deployer poste sur la demande de fusion
 # Codes : 0 vert ; 1 au moins un contrôle en échec ; 2 erreur d'usage.
 set -euo pipefail
 
@@ -77,6 +82,8 @@ CONTENEUR=""
 RESEAU=""
 IMAGE_TESTS=""
 OPTIONS_CONTENEUR=()
+RESUME=""
+JOURNAL=""
 
 # --- Affichage -------------------------------------------------------------------------------
 
@@ -90,6 +97,29 @@ signaler() {  # signaler <titre> <message> : texte fixe du contrôleur, jamais u
   else
     printf 'ÉCHEC %s : %s\n' "$1" "$2"
   fi
+  if [[ -n "$RESUME" ]]; then
+    python3 "$OUTILLAGE/resume.py" --resume "$RESUME" --etape "$ETAPE" --controle "$1" \
+      --message "$2" || true
+  fi
+}
+
+# executer <commande…> : lance la commande ; avec SOCLE_RESUME, sa sortie (erreurs comprises) est
+# aussi gardée dans $JOURNAL, pour resumer.
+executer() {
+  if [[ -z "$RESUME" ]]; then
+    "$@"
+    return
+  fi
+  if "$@" 2>&1 | tee -- "$JOURNAL"; then
+    return 0
+  fi
+  return "${PIPESTATUS[0]}"
+}
+
+resumer() {  # resumer <contrôle> : ajoute au résumé la fin de la sortie gardée dans $JOURNAL
+  [[ -n "$RESUME" ]] || return 0
+  python3 "$OUTILLAGE/resume.py" --resume "$RESUME" --etape "$ETAPE" --controle "$1" \
+    --journal "$JOURNAL" || true
 }
 
 # La sortie des outils peut citer l'app (code, noms, journaux) : sous GitHub Actions, les
@@ -109,7 +139,7 @@ reprendre_commandes() {
 sans_commandes() {
   local code=0
   suspendre_commandes
-  "$@" || code=$?
+  executer "$@" || code=$?
   reprendre_commandes
   return "$code"
 }
@@ -122,6 +152,7 @@ lancer() {  # lancer <nom> <commande…> : lance un contrôle et note son échec
     return 0
   fi
   ECHECS+=("$nom")
+  resumer "$nom"
   return 1
 }
 
@@ -161,6 +192,10 @@ cadrer() {  # cadrer [--deploy] : remplit STACK, VERSION_APP et, avec --deploy, 
     --format "$FORMAT" "$@")" || code=$?
   if [[ $code -ne 0 ]]; then
     [[ -z "$sortie" ]] || printf '%s\n' "$sortie"
+    if [[ -n "$RESUME" ]]; then
+      printf '%s\n' "$sortie" >"$JOURNAL"
+      resumer "Cadrage"
+    fi
     signaler "Cadrage" "l'app n'est pas cadrée pour ce socle (constats ci-dessus)."
     return 1
   fi
@@ -282,8 +317,9 @@ djlint_isole() {  # djlint_isole <venv des outils>
 outils_python() {
   local outils="$TRAVAIL/outils"
   titre "Installation des outils de CI"
-  if ! bash "$OUTILLAGE/installer_outils.sh" "$outils"; then
+  if ! executer bash "$OUTILLAGE/installer_outils.sh" "$outils"; then
     ECHECS+=("installation des outils")
+    resumer "Installation des outils de CI"
     return 1
   fi
   if exiger_verrou; then
@@ -345,9 +381,10 @@ etape_statique() {
     options_depot=(--depot "$depot")
   fi
   titre "socle_check"
-  if ! socle_check verifier --referentiel "$referentiel" --app "$APP" --format "$FORMAT" \
-    "${options_depot[@]}"; then
+  if ! executer socle_check verifier --referentiel "$referentiel" --app "$APP" \
+    --format "$FORMAT" "${options_depot[@]}"; then
     ECHECS+=("socle_check")
+    resumer "socle_check"
     # Les outils suivants s'appuient sur une structure vérifiée (aucun fichier hors liste) :
     # sans elle, ils ne sont pas lancés.
     signaler "socle_check" "structure non conforme : les autres outils ne sont pas lancés."
@@ -377,7 +414,10 @@ verifier_junit() {  # verifier_junit <titre> <rapport> <options de junit.py…>
   local nom="$1" rapport="$2"
   shift 2
   titre "$nom"
-  python3 "$OUTILLAGE/junit.py" --rapport "$rapport" --format "$FORMAT" "$@" || ECHECS+=("$nom")
+  if ! executer python3 "$OUTILLAGE/junit.py" --rapport "$rapport" --format "$FORMAT" "$@"; then
+    ECHECS+=("$nom")
+    resumer "$nom"
+  fi
 }
 
 etape_tests() {
@@ -455,8 +495,11 @@ etape_tests() {
     && preparer_referentiel "$TRAVAIL/referentiel"
   then
     titre "Couverture (socle_check)"
-    socle_check couverture --referentiel "$TRAVAIL/referentiel" --app "$APP" \
-      --rapport "$resultats/couverture/coverage.json" --format "$FORMAT" || ECHECS+=("couverture")
+    if ! executer socle_check couverture --referentiel "$TRAVAIL/referentiel" --app "$APP" \
+      --rapport "$resultats/couverture/coverage.json" --format "$FORMAT"; then
+      ECHECS+=("couverture")
+      resumer "Couverture (socle_check)"
+    fi
   else
     ECHECS+=("couverture (rapport absent)")
   fi
@@ -524,6 +567,23 @@ case "$TRAVAIL/" in
     exit 2
     ;;
 esac
+if [[ -n "${SOCLE_RESUME:-}" ]]; then
+  dossier_resume="$(cd -- "$(dirname -- "$SOCLE_RESUME")" 2>/dev/null && pwd -P)" \
+    || dossier_resume=""
+  RESUME="$dossier_resume/$(basename -- "$SOCLE_RESUME")"
+  case "$RESUME" in
+    "$APP/"* | "$SOCLE/"*)
+      echo "controler.sh : SOCLE_RESUME doit être hors de l'app et du socle." >&2
+      exit 2
+      ;;
+  esac
+  if [[ -z "$dossier_resume" || -L "$RESUME" ]] || ! touch -- "$RESUME" 2>/dev/null; then
+    echo "controler.sh : SOCLE_RESUME n'est pas un fichier où écrire." >&2
+    exit 2
+  fi
+  JOURNAL="$TRAVAIL/journal-du-controle.txt"
+fi
+readonly RESUME JOURNAL
 # Les scripts Python du socle tournent depuis un dossier vide : rien de l'app ne peut y masquer
 # un module.
 mkdir -p -- "$TRAVAIL/vide"

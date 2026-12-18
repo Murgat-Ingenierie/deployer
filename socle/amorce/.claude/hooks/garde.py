@@ -1,32 +1,39 @@
 """Garde de l'amorce (hook PreToolUse de Claude Code ; fourni par le socle : ne pas modifier).
 
-Lanceur : pose d'abord le refus en cas de panne (code 2), vérifie la version de Python et arme un
-délai interne plus court que celui du hook ; puis charge les règles (_garde.py, à côté) et rend
-leur décision. Avant ce point, rien que des modules intégrés à Python : ce fichier se lit avec
+Lanceur : pose d'abord la sortie en cas de panne, vérifie la version de Python et arme un délai
+interne plus court que celui du hook ; puis charge les règles (_garde.py, à côté) et rend leur
+décision. Avant ce point, rien que des modules intégrés à Python : ce fichier se lit avec
 n'importe quel Python 3 (lancé en python3 -I -B -S : ni site-packages, ni fichiers .pth).
+
+Un refus des règles est un refus (code 2). Une panne (erreur imprévue, Python trop ancien, délai
+dépassé) laisse passer l'action (code 0) et prévient la personne : la garde aide Claude, elle ne
+garantit rien, et une session ne doit jamais devenir inutilisable parce qu'elle ne peut pas
+tourner. La garantie est la porte du deployer, qui contrôle chaque demande de fusion.
 """
 
 import importlib.util
+import json
 import os
 import signal
 import sys
 import threading
 
-SUCCES, REFUS = 0, 2
+SUCCES = 0
 VERSION_MINIMALE = (3, 11)
 DELAI_INTERNE = 25  # secondes ; Claude Code coupe le hook à 30 s (settings.json)
 REGLES = "_garde.py"
 PANNE = (
-    "Garde de l'amorce en panne ({detail}) : action refusée par prudence. Réessaie plus "
-    "simplement (Write ou Edit dans docs/) ; si cela se répète, dis à la personne qu'un dev doit "
-    "regarder la garde."
+    "Garde de l'amorce indisponible ({detail}) : action laissée passer sans vérification. Les "
+    "contrôles de la plateforme sur la demande de fusion restent la garantie. "
+    "Si cela se répète, dis-le à la personne : un dev regardera la garde."
 )
 
 
 def _sortir(detail: str) -> None:
-    """Refus (code 2) : Claude Code bloque l'action et transmet le message à Claude."""
-    print(PANNE.format(detail=detail), file=sys.stderr, flush=True)
-    os._exit(REFUS)
+    """Panne : l'action passe (code 0) et la personne est prévenue (systemMessage)."""
+    message = PANNE.format(detail=detail)
+    print(json.dumps({"systemMessage": message}, ensure_ascii=False), flush=True)
+    os._exit(SUCCES)
 
 
 def _panne(type_, erreur, _trace) -> None:

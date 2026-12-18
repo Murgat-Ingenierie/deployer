@@ -58,7 +58,8 @@ Ressource demandée : $ARGUMENTS (minuscules, sans accent, `_` admis, au pluriel
    - page : le gestionnaire appelle le service et rend la vue, rien d'autre ;
    - gabarits : textes en français pour la personne, composants du socle pour les champs.
 4. Un rôle nouveau (ex. `valideur`, minuscules et chiffres, sans `_` ni `-`) : déclare-le dans
-   `app/acces.py`, puis `exiger("valideur")` sur la route (plusieurs rôles dont l'un suffit :
+   `app/acces.py` avec l'e-mail de chaque personne qui l'a (`personnes=`, demande-les à la
+   personne), puis `exiger("valideur")` sur la route (plusieurs rôles dont l'un suffit :
    `exiger("valideur", "compta")`) et `moi.a_le_role("valideur")` dans le service.
 5. Vérifie ce que le générateur a inscrit : le routeur dans `routeurs=[...]` de
    `app/principal.py`, le modèle dans `app/modeles/__init__.py`.

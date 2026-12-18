@@ -64,7 +64,7 @@ def regle_s01(analyse: Analyse) -> Iterator[Constat]:
                 "S01",
                 chemin,
                 0,
-                f"Fichier sensible modifié : « {chemin} » ; un dev devra donner son accord. "
+                f"Fichier sensible modifié : « {chemin} » ; dis-le dans le message de commit. "
                 "Ne le modifie que si la demande l'exige.",
                 FICHIER_SENSIBLE,
                 AVERTISSEMENT,

@@ -2,9 +2,8 @@
 écriture tout ou rien), gabarit des migrations (§10), .gitignore du dépôt.
 
 Bibliothèque standard seulement. Chaque script est lancé comme en CI (sous-processus) dans des
-dossiers temporaires ; le dépôt socle n'est jamais modifié. Rien n'y fige la version du socle ni
-le nom de l'organisation GitHub : tout se lit dans le dépôt, pour que la suite reste verte après
-chaque publication.
+dossiers temporaires ; le dépôt socle n'est jamais modifié. Rien n'y fige la version du socle :
+elle se lit dans le dépôt, pour que la suite reste verte après chaque publication.
 
 Essais optionnels (comme tests/test_pieges.py) : SOCLE_RUFF=<ruff 0.17.7> lance le vrai ruff sur
 le code inscrit par make page ; avec en plus SOCLE_PYTHON_ESSAIS=<interpréteur qui a les
@@ -162,6 +161,33 @@ class TestPoserSocle(AvecDossier):
         self.assertEqual(manifeste["version"], VERSION)
         self.assertEqual(manifeste["stack"], "python")
         self.assertEqual(manifeste["fichiers"], calculer_manifeste(app, structure))
+
+    def test_mise_a_jour_retire_l_ancien_appelant(self) -> None:
+        """Une app posée avec un socle qui avait un appelant de workflow et dependabot : la mise
+        à jour les retire (zone socle hors du nouveau plan), et le cadrage ne dit plus C05."""
+        for stack in ("python", "amorce"):
+            with self.subTest(stack=stack):
+                shutil.rmtree(self.dossier / "app", ignore_errors=True)
+                self.assertEqual(self.poser("--stack", stack).returncode, 0)
+                app = self.dossier / "app"
+                anciens = (".github/workflows/controles.yml", ".github/dependabot.yml")
+                for relatif in anciens:
+                    (app / relatif).parent.mkdir(parents=True, exist_ok=True)
+                    (app / relatif).write_text("on: push\n", encoding="utf-8")
+                cadre = lancer(
+                    OUTILLAGE / "cadrage.py", "--socle", RACINE, "--app", app, "--porte"
+                )
+                self.assertEqual(cadre.returncode, 1, cadre.stdout)
+                self.assertIn("C05", cadre.stdout)
+                fini = self.poser("--stack", stack, "--mise-a-jour")
+                self.assertEqual(fini.returncode, 0, fini.stderr)
+                for relatif in anciens:
+                    self.assertIn(f"retiré : {relatif}", fini.stdout)
+                    self.assertFalse((app / relatif).exists())
+                cadre = lancer(
+                    OUTILLAGE / "cadrage.py", "--socle", RACINE, "--app", app, "--porte"
+                )
+                self.assertEqual(cadre.returncode, 0, cadre.stdout)
 
     def test_reposer_ne_touche_pas_au_metier(self) -> None:
         self.assertEqual(self.poser("--stack", "python").returncode, 0)
@@ -858,13 +884,12 @@ class TestAssembler(AvecDossier):
 
 
 class TestPublier(AvecDossier):
-    """La version visée et l'organisation se lisent dans la copie, jamais figées ;
-    la publication est rejouable ; le verrou du témoin est exigé."""
+    """La version visée se lit dans la copie, jamais figée ; la publication est rejouable ; le
+    verrou du témoin est exigé ; aucune référence à une organisation ni à un workflow."""
 
     FICHIERS = (
         "VERSION",
         "CHANGELOG.md",
-        *sorted({*publier.fichiers_references(RACINE), *publier.fichiers_github(RACINE)}),
         publier.CONSTANTE,
         f"{publier.TEMOIN}/pyproject.toml",
     )
@@ -880,7 +905,6 @@ class TestPublier(AvecDossier):
         (temoin / "uv.lock").write_text(verrou_fictif(temoin / "pyproject.toml"), encoding="utf-8")
         self.noter("Correctif d'essai.")
         self.actuelle = (self.copie / "VERSION").read_text(encoding="utf-8").strip()
-        self.organisation = publier.organisation_actuelle(self.copie)
         self.cible = version_suivante(self.actuelle)
 
     def noter(self, ligne: str) -> None:
@@ -900,55 +924,25 @@ class TestPublier(AvecDossier):
     def contenus(self) -> dict[str, bytes]:
         return {r: (self.copie / r).read_bytes() for r in self.FICHIERS}
 
-    def verifier_references(self, organisation: str, version: str) -> None:
-        for relatif in publier.fichiers_references(self.copie):
-            texte = (self.copie / relatif).read_text(encoding="utf-8")
-            trouvees = list(publier.MOTIF_REFERENCE.finditer(texte))
-            self.assertTrue(trouvees, relatif)
-            for trouve in trouvees:
-                self.assertEqual(
-                    (trouve["organisation"], trouve["version"]), (organisation, version), relatif
-                )
-
     def test_publication(self) -> None:
         fini = self.publier(self.cible)
         self.assertEqual(fini.returncode, 0, fini.stderr)
         self.assertEqual((self.copie / "VERSION").read_text(encoding="utf-8"), f"{self.cible}\n")
-        self.verifier_references(self.organisation, self.cible)
-        python = (self.copie / publier.REFERENCES[1]).read_text(encoding="utf-8")
-        amorce = (self.copie / publier.REFERENCES[2]).read_text(encoding="utf-8")
-        self.assertEqual(python, amorce)
         changelog = (self.copie / "CHANGELOG.md").read_text(encoding="utf-8")
         self.assertIn(
             f"## Non publié\n\n## {self.cible} — 2027-01-15\n\n- Correctif d'essai.", changelog
         )
         constante = (self.copie / publier.CONSTANTE).read_text(encoding="utf-8")
         self.assertIn(f'VERSION = "{self.cible}"', constante)
+        self.assertIn("poser_socle.py --mise-a-jour", fini.stdout)
 
-    def test_autre_organisation_puis_suivante(self) -> None:
-        autre = f"{self.organisation[:30]}-autre"  # toujours différente de l'actuelle
-        fini = self.publier(self.cible, "--organisation", autre)
-        self.assertEqual(fini.returncode, 0, fini.stderr)
-        self.verifier_references(autre, self.cible)
-        for relatif in publier.fichiers_github(self.copie):
-            texte = (self.copie / relatif).read_text(encoding="utf-8")
-            self.assertNotRegex(texte, rf"(?<![\w-]){re.escape(self.organisation)}/socle\b")
-        self.noter("Autre correctif.")
-        suivante = version_suivante(self.cible)
-        fini = self.publier(suivante)
-        self.assertEqual(fini.returncode, 0, fini.stderr)
-        self.verifier_references(autre, suivante)
-        self.assertEqual(self.publier(suivante, "--organisation", "pas_valide").returncode, 1)
-
-    def test_workflow_ajoute_suivi(self) -> None:
-        """Un workflow de plus qui cite le socle suit la version sans toucher au script."""
-        nouveau = self.copie / ".github/workflows/nouveau.yml"
-        nouveau.write_text(
-            f"      - uses: {self.organisation}/socle/.github/actions/outils@v{self.actuelle}\n",
-            encoding="utf-8",
-        )
-        self.assertEqual(self.publier(self.cible).returncode, 0)
-        self.assertIn(f"@v{self.cible}\n", nouveau.read_text(encoding="utf-8"))
+    def test_aucune_organisation(self) -> None:
+        """Plus d'option --organisation : les apps n'appellent aucun workflow du socle."""
+        fini = self.publier(self.cible, "--organisation", "autre")
+        self.assertEqual(fini.returncode, 2)
+        self.assertIn("--organisation", fini.stderr)
+        self.assertNotIn("organisation", (SCRIPTS / "publier.py").read_text(encoding="utf-8")
+                         .split('"""', 2)[2])  # fmt: skip
 
     def test_rejeu(self) -> None:
         self.assertEqual(self.publier(self.cible).returncode, 0)
@@ -963,7 +957,7 @@ class TestPublier(AvecDossier):
         self.assertEqual(self.publier(self.cible).returncode, 0)
         publie = self.contenus()
         # Interruption après n'importe quel fichier : la relance termine, au même résultat.
-        for ecrit in ("VERSION", "CHANGELOG.md", publier.REFERENCES[1]):
+        for ecrit in ("VERSION", "CHANGELOG.md", publier.CONSTANTE):
             with self.subTest(ecrit=ecrit):
                 for relatif, octets in avant.items():
                     partiel = publie[ecrit] if relatif == ecrit else octets
@@ -971,75 +965,6 @@ class TestPublier(AvecDossier):
                 fini = self.publier(self.cible)
                 self.assertEqual(fini.returncode, 0, fini.stderr)
                 self.assertEqual(self.contenus(), publie)
-
-    def test_rejeu_sans_changement_d_organisation(self) -> None:
-        """publier-rejeu-organisation : une version déjà datée garde son organisation ; le tag
-        vX.Y.Z désigne déjà ce contenu."""
-        autre = f"{self.organisation[:30]}-autre"
-        self.assertEqual(self.publier(self.cible).returncode, 0)
-        publie = self.contenus()
-        fini = self.publier(self.cible, "--organisation", autre)
-        self.assertEqual(fini.returncode, 1)
-        self.assertIn(f"déjà préparée pour l'organisation {self.organisation}", fini.stderr)
-        self.assertIn("nouvelle version", fini.stderr)
-        self.assertEqual(self.contenus(), publie)
-        # Même organisation, donnée ou non : rejeu permis, rien ne change.
-        for options in ((), ("--organisation", self.organisation)):
-            with self.subTest(options=options):
-                self.assertEqual(self.publier(self.cible, *options).returncode, 0)
-                self.assertEqual(self.contenus(), publie)
-
-    def etat(
-        self, avant: dict[str, bytes], publie: dict[str, bytes], ecrits: tuple[str, ...]
-    ) -> None:
-        """Copie dans l'état d'une publication interrompue après les fichiers `ecrits`."""
-        for relatif, octets in avant.items():
-            (self.copie / relatif).write_bytes(publie[relatif] if relatif in ecrits else octets)
-
-    def test_reprise_d_un_changement_d_organisation(self) -> None:
-        """Interrompue après le CHANGELOG, une publication vers une autre organisation reprend ;
-        une troisième organisation est refusée dès qu'une référence cite @vX.Y.Z."""
-        autre = f"{self.organisation[:30]}-autre"
-        avant = self.contenus()
-        self.assertEqual(self.publier(self.cible, "--organisation", autre).returncode, 0)
-        publie = self.contenus()
-        # Le CHANGELOG est écrit en premier : une interruption laisse ces états-là.
-        for ecrits, attendu in (
-            (("CHANGELOG.md",), 0),
-            (("CHANGELOG.md", "VERSION", publier.REFERENCES[1]), 1),
-        ):
-            with self.subTest(ecrits=ecrits):
-                self.etat(avant, publie, ecrits)
-                troisieme = self.publier(self.cible, "--organisation", f"{autre}-3")
-                self.assertEqual(troisieme.returncode, attendu, troisieme.stderr)
-                self.etat(avant, publie, ecrits)
-                fini = self.publier(self.cible, "--organisation", autre)
-                self.assertEqual(fini.returncode, 0, fini.stderr)
-                self.assertEqual(self.contenus(), publie)
-
-    def test_suite_verte_apres_autre_organisation(self) -> None:
-        """Publiée pour une autre organisation, une copie complète du dépôt
-        garde ses tests de workflows verts (aucune organisation écrite en dur dans les tests)."""
-        copie = copier_socle(self.dossier / "complet")
-        temoin = copie / publier.TEMOIN
-        (temoin / "uv.lock").write_text(verrou_fictif(temoin / "pyproject.toml"), encoding="utf-8")
-        changelog = copie / "CHANGELOG.md"
-        changelog.write_text(
-            changelog.read_text(encoding="utf-8").replace(
-                "## Non publié\n", "## Non publié\n\n- Essai.\n", 1
-            ),
-            encoding="utf-8",
-        )
-        fini = lancer(
-            copie / "scripts/publier.py", "--version", self.cible, "--date", "2027-01-15",
-            "--organisation", f"{self.organisation[:30]}-autre",
-        )
-        self.assertEqual(fini.returncode, 0, fini.stderr)
-        fini = lancer(
-            "-m", "unittest", "tests.test_ci.TestWorkflows",
-            "tests.test_scripts.TestPublier.test_depot_coherent", cwd=copie,
-        )
-        self.assertEqual(fini.returncode, 0, fini.stderr[-3000:])
 
     def test_refus(self) -> None:
         avant = self.contenus()
@@ -1054,7 +979,7 @@ class TestPublier(AvecDossier):
 
     def test_version_non_canonique_refusee(self) -> None:
         """Une version à zéro de tête (00.3.0) ou entourée d'espaces
-        est refusée sans rien écrire, comme le fait la CI (cadrage) pour VERSION."""
+        est refusée sans rien écrire, comme le fait le cadrage pour VERSION."""
         avant = self.contenus()
         parties = self.cible.split(".")
         variantes = [  # un zéro de tête sur chaque partie à son tour : 00.2.0, 0.02.0, 0.2.00
@@ -1107,16 +1032,12 @@ class TestPublier(AvecDossier):
         self.assertEqual(self.publier(self.cible).returncode, 1)
 
     def test_depot_coherent(self) -> None:
-        """Les références du dépôt citent une seule organisation, à la version de VERSION."""
-        organisation = publier.organisation_actuelle(RACINE)
-        for relatif in publier.fichiers_references(RACINE):
-            texte = (RACINE / relatif).read_text(encoding="utf-8")
-            for trouve in publier.MOTIF_REFERENCE.finditer(texte):
-                self.assertEqual(
-                    (trouve["organisation"], trouve["version"]), (organisation, VERSION), relatif
-                )
+        """La constante de socle_check suit VERSION ; aucun workflow d'app ni appel distant."""
         constante = (RACINE / publier.CONSTANTE).read_text(encoding="utf-8")
         self.assertIn(f'VERSION = "{VERSION}"', constante)
+        for stack in ("python", "amorce"):
+            with self.subTest(stack=stack):
+                self.assertFalse((RACINE / stack / ".github").exists())
 
 
 class TestNouvellePage(AvecDossier):

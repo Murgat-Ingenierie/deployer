@@ -1,5 +1,5 @@
 # Commandes de l'app (zone socle : ne pas modifier). « make » seul affiche l'aide.
-# nom, message, sujet, fichier, classe, modele, sans_table, email et roles arrivent par
+# nom, message, sujet, fichier, classe, modele, sans_table et email arrivent par
 # l'environnement ("$$nom") : jamais recopiés dans une commande. Ils sont figés tels quels
 # (override := $(value ...)) avant toute autre ligne : make ne développe jamais leur valeur
 # (« nom='$(shell ...)' » reste du texte), ni pour les recettes ni pour les $(shell ...) de ce
@@ -12,13 +12,12 @@ override classe := $(value classe)
 override modele := $(value modele)
 override sans_table := $(value sans_table)
 override email := $(value email)
-override roles := $(value roles)
-export nom message sujet fichier classe modele sans_table email roles
+export nom message sujet fichier classe modele sans_table email
 
 # Aucune règle ni variable implicite de make : un fichier de l'app (s.Makefile, RCS/Makefile,v,
 # Makefile.c...) ne fait jamais refaire le Makefile ni lancer un programme. MAKEFLAGS couvre GNU
 # make 4 ; « .SUFFIXES: » et « Makefile: ; » couvrent aussi GNU make 3.81 (macOS), qui ne relit
-# pas MAKEFLAGS ; la commande donnée à la personne passe en plus -r -R (scripts/remettre.py).
+# pas MAKEFLAGS.
 MAKEFLAGS += --no-builtin-rules --no-builtin-variables
 .SUFFIXES:
 Makefile: ;
@@ -38,8 +37,8 @@ RUFF := uv tool run ruff@$(VERSION_RUFF)
 OPTIONS_RUFF := --config $(CONFIGS)/ruff.toml --no-cache
 PORT_ESSAI := 8080
 UV := $(shell command -v uv 2>/dev/null)
-# Cache de uv propre à l'app (ignoré par git) : la sandbox n'écrit jamais dans le cache commun
-# de la personne (~/.cache/uv), que uv réutiliserait hors sandbox dans ses autres projets.
+# Cache de uv propre à l'app (ignoré par git) : la session n'écrit jamais dans le cache commun
+# de la personne (~/.cache/uv), que uv réutiliserait dans ses autres projets.
 export UV_CACHE_DIR := $(CURDIR)/.cache/uv
 # Nom de l'app (deploy.json), vérifié avant d'entrer dans une commande.
 NOM_APP = $(shell $(PYTHON) -I -c 'import json, re; n = json.load(open("deploy.json", encoding="utf-8")).get("nom", ""); print(n if re.fullmatch("[a-z0-9][a-z0-9-]{0,62}", str(n)) else "nom-invalide")')
@@ -59,8 +58,8 @@ MIGRER := uv run --locked python -I -B scripts/migrer.py
 PYTEST := uv run --locked --group tests pytest -c $(CONFIGS)/pytest.ini --rootdir=. -p no:cacheprovider
 # Contrats d'imports (couches, imports interdits), comme la CI : -I, l'app en fin de sys.path.
 LINT_IMPORTS := 'import sys; sys.path.append(sys.argv.pop(1)); from importlinter.cli import lint_imports_command; sys.exit(lint_imports_command())'
-# uv lock lit pyproject.toml, peut-être hors de la sandbox si la personne tape elle-même la
-# commande : il ne construit aucun paquet (--no-build, comme « uv lock --check » de la CI et
+# uv lock lit pyproject.toml, avec les droits de la personne sur son poste : il ne construit
+# aucun paquet (--no-build, comme « uv lock --check » de la CI et
 # « uv sync » de l'image), et ne tourne qu'une fois pyproject.toml accepté par socle_check (S05 :
 # ni [tool] ni [build-system] ; S24 : paquets de la liste du socle en « nom==version », sans
 # chemin ni URL). Les constats de uv.lock, que make verrou refait, ne l'arrêtent pas.
@@ -73,7 +72,7 @@ CODE_METIER := app tests/pages tests/services tests/depots tests/donnees_fictive
 aide:
 	@echo "make verifier                  tous les contrôles : socle_check, puis ruff, imports, mypy et pytest (uv)"
 	@echo "make essayer                   l'app en local sur http://<nom>.localhost:$(PORT_ESSAI)"
-	@echo "                               (identité d'essai : make essayer email=... roles=role1,role2)"
+	@echo "                               (autre personne : make essayer email=... ; ses rôles : app/acces.py)"
 	@echo "make page nom=<ressource>      ajoute une page complète : routes, service, dépôt, gabarits, tests"
 	@echo "                               (nom de classe du modèle : make page nom=... classe=<Nom>)"
 	@echo "                               (page sur une table qui existe : make page nom=... modele=<Classe>)"

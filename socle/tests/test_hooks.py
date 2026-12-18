@@ -124,7 +124,7 @@ AUTORISEES = [
     "make page nom=validations modele=Demande",
     "make page nom=synthese sans_table=1",
     "make migration message=\"ajout des demandes\"",
-    "make essayer email=valideur@exemple.fr roles=valideur,lecteur",
+    "make essayer email=valideur@exemple.fr",
     "make demande-dev sujet=\"envoyer un SMS de rappel, l'après-midi\"",
     "make remettre fichier=socle/app.py",
     "make -f Makefile remettre fichier=socle/app.py",
@@ -162,6 +162,17 @@ AUTORISEES = [
     "gh pr create --title \"Ajout des demandes\" --body \"Page des demandes, avec ses tests.\"",
     "gh pr checks",
     "gh pr checks --watch",
+    "gh pr checks 12 --watch",
+    "gh pr view 12 --comments",
+    "gh pr view --json number --jq .number",
+    "gh pr list --state open",
+    "gh pr status",
+    "gh pr diff 12",
+    "gh pr comment 12 --body 'Corrigé : le test passe.'",
+    "gh pr merge 12 --squash --delete-branch",
+    "gh pr merge --squash",
+    "gh repo view",
+    "gh auth status",
     "ls -la && git status",
     "ls app/pages/*.py",
     "cat docs/*.md",
@@ -227,7 +238,7 @@ HORS_SOUS_LANGAGE = [
     "cat > docs/notes.md <<'EOF'\nl'app fait x\nEOF",  # heredoc : seul celui du commit ; Write
     "cat <<'EOF' > docs/x.md\n$(rm Makefile)\nEOF",
     "git apply --check x.diff",
-    "ESSAI_EMAIL=a@exemple.fr ESSAI_ROLES=valideur make essayer",  # make essayer email= roles=
+    "ESSAI_EMAIL=a@exemple.fr ESSAI_ROLES=valideur make essayer",  # make essayer email=
     "# commentaire\nls",  # commentaires : « # » hors guillemets
     "ls # l'app",
     "echo a#b > docs/x.md",
@@ -662,7 +673,33 @@ REFUSEES = [
     "git push origin main",
     "git push origin HEAD:main",
     "git push origin +travail",
-    "git push",
+    "git push",  # sur main
+    "git push --delete origin travail",
+    "gh pr merge 12",
+    "gh pr merge 12 --merge",
+    "gh pr merge 12 --rebase",
+    "gh pr merge 12 --squash --admin",
+    "gh pr merge 12 --squash --auto",
+    "gh pr merge 12 -s",
+    "gh pr merge 12 13 --squash",
+    "gh pr edit 12 --title x",
+    "gh pr close 12",
+    "gh pr ready 12",
+    "gh pr create --web",
+    "gh api repos/x/y -X DELETE",
+    "gh api user",
+    "gh repo delete x/y --yes",
+    "gh repo clone x/y",
+    "gh secret set CLE --body x",
+    "gh variable set X --body y",
+    "gh workflow run ci.yml",
+    "gh release create v1",
+    "gh run rerun 1",
+    "gh run list",
+    "gh auth token",
+    "gh auth login",
+    "gh alias set x 'api user'",
+    "gh extension install x/y",
     "git commit --no-verify -m x",
     "git commit -nm x",
     "git config user.name x",
@@ -893,10 +930,52 @@ class GardeApp(unittest.TestCase):
         self.assertEqual(resultat.returncode, 2)
         self.assertLess((datetime.datetime.now() - debut).total_seconds(), 20)
 
+    def test_git_push_seul_hors_de_main(self) -> None:
+        """« git push » seul : admis sur une branche à soi, avec push.default simple ou current ;
+        refusé sur main, en HEAD détachée, ou si push.default pousserait d'autres branches."""
+        dossier = tempfile.TemporaryDirectory(prefix="hooks-")
+        self.addCleanup(dossier.cleanup)
+        app = monter_app(Path(dossier.name))
+
+        def pousser() -> subprocess.CompletedProcess[str]:
+            return lancer_hook(app / ".claude" / "hooks" / "garde.py",
+                               {"tool_name": "Bash", "tool_input": {"command": "git push"},
+                                "cwd": str(app), "hook_event_name": "PreToolUse"})
+
+        resultat = pousser()
+        self.assertEqual(resultat.returncode, 2)
+        self.assertIn("git switch -c <sujet>", resultat.stderr)
+        git(app, "switch", "-q", "-c", "travail")
+        self.assertEqual(pousser().returncode, 0, pousser().stderr)
+        for valeur, attendu in (("current", 0), ("simple", 0), ("matching", 2), ("upstream", 2)):
+            with self.subTest(push_default=valeur):
+                git(app, "config", "push.default", valeur)
+                resultat = pousser()
+                self.assertEqual(resultat.returncode, attendu, resultat.stderr)
+                if attendu:
+                    self.assertIn("push.default", resultat.stderr)
+        git(app, "config", "--unset", "push.default")
+        git(app, "switch", "-q", "--detach")
+        self.assertEqual(pousser().returncode, 2)
+        git(app, "switch", "-q", "main")
+        self.assertEqual(pousser().returncode, 2)
+
+    def test_fusion_seulement_en_squash(self) -> None:
+        resultat = self.garde("Bash", {"command": "gh pr merge 12 --admin --squash"})
+        self.assertEqual(resultat.returncode, 2)
+        self.assertIn("--squash --delete-branch", resultat.stderr)
+        self.assertIn("« socle / contrôles »", resultat.stderr)
+        resultat = self.garde("Bash", {"command": "gh api user"})
+        self.assertEqual(resultat.returncode, 2)
+        self.assertIn("ni gh api", resultat.stderr)
+
     def test_sandbox_ne_se_desactive_pas(self) -> None:
+        """Si la personne a une sandbox, Claude n'en sort pas ; la garde ne propose aucune
+        commande à taper."""
         resultat = self.garde("Bash", {"command": "ls", "dangerouslyDisableSandbox": True})
         self.assertEqual(resultat.returncode, 2)
-        self.assertIn("« ! »", resultat.stderr)
+        self.assertIn("dis à la personne ce qui bloque", resultat.stderr)
+        self.assertNotIn("!", resultat.stderr.replace("Refusé par la garde du socle.", ""))
 
     def test_commandes_des_consignes(self) -> None:
         """Chaque commande citée par CLAUDE.md, les rules et les skills
@@ -1190,7 +1269,7 @@ class GardeApp(unittest.TestCase):
     def test_git_abime_bloque_les_commandes(self) -> None:
         """Comme dans l'amorce, la garde de l'app
         revérifie .git avant chaque commande (distant à l'ancienne, alternates, crochet,
-        réglage qui exécute) ; Claude ne propose alors aucun « ! »."""
+        réglage qui exécute) ; Claude ne pousse rien et ne fait rien taper."""
         point = self.app / ".git"
         cas = [(point / "remotes" / "origin", "URL: /tmp/cible.git\n", ".git/remotes"),
                (point / "branches" / "origin", "/tmp/cible.git\n", ".git/branches"),
@@ -1206,7 +1285,8 @@ class GardeApp(unittest.TestCase):
                 resultat = self.garde("Bash", {"command": "ls"})
                 self.assertEqual(resultat.returncode, 2)
                 self.assertIn(attendu, resultat.stderr)
-                self.assertIn("!git push", resultat.stderr)
+                self.assertIn("Ne pousse rien et ne donne aucune commande à taper",
+                              resultat.stderr)  # fmt: skip
                 self.assertEqual(self.garde("Read", {"file_path": "docs"}).returncode, 0)
                 fichier.unlink()
         self.assertEqual(self.garde("Bash", {"command": "git status"}).returncode, 0)
@@ -1394,7 +1474,8 @@ class PytestDifferentiel(unittest.TestCase):
 
 
 class GardeEnPanne(unittest.TestCase):
-    """Toute panne de la garde vaut refus (code 2), avec un message clair."""
+    """Une panne de la garde laisse passer l'action (code 0) et prévient la personne
+    (systemMessage) : la session reste utilisable, la porte du deployer reste la garantie."""
 
     def setUp(self) -> None:
         dossier = tempfile.TemporaryDirectory(prefix="hooks-")
@@ -1404,13 +1485,16 @@ class GardeEnPanne(unittest.TestCase):
 
     def verifier_panne(self, entree: object) -> None:
         resultat = lancer_hook(self.script, entree)
-        self.assertEqual(resultat.returncode, 2)
-        self.assertIn("Garde du socle en panne", resultat.stderr)
+        self.assertEqual(resultat.returncode, 0, resultat.stderr)
+        message = json.loads(resultat.stdout)["systemMessage"]
+        self.assertIn("Garde du socle indisponible", message)
+        self.assertIn("demande de fusion", message)
 
     def test_entree_illisible(self) -> None:
         self.verifier_panne("pas du json")
         self.verifier_panne({"tool_name": "Bash"})
         self.verifier_panne({"tool_name": "Bash", "tool_input": {"command": 3}})
+        # Un refus des règles reste un refus, même sur une entrée incomplète.
         sans_chemin = {"tool_name": "Write", "tool_input": {"content": "x"}}
         self.assertEqual(lancer_hook(self.script, sans_chemin).returncode, 2)
 
@@ -1424,18 +1508,21 @@ class GardeEnPanne(unittest.TestCase):
             "file_path": str(self.app / "docs" / "x.md"), "content": "x"}})
 
 
-# Lanceurs : (fichier, délai du hook dans settings.json, sortie attendue en panne).
+# Lanceurs : (fichier, délai du hook dans settings.json, sortie attendue en panne). Les gardes
+# laissent passer (0, systemMessage) ; le contrôle après écriture et la fin de tour rendent la
+# main à Claude avec le message (2 : l'action est déjà faite, la session continue).
 LANCEURS = [
-    (PYTHON / ".claude/hooks/garde.py", "PreToolUse", 2),
+    (PYTHON / ".claude/hooks/garde.py", "PreToolUse", 0),
     (PYTHON / ".claude/hooks/apres_ecriture.py", "PostToolUse", 2),
     (PYTHON / ".claude/hooks/fin_de_tour.py", "Stop", 2),
     (PYTHON / ".claude/hooks/debut_de_session.py", "SessionStart", 0),
-    (AMORCE / ".claude/hooks/garde.py", "PreToolUse", 2),
+    (AMORCE / ".claude/hooks/garde.py", "PreToolUse", 0),
 ]
 
 
 class Lanceurs(unittest.TestCase):
-    """Chaque hook échoue fermé, même au chargement, sous un vieux Python ou trop lent."""
+    """Chaque hook dit sa panne, même au chargement, sous un vieux Python ou trop lent, sans
+    rendre la session inutilisable."""
 
     def copier(self, lanceur: Path, regles: str, delai: int | None = None) -> Path:
         dossier = tempfile.TemporaryDirectory(prefix="lanceur-")
@@ -1599,8 +1686,8 @@ class ApresEcriture(AppModifiable):
         self.assertEqual(self.journal_ruff(), [])
 
     def test_ruff_de_l_app_jamais_lance(self) -> None:
-        """Un « ruff » dans un dossier que la session écrit (venv de l'app) ne tourne pas hors
-        sandbox, même s'il est en tête du PATH."""
+        """Un « ruff » dans un dossier que la session écrit (venv de l'app) ne tourne pas dans
+        le hook, même s'il est en tête du PATH."""
         venv = self.app / ".venv" / "bin"
         venv.mkdir(parents=True)
         shutil.move(self.bin / "ruff", venv / "ruff")
@@ -1916,7 +2003,8 @@ class EtatDeSession(AppModifiable):
                     self.assertEqual(resultat.returncode, 1)
                     attendu = relatif.rsplit("/", 1)[0] if "origin" in relatif else relatif
                     self.assertIn(attendu, resultat.stderr)
-                    self.assertIn("!git push", resultat.stderr)
+                    self.assertIn("ne poussez rien (git push) avant qu'un dev ait regardé",
+                                  resultat.stderr)  # fmt: skip
                     message = json.loads(self.debut().stdout)["systemMessage"]
                     self.assertIn(attendu, message)
                 finally:
@@ -1980,29 +2068,36 @@ class Remettre(unittest.TestCase):
         self.assertEqual(self.remettre("socle/ajout.py").returncode, 0)
         self.assertFalse(ajout.exists())
 
-    def test_sandbox_demande_la_personne(self) -> None:
+    def test_ecriture_impossible_demande_un_dev(self) -> None:
+        """Un poste qui refuse l'écriture (droits) : un dev, jamais une commande à taper."""
         with (self.app / "socle" / "app.py").open("a", encoding="utf-8") as fichier:
             fichier.write("# PIEGE\n")
         (self.app / "socle").chmod(0o555)
         self.addCleanup((self.app / "socle").chmod, 0o755)
         resultat = self.remettre("socle/app.py")
         self.assertEqual(resultat.returncode, 2)
-        # La commande « ! » ne lit que le Makefile du socle (ni GNUmakefile, ni makefile) ;
-        # Sans règle ni variable implicite (-r -R), même sous GNU make 3.81
-        racine = shlex.quote(str(self.app.resolve()))
-        self.assertIn(f"!make -r -R -C {racine} -f Makefile remettre fichier=socle/app.py",
-                      " ".join(resultat.stderr.split()))
+        message = " ".join(resultat.stderr.split())
+        self.assertIn("Il faut un dev pour remettre « socle/app.py » : écriture impossible", message)
+        self.assertIn('make demande-dev sujet="remettre socle/app.py"', message)
+        self.assertNotIn("!make", message)
 
-    def test_commande_de_la_personne_partout_la_meme(self) -> None:
-        """La ligne « !make ... remettre » donnée à la personne est la même partout."""
-        for chemin in (PYTHON / "CLAUDE.md", PYTHON / ".claude/hooks/_fin_de_tour.py",
-                       PYTHON / ".claude/hooks/_debut_de_session.py",
-                       PYTHON / ".claude/skills/hors-cadre/SKILL.md",
-                       RACINE / "docs" / "sessions-claude.md"):
-            with self.subTest(chemin=chemin.name):
-                texte = " ".join(chemin.read_text(encoding="utf-8").replace('"', " ").split())
-                self.assertIn("!make -r -R -C <", texte)
-                self.assertNotIn("!make -C", texte)
+    def test_commande_de_remise_partout_la_meme(self) -> None:
+        """Consignes, hooks et message S03 disent la même commande, lancée par Claude."""
+        sys.path.insert(0, str(OUTILLAGE))
+        from socle_check.messages import CATALOGUE
+
+        for nom, texte in (
+            ("CLAUDE.md", (PYTHON / "CLAUDE.md").read_text(encoding="utf-8")),
+            ("_fin_de_tour.py", (PYTHON / ".claude/hooks/_fin_de_tour.py").read_text("utf-8")),
+            ("_debut_de_session.py",
+             (PYTHON / ".claude/hooks/_debut_de_session.py").read_text("utf-8")),
+            ("SKILL.md", (PYTHON / ".claude/skills/hors-cadre/SKILL.md").read_text("utf-8")),
+            ("S03", CATALOGUE["S03"].remede),
+        ):  # fmt: skip
+            with self.subTest(chemin=nom):
+                texte = " ".join(texte.replace('"', " ").split())
+                self.assertIn("make remettre fichier=<chemin>", texte)
+                self.assertNotIn("!make", texte)
 
     def test_refus(self) -> None:
         cas = {
@@ -2146,14 +2241,13 @@ class Makefile(unittest.TestCase):
         self.assertIn("\nMIGRER := uv run --locked python -I -B scripts/migrer.py\n", makefile)
 
     def test_variables_de_ligne_de_commande_figees(self) -> None:
-        """Nom, message, sujet, fichier (et classe, email, roles ; modele,
+        """Nom, message, sujet, fichier (et classe, email ; modele,
         sans_table) sont figés (override := $(value ...)) avant toute autre ligne du
         Makefile : make ne développe jamais « $(shell ...) » venu de la valeur. Ce sont les
         variables que la garde admet."""
         lignes = (PYTHON / "Makefile").read_text(encoding="utf-8").splitlines()
         code = [ligne for ligne in lignes if ligne and not ligne.startswith("#")]
-        noms = ("nom", "message", "sujet", "fichier", "classe", "modele", "sans_table", "email",
-                "roles")
+        noms = ("nom", "message", "sujet", "fichier", "classe", "modele", "sans_table", "email")
         self.assertEqual(code[:len(noms)],
                          [f"override {nom} := $(value {nom})" for nom in noms])
         self.assertEqual(code[len(noms)], "export " + " ".join(noms))
@@ -2229,7 +2323,6 @@ class Makefile(unittest.TestCase):
         self.assertIn("\nexport UV_CACHE_DIR := $(CURDIR)/.cache/uv\n", makefile)
         reglages = json.loads((PYTHON / ".claude" / "settings.json").read_text("utf-8"))
         self.assertEqual(reglages["env"]["UV_CACHE_DIR"], ".cache/uv")
-        self.assertNotIn("allowWrite", reglages["sandbox"]["filesystem"])
         guide = (RACINE / "docs" / "sessions-claude.md").read_text(encoding="utf-8")
         self.assertFalse("~/.cache/uv\"" in guide, "allowWrite ~/.cache/uv dans le guide")
 
@@ -2528,53 +2621,30 @@ class Reglages(unittest.TestCase):
                 garde = reglages["hooks"]["PreToolUse"][0]
                 for outil in ("Edit", "Write", "MultiEdit", "NotebookEdit", "Bash"):
                     self.assertIn(outil, garde["matcher"].split("|"))
-                self.assertEqual(garde["hooks"][0]["onFailure"], "block")
                 for hook in commandes:
                     self.assertTrue(hook["command"].startswith("python3 -I -B -S "), hook)
-                sandbox = reglages["sandbox"]
-                self.assertIs(sandbox["enabled"], True)
-                self.assertIs(sandbox["failIfUnavailable"], True)
-                self.assertIs(sandbox["allowUnsandboxedCommands"], False)
-                interdits = set(sandbox["filesystem"]["denyWrite"])
-                for chemin in (".git/hooks", ".git/config", ".claude", "CLAUDE.md", "AGENTS.md",
-                               ".mcp.json", "Makefile", "GNUmakefile", "makefile"):
-                    self.assertIn(chemin, interdits)
-                # Ce qui ferait lire à git un autre dossier (et sa
-                # configuration) ou d'autres objets ; .git/refs reste en écriture (git commit)
-                for chemin in (".git/info", ".git/commondir", ".git/gitdir",
-                               ".git/config.worktree", ".git/objects/info"):
-                    self.assertIn(chemin, interdits)
-                # Distants à l'ancienne, que git lit sans .git/config
-                for chemin in (".git/remotes", ".git/branches"):
-                    self.assertIn(chemin, interdits)
+                    # Une panne ne bloque pas la session : aucun onFailure, aucun réglage de la
+                    # machine supposé (ni sandbox, ni réglages gérés).
+                    self.assertNotIn("onFailure", hook)
+                self.assertNotIn("sandbox", reglages)
                 # La garde voit aussi les lectures (consignes hors de leur place, .git/)
                 for outil in ("Read", "Glob", "Grep"):
                     self.assertIn(outil, garde["matcher"].split("|"))
-                self.assertFalse(any(c in interdits for c in (".git", ".git/refs",
-                                                               ".git/objects")))
-                # Aucun dossier hors du dépôt en écriture ; bash, que la garde lit
-                self.assertNotIn("allowWrite", sandbox["filesystem"])
+                # Poussée forcée et poussée vers main refusées par Claude Code lui-même
+                for motif in ("Bash(git push --force *)", "Bash(git push -f *)",
+                              "Bash(git push * main)", "Bash(git -c *)"):
+                    self.assertIn(motif, reglages["permissions"]["deny"])
+                # bash, que la garde lit
                 self.assertEqual(reglages["env"]["CLAUDE_CODE_SHELL"], "/bin/bash")
         apres = json.loads((PYTHON / ".claude" / "settings.json").read_text("utf-8"))
         self.assertIn("Bash", apres["hooks"]["PostToolUse"][0]["matcher"].split("|"))
-        # La garde de l'app voit aussi les lectures (consignes imbriquées) ; les réglages
-        # gérés recommandés (docs/sessions-claude.md §3) ont le même déclencheur.
-        garde = apres["hooks"]["PreToolUse"][0]["matcher"]
-        for outil in ("Read", "Glob", "Grep"):
-            self.assertIn(outil, garde.split("|"))
-        guide = (RACINE / "docs" / "sessions-claude.md").read_text(encoding="utf-8")
-        debut = guide.index("```json\n") + len("```json\n")
-        geres = json.loads(guide[debut : guide.index("\n```", debut)])
-        self.assertEqual(geres["hooks"]["PreToolUse"][0]["matcher"], garde)
 
     def test_deny_couvre_la_zone_socle(self) -> None:
         reglages = json.loads((PYTHON / ".claude" / "settings.json").read_text("utf-8"))
         structure = tomllib.loads((PYTHON / ".squelette" / "structure.toml").read_text("utf-8"))
         refus = set(reglages["permissions"]["deny"])
-        interdits = set(reglages["sandbox"]["filesystem"]["denyWrite"])
         for motif in structure["zones"]["socle"]:
             self.assertIn(f"Edit(/{motif})", refus)
-            self.assertIn(motif.removesuffix("/**"), interdits)
 
     def test_rules(self) -> None:
         attendues = {"architecture", "pages", "vues", "services-et-depots",
@@ -2659,11 +2729,13 @@ class Reglages(unittest.TestCase):
             ("architecture.md", "`assert isinstance(x, Classe)`"),
             ("architecture.md", "jamais `cast` vers une classe de l'app"),
             ("architecture.md", "`map(Classe, textes)`"), ("architecture.md", "`dict.fromkeys("),
-            # Noms de rôle et aussi=
+            # Noms de rôle, et personnes listées par e-mail dans app/acces.py
             ("architecture.md", "sans `_` ni `-`"),
-            ("architecture.md", 'aussi=frozenset({"role:compta"})'),
-            ("agent", 'aussi=frozenset({"role:…"})'),
-            # Ecrire_commun, et le 403 qui n'est pas un réglage de Keycloak
+            ("architecture.md", '`("paul.martin@entreprise.fr",)`'),
+            ("architecture.md", "`admins=` liste les admins de l'app"),
+            ("agent", "(`personnes=`)"), ("agent", "(`admins=`)"),
+            ("CLAUDE.md", "ajoute l'e-mail de la personne dans `app/acces.py`"),
+            # Ecrire_commun, et le 403 qui ne se règle pas dans app/acces.py
             ("services-et-depots.md", 'ecrire_commun = "valideur"'),
             ("architecture.md", 'ecrire_commun = "valideur"'),
             ("CLAUDE.md", "ecrire_commun"), ("agent", "ecrire_commun"),
@@ -2766,13 +2838,13 @@ class Reglages(unittest.TestCase):
                                 "\"cree_par\": \"migration\""),
             ("architecture.md", "« Migration refusée par la barrière du socle : … »"),
             ("architecture.md", "n'a de `server_default` ni de clé étrangère"),
-            # Messages changés : méthodes, Routeur, noms de rôle, aussi=, Annotated, 403
+            # Messages changés : méthodes, Routeur, noms de rôle, personnes=, Annotated, 403
             ("pages.md", '`@routeur.post("/x/{ident}/modifier")`'),
             ("pages.md", "jamais `@routeur.put`, `patch` ni `delete`"),
             ("pages.md", "`Routeur(…)` ne prend que `prefix=`"),
             ("pages.md", "`EnvoiCsv = Annotated[UploadFile, File(examples=[EXEMPLE_CSV])]`"),
             ("architecture.md", "de 2 à 31 caractères"),
-            ("architecture.md", "n'écris pas `aussi=`"),
+            ("architecture.md", "jamais un domaine seul"),
             ("architecture.md", "`description=`, `pattern=` et `examples=[\"…\"]` sont admis"),
             ("tests.md", "« 403 sur <chemin> : … »"),
             ("tests.md", "« … sans propriétaire »"),
@@ -2784,13 +2856,16 @@ class Reglages(unittest.TestCase):
         for nom, perimee in (("pages.md", "ne s'écrit jamais entre les crochets"),
                              ("services-et-depots.md", "ne s'écrit jamais entre les crochets"),
                              ("architecture.md", "jamais un texte entre les crochets"),
-                             ("vues.md", "Un fichier envoyé n'est pas couvert")):
+                             ("vues.md", "Un fichier envoyé n'est pas couvert"),
+                             # Rôles de l'app : ni aussi=, ni Keycloak.
+                             ("architecture.md", "aussi="), ("agent", "aussi="),
+                             ("CLAUDE.md", "se règle dans Keycloak")):
             with self.subTest(regle=nom, perimee=perimee):
                 self.assertNotIn(perimee, lus[nom])
 
     def test_regles_de_la_passe_7(self) -> None:
         """Espaces retirés par Formulaire, uv.lock d'une app neuve et
-        commandes « ! », options de lecture de pytest.
+        commandes sans « ! », options de lecture de pytest.
         Texte remis à plat."""
         regles = PYTHON / ".claude" / "rules"
         lus = {"services": plat((regles / "services-et-depots.md").read_text(encoding="utf-8")),
@@ -2806,10 +2881,8 @@ class Reglages(unittest.TestCase):
             ("CLAUDE.md", "`--log-level=DEBUG`"), ("CLAUDE.md", "App neuve (`uv.lock` absent)"),
             ("CLAUDE.md", "`make verrou`, puis `make verifier`"),
             ("CLAUDE.md", "jamais par « uv lock »"),
-            ("CLAUDE.md", "jamais une commande qui lance les tests ou les migrations de l'app"),
-            ("CLAUDE.md", "`make verrou`, `uv run pytest`) : elle tournerait hors de la sandbox"),
+            ("CLAUDE.md", "tu ne lui demandes jamais de taper une commande"),
             ("hors-cadre", "puis `make verrou` et `make verifier`"),
-            ("guide", "jamais une commande qui lance les tests ou les migrations de l'app"),
             ("guide", "`uv lock --no-config --no-build`"),
             ("guide", "ni une valeur séparée qui commence par `-`"),
             ("tests", "`uv run pytest tests/pages/test_demandes.py -x -rA --tb=long -k "
@@ -3497,6 +3570,16 @@ class GardeAmorce(unittest.TestCase):
             "make -f docs/x.mk": 2,
             "python3 docs/x.py": 2,
             "gh pr merge 1": 2,
+            "gh pr merge 1 --squash --delete-branch": 0,
+            "gh pr merge --squash": 0,
+            "gh pr merge 1 --squash --admin": 2,
+            "gh pr checks 1 --watch": 0,
+            "gh pr view 1 --comments": 0,
+            "gh api user": 2,
+            "gh repo delete x/y --yes": 2,
+            "gh secret set X": 2,
+            "gh workflow run ci.yml": 2,
+            "gh release create v1": 2,
             "echo x > docs/cadrage.toml": 2,
             "echo x > CLAUDE.md": 2,
             "cat <<EOF > docs/x.md\n$(rm CLAUDE.md)\nEOF": 2,
@@ -3656,7 +3739,17 @@ class GardeAmorce(unittest.TestCase):
                 resultat = lancer_hook(self.amorce / ".claude" / "hooks" / "garde.py", entree)
                 self.assertEqual(resultat.returncode, 2)
                 self.assertIn("docs/sous/CLAUDE.md", resultat.stderr)
-                self.assertIn("supprimer", resultat.stderr)
+                self.assertIn("Supprime-le tout de suite", resultat.stderr)
+        # Seule commande admise : rm des chemins signalés, écrits en toutes lettres.
+        for commande, attendu in (
+            ("rm docs/sous/CLAUDE.md docs/besoin.md", 2), ("rm docs/sous/*.md", 2),
+            ("rm 'docs/sous/CLAUDE.md'", 2), ("rm -i docs/sous/CLAUDE.md", 2),
+            ("rm docs/sous/CLAUDE.md && ls", 2), ("rm docs/sous/CLAUDE.md > docs/x.md", 2),
+            ("cd docs && rm sous/CLAUDE.md", 2), ("rm docs/sous/CLAUDE.md", 0),
+            ("rm -f docs/sous/CLAUDE.md", 0),
+        ):
+            with self.subTest(commande=commande):
+                self.assertEqual(self.garde("Bash", {"command": commande}), attendu)
         shutil.rmtree(consigne.parent)
         self.assertEqual(self.garde("Bash", {"command": "ls"}), 0)
 
@@ -3680,7 +3773,12 @@ class GardeAmorce(unittest.TestCase):
                     resultat = lancer_hook(self.amorce / ".claude" / "hooks" / "garde.py", entree)
                     self.assertEqual(resultat.returncode, 2)
                     self.assertIn(f"docs/lien -> {ailleurs}", resultat.stderr)
-                    self.assertIn("!rm docs/lien, sans / final", resultat.stderr)
+                    self.assertIn("rm docs/lien, sans / final", resultat.stderr)
+            # Le lien se supprime par son nom, jamais « lien/ » (rm -r viderait la cible).
+            for commande, attendu in (("rm -r docs/lien/", 2), ("rm docs/lien/CLAUDE.md", 2),
+                                      ("rm docs/lien", 0), ("rm -r docs/lien", 0)):
+                with self.subTest(commande=commande):
+                    self.assertEqual(self.garde("Bash", {"command": commande}), attendu)
         finally:
             lien.unlink()
         interne = docs / "interne"
@@ -3699,7 +3797,7 @@ class GardeAmorce(unittest.TestCase):
 
     def test_etat_de_git(self) -> None:
         """Un .git détourné (commondir vers un dossier écrit par la
-        session, crochet, réglage qui exécute) bloque toute commande, avant tout « ! » proposé."""
+        session, crochet, réglage qui exécute) bloque toute commande ; Claude ne pousse rien."""
         point = self.amorce / ".git"
         config = (point / "config").read_text(encoding="utf-8")
         self.addCleanup((point / "config").write_text, config, encoding="utf-8")
@@ -3722,7 +3820,7 @@ class GardeAmorce(unittest.TestCase):
                                         "cwd": str(self.amorce)})
                 self.assertEqual(resultat.returncode, 2)
                 self.assertIn(attendu, resultat.stderr)
-                self.assertIn("!git push", resultat.stderr)
+                self.assertIn("ne pousse rien", resultat.stderr)
                 fichier.unlink()
         with (point / "config").open("a", encoding="utf-8") as fichier:
             fichier.write("[core]\n\tfsmonitor = touch /tmp/PWN\n")
@@ -3747,9 +3845,12 @@ class GardeAmorce(unittest.TestCase):
         self.assertEqual(self.garde("Bash", {"command": "git ls-files -cz"}), 0)
 
     def test_panne(self) -> None:
+        """Une panne laisse passer l'action et prévient la personne ; un refus reste un refus."""
         resultat = lancer_hook(self.amorce / ".claude" / "hooks" / "garde.py", "[]")
-        self.assertEqual(resultat.returncode, 2)
-        self.assertIn("Garde de l'amorce en panne", resultat.stderr)
+        self.assertEqual(resultat.returncode, 0, resultat.stderr)
+        message = json.loads(resultat.stdout)["systemMessage"]
+        self.assertIn("Garde de l'amorce indisponible", message)
+        self.assertEqual(self.garde("Bash", {"command": "git push origin main"}), 2)
 
 
 # --- scripts/essayer.py et scripts/demande_dev.py -------------------------------------------
@@ -3788,47 +3889,58 @@ class Essayer(unittest.TestCase):
         self.essayer = charger_module(PYTHON / "scripts" / "essayer.py", "essayer_essai")
         self.nom = json.loads((PYTHON / "deploy.json").read_text("utf-8"))["nom"]
 
-    def test_groupes(self) -> None:
-        groupes = self.essayer.groupes("valideur, admin,role:compta", "demo", "admin-apps")
-        self.assertEqual(groupes, ("role:app-demo:valideur", "role:admin-apps", "role:compta"))
-        with self.assertRaises(ValueError):
-            self.essayer.groupes("Valideur!", "demo", "admin-apps")
-
     def test_lire_essai(self) -> None:
         essai = self.essayer.lire_essai({})
-        self.assertEqual((essai.email, essai.groupes), ("essai@exemple.fr", ()))
+        self.assertEqual(essai.email, "essai@exemple.fr")
         self.assertEqual(essai.hote, f"{self.nom}.localhost:8080")
         with self.assertRaises(ValueError):
             self.essayer.lire_essai({"ESSAI_EMAIL": "pas-un-email"})
-        # Make essayer email=... roles=... (la garde refuse « ESSAI_EMAIL=... make »)
-        essai = self.essayer.lire_essai({"email": "Valideur@Exemple.fr", "roles": "valideur",
+        # Make essayer email=... (la garde refuse « ESSAI_EMAIL=... make »)
+        essai = self.essayer.lire_essai({"email": "Valideur@Exemple.fr",
                                          "ESSAI_EMAIL": "autre@exemple.fr"})
-        self.assertEqual((essai.email, essai.groupes),
-                         ("valideur@exemple.fr", (f"role:app-{self.nom}:valideur",)))
-        essai = self.essayer.lire_essai({"email": "", "roles": "", "ESSAI_ROLES": "admin"})
-        self.assertEqual(essai.email, "essai@exemple.fr")
-        self.assertEqual(len(essai.groupes), 1)
+        self.assertEqual(essai.email, "valideur@exemple.fr")
+        self.assertEqual(self.essayer.lire_essai({"email": "", "roles": ""}).email,
+                         "essai@exemple.fr")
         with self.assertRaises(ValueError):
             self.essayer.lire_essai({"email": "pas-un-email"})
 
+    def test_roles_seulement_par_app_acces(self) -> None:
+        """roles= est refusé avec la façon d'essayer un rôle : une adresse listée dans
+        app/acces.py, que l'app lit elle-même ; le relais ne pose aucun groupe."""
+        for environ in ({"roles": "valideur"}, {"ESSAI_ROLES": "admin"}):
+            with self.subTest(environ=environ), self.assertRaises(ValueError) as refus:
+                self.essayer.lire_essai(environ)
+            self.assertIn("make essayer email=<une adresse listée pour ce rôle", str(refus.exception))
+        source = ('"""Rôles."""\n\nfrom socle.roles import Role, roles\n\nROLES = roles(\n'
+                  '    admins=("marie@ville.fr",),\n'
+                  '    valideur=Role("Valide", personnes=("Paul@Ville.fr", "lea@ville.fr")),\n'
+                  '    compta=Role("Compta", personnes=("paul@ville.fr",)),\n'
+                  '    lecteur=Role("Lit"),\n)\n')
+        roles_de = self.essayer.roles_listes
+        self.assertEqual(roles_de("paul@ville.fr", source), ["valideur", "compta"])
+        self.assertEqual(roles_de("marie@ville.fr", source), ["admin"])
+        self.assertEqual(roles_de("autre@ville.fr", source), [])
+        self.assertIsNone(roles_de("paul@ville.fr", "ROLES = roles(x=frozenset())\n"))
+        self.assertIsNone(roles_de("paul@ville.fr", "ROLES = (\n"))
+        self.assertIn("pour essayer un rôle : make essayer email=",
+                      self.essayer.decrire_roles("personne@ville.fr"))
+
     def test_identite_effacee_puis_posee(self) -> None:
-        essai = self.essayer.Essai(self.nom, "admin-apps", "essai@exemple.fr",
-                                   ("role:app-x:valideur",))
+        essai = self.essayer.Essai(self.nom, "admin-apps", "essai@exemple.fr")
         recus = [("X-Auth-Request-Email", "pirate@exemple.fr"), ("x_auth_request_groups", "a"),
+                 ("X-Auth-Request-Groups", "role:admin-apps"),
                  ("X-Forwarded-User", "p"), ("Remote-User", "p"), ("Authorization", "Basic x"),
                  ("Connection", "keep-alive"), ("Accept", "text/html")]
         relayes = self.essayer.entetes_relayes(recus, essai)
         self.assertEqual(relayes, [("Accept", "text/html"),
                                    ("X-Auth-Request-Email", "essai@exemple.fr"),
-                                   ("X-Auth-Request-Groups", "role:app-x:valideur"),
                                    ("Connection", "close")])
 
     def test_relais_de_bout_en_bout(self) -> None:
         app = ThreadingHTTPServer(("127.0.0.1", port_libre()), Echo)
         self.essayer.PORT_APP = app.server_address[1]
         self.essayer.PORT_RELAIS = port_libre()
-        self.essayer.Relais.essai = self.essayer.Essai(self.nom, "admin-apps",
-                                                       "essai@exemple.fr", ("role:admin-apps",))
+        self.essayer.Relais.essai = self.essayer.Essai(self.nom, "admin-apps", "essai@exemple.fr")
         relais = ThreadingHTTPServer(("127.0.0.1", self.essayer.PORT_RELAIS),
                                      self.essayer.Relais)
         self.essayer.Relais.log_message = lambda *_: None
@@ -3849,12 +3961,13 @@ class Essayer(unittest.TestCase):
 
         statut, corps = demander("POST", "/demandes?x=1", {
             "Host": hote, "X-Auth-Request-Email": "pirate@exemple.fr",
+            "X-Auth-Request-Groups": "role:admin-apps",
             "X-Forwarded-Email": "pirate@exemple.fr", "Content-Type": "text/plain"}, b"bonjour")
         self.assertEqual(statut, 200)
         recu = json.loads(corps)
         entetes = dict(map(tuple, recu["entetes"]))
         self.assertEqual(entetes["x-auth-request-email"], "essai@exemple.fr")
-        self.assertEqual(entetes["x-auth-request-groups"], "role:admin-apps")
+        self.assertNotIn("x-auth-request-groups", entetes)
         self.assertNotIn("x-forwarded-email", entetes)
         self.assertEqual(entetes["host"], hote)
         self.assertEqual((recu["corps"], recu["chemin"]), ("bonjour", "/demandes?x=1"))

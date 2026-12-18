@@ -1,22 +1,24 @@
-"""Cadrage d'une app pour la CI centrale (ARCHITECTURE.md §8.2, job « cadrage »).
+"""Cadrage d'une app pour les contrôles du socle (ARCHITECTURE.md §8.2, étape « cadrage »).
 
-Lit `.squelette/stack.toml`, `.squelette/version` et l'appelant `.github/workflows/controles.yml`
-de l'app et les compare au socle qui contrôle.
+Lit `.squelette/stack.toml` et `.squelette/version` de l'app et les compare au socle qui contrôle
+(celui du dépôt deployer, dossier socle/ : les apps n'appellent aucun workflow).
 
 Usage :
     python3 cadrage.py --socle DIR --app DIR [--deploy] [--porte] [--format texte|github|json]
 
-Versions : une app annonce la version du socle posée chez elle. Jamais en dessous de
-VERSION_MINIMALE (publiée par le socle : les versions plus anciennes sont retirées, par exemple
-après un correctif de sécurité), jamais au-dessus du socle qui contrôle. Sans `--porte` (workflow
-réutilisable appelé par l'app), la version doit être exactement celle du socle appelé. Avec
-`--porte` (porte d'organisation et vérification du deployer, docs/prerequis-plateforme.md : le
-socle le plus récent contrôle des apps posées à des versions encore admises), toute version entre
-le minimum et celle du socle est admise.
+Version (C02) : une app annonce la version du socle posée chez elle ; elle doit être celle du
+socle qui contrôle. Une version antérieure à VERSION_MINIMALE est dite retirée (correctif de
+sécurité) ; toute autre version différente demande la mise à jour du socle de l'app
+(scripts/poser_socle.py --mise-a-jour), faite par un dev.
 
-Appelant : `.github/workflows/` de l'app ne contient que `controles.yml`, identique octet pour
-octet à l'appelant publié par le socle pour la version annoncée. Une PR qui le remplace (faux
-workflow, autre version) ou qui ajoute un workflow est refusée.
+Workflows (C05) : une app ne lance aucun workflow GitHub. Les contrôles tournent chez le deployer,
+jamais dans le dépôt de l'app : `.github/workflows` présent dans l'app est refusé (une PR qui en
+ajoute un, ou une app posée avant que l'appelant soit retiré, en attente de sa mise à jour).
+
+Porte (`--porte`, deployer, docs/prerequis-plateforme.md) : en plus, la zone socle de l'app est
+comparée au socle donné (S03 de socle_check, avec un référentiel produit depuis ce socle par
+scripts/referentiel.py), sans exécuter aucun code de l'app. Avec `--deploy`, la porte juge aussi
+les variables de deploy.json (C04). Elle se lance avant toute autre étape, sans réseau ni docker.
 
 Succès (code 0) : lignes `stack=…` et `version=…` sur la sortie standard ; avec `--deploy` (stack
 python), aussi `nom=…` et une ligne `variable=…` par variable déclarée dans deploy.json. Les noms
@@ -25,16 +27,21 @@ admis et les noms réservés à la plateforme viennent de la source unique du so
 sous-chaînes réservées « contient », comme CLIENT_SECRET), que socle_check (S22), le Makefile
 de l'app et socle.reglages lisent aussi : ce script n'a aucune liste à lui. Fichier absent, mal
 formé ou d'une autre version : erreur interne (code 2), jamais une liste vide.
-Échec : constats au format du §7.1, code 1 ; erreur d'usage ou interne : code 2.
-Bibliothèque standard seulement : ce script ne lit l'app que comme des données.
+Échec : constats au format du §7.1, code 1 (chaque ligne : message pour Claude, puis « Pour la
+personne : » et une phrase sans jargon) ; erreur d'usage ou interne : code 2.
+Bibliothèque standard seulement : ce script ne lit l'app que comme des données (la porte lance
+scripts/referentiel.py et socle_check du socle donné, qui ne l'exécutent pas non plus).
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import subprocess
 import sys
+import tempfile
 import tomllib
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -43,19 +50,12 @@ STACKS = ("amorce", "python")
 # Forme publiée seulement (publier.py, tags vX.Y.Z) : pas de zéro de tête, « 00.1.00 » n'est pas
 # « 0.1.0 ».
 MOTIF_VERSION = re.compile(r"(?:0|[1-9][0-9]{0,3})\.(?:0|[1-9][0-9]{0,3})\.(?:0|[1-9][0-9]{0,3})")
-# Plus ancienne version du socle encore admise. Le relever retire les versions antérieures : la
-# porte d'organisation et le deployer refusent alors une app restée (ou ramenée) en dessous.
+# Plus ancienne version du socle encore admise. Une app en dessous est dite « retirée » (correctif
+# de sécurité) ; au-dessus, elle doit de toute façon être à la version du socle qui contrôle.
 VERSION_MINIMALE = "0.1.0"
 DOSSIER_WORKFLOWS = ".github/workflows"
-APPELANT = f"{DOSSIER_WORKFLOWS}/controles.yml"
-# Modèle de l'appelant de chaque stack, dans le dépôt socle (zone socle de l'app).
-MODELES_APPELANT = {
-    "amorce": "amorce/.github/workflows/controles.yml",
-    "python": "python/.github/workflows/controles.yml",
-}
-MOTIF_REFERENCE = re.compile(
-    r"(/socle/\.github/(?:workflows/[\w-]+\.yml|actions/[\w-]+)@v)[0-9]+\.[0-9]+\.[0-9]+"
-)
+# Porte : sous-processus du socle (référentiel, socle_check), bornés dans le temps.
+DELAI_PORTE = 120
 MOTIF_NOM_APP = re.compile(r"[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?")
 # Source unique des noms de variables (motif admis, noms, préfixes et sous-chaînes réservés à la
 # plateforme, au système, à l'interpréteur et aux outils), dans le dépôt socle qui contrôle.
@@ -215,9 +215,7 @@ def en_tuple(version: str) -> tuple[int, int, int]:
     return majeure, mineure, correctif
 
 
-def lire_version(
-    app: Path, version_socle: str, *, porte: bool = False
-) -> tuple[str | None, list[Constat]]:
+def lire_version(app: Path, version_socle: str) -> tuple[str | None, list[Constat]]:
     relatif = ".squelette/version"
     phrase = "L'app n'est pas à la version du socle attendue ; un dev met le socle à jour."
 
@@ -231,8 +229,8 @@ def lire_version(
     if not MOTIF_VERSION.fullmatch(version):
         return refus(f"{relatif} : version « {nettoyer(version)} » mal formée (attendu X.Y.Z).")
     mise_a_jour = (
-        "La mise à jour du socle (scripts/poser_socle.py --mise-a-jour) et celle de l'appelant "
-        "se font ensemble, par un dev."
+        "Un dev met le socle de l'app à jour (scripts/poser_socle.py --mise-a-jour, puis make "
+        "verrou)."
     )
     if en_tuple(version) < en_tuple(VERSION_MINIMALE):
         return refus(
@@ -244,55 +242,74 @@ def lire_version(
             f"{relatif} annonce le socle {version}, plus récent que le socle {version_socle} qui "
             "contrôle cette app. Ce fichier vient du socle : ne le modifie pas."
         )
-    if not porte and version != version_socle:
+    if version != version_socle:
         return refus(
-            f"{relatif} annonce le socle {version}, mais la CI appelée est celle du socle "
+            f"{relatif} annonce le socle {version}, mais la plateforme contrôle avec le socle "
             f"{version_socle}. {mise_a_jour}"
         )
     return version, []
 
 
-def appelant_attendu(socle: Path, stack: str, version: str) -> bytes:
-    """Appelant publié pour `version` : le modèle du socle, références ramenées à cette version."""
-    modele = (socle / MODELES_APPELANT[stack]).read_text(encoding="utf-8")
-    if not MOTIF_REFERENCE.search(modele):
-        raise ValueError(f"{MODELES_APPELANT[stack]} : aucune référence au socle")
-    return MOTIF_REFERENCE.sub(lambda trouve: trouve.group(1) + version, modele).encode("utf-8")
-
-
-def ecart_appelant(app: Path, attendu: bytes) -> str | None:
-    """Ce qui distingue `.github/workflows/` de l'app de l'appelant publié (None : identique)."""
-    dossier = app / DOSSIER_WORKFLOWS
-    if any(c.is_symlink() or not c.is_dir() for c in (app / ".github", dossier)):
-        return f"{DOSSIER_WORKFLOWS}/ absent ou lien symbolique."
-    presents = sorted(entree.name for entree in dossier.iterdir())
-    if presents != ["controles.yml"]:
-        autres = ", ".join(nettoyer(nom, 60) for nom in presents if nom != "controles.yml")
-        detail = f" ; en trop : {autres}." if autres else " ; il manque."
-        return f"{DOSSIER_WORKFLOWS}/ ne doit contenir que controles.yml{detail}"
-    fichier = app / APPELANT
-    if fichier.is_symlink() or not fichier.is_file():
-        return f"{APPELANT} n'est pas un fichier ordinaire."
-    try:
-        identique = fichier.stat().st_size <= TAILLE_MAX and fichier.read_bytes() == attendu
-    except OSError as exc:
-        return f"{APPELANT} illisible ({nettoyer(str(exc.strerror))})."
-    return None if identique else f"{APPELANT} diffère de l'appelant publié par le socle."
-
-
-def verifier_appelant(app: Path, attendu: bytes) -> list[Constat]:
-    """Seul workflow admis : l'appelant publié, à l'octet près."""
-    ecart = ecart_appelant(app, attendu)
-    if ecart is None:
+def verifier_workflows(app: Path) -> list[Constat]:
+    """Une app ne lance aucun workflow GitHub : les contrôles tournent chez le deployer."""
+    if not os.path.lexists(app / DOSSIER_WORKFLOWS):
         return []
     message = (
-        f"{ecart} Ce fichier vient du socle : ne le modifie pas (un dev le remet avec "
-        "scripts/poser_socle.py --mise-a-jour)."
+        f"{DOSSIER_WORKFLOWS}/ présent : une app ne lance aucun workflow GitHub, ses contrôles "
+        "tournent chez le deployer. .github/ est dans la zone socle : retire chaque fichier avec "
+        "« make remettre fichier=<chemin> » (un fichier ajouté en zone socle est retiré) ; s'il "
+        "vient d'un ancien socle, un dev met l'app à jour (scripts/poser_socle.py --mise-a-jour)."
     )
     phrase = (
-        "Le fichier qui déclenche les contrôles de l'app a été modifié ; un dev le remet en état."
+        "L'app contient un fichier qui lancerait des programmes chez GitHub ; Claude le retire."
     )
-    return [Constat("C05", "bloquant", APPELANT, 1, message, phrase)]
+    return [Constat("C05", "bloquant", DOSSIER_WORKFLOWS, 1, message, phrase)]
+
+
+def lancer_socle(travail: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
+    """Un script du socle (référentiel, socle_check), en python -I depuis un dossier vide."""
+    return subprocess.run(
+        [sys.executable, "-I", "-B", *arguments],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=DELAI_PORTE,
+        check=False,
+        cwd=travail,
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+    )
+
+
+def verifier_zone_socle(socle: Path, app: Path, stack: str) -> list[Constat]:
+    """Porte : la zone socle de l'app est celle que pose le socle donné (S03, sans exécuter
+    l'app). Référentiel ou socle_check en erreur : SocleInvalide (code 2), jamais un vert."""
+    with tempfile.TemporaryDirectory(prefix="socle-porte-") as dossier:
+        travail = Path(dossier)
+        referentiel = travail / "referentiel"
+        try:
+            produit = lancer_socle(
+                travail, str(socle / "scripts" / "referentiel.py"), "--stack", stack,
+                "--sortie", str(referentiel),
+            )  # fmt: skip
+            if produit.returncode != 0:
+                raise SocleInvalide(f"référentiel du socle : {produit.stderr.strip()[-400:]}")
+            verifie = lancer_socle(
+                travail, str(socle / "outillage" / "socle_check"), "manifeste",
+                "--referentiel", str(referentiel), "--app", str(app), "--format", "json",
+            )  # fmt: skip
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise SocleInvalide(f"porte : {type(exc).__name__} : {exc}") from exc
+    if verifie.returncode not in (0, 1):
+        raise SocleInvalide(f"socle_check manifeste : {verifie.stderr.strip()[-400:]}")
+    try:
+        rapport = json.loads(verifie.stdout)
+        constats = [Constat(**donnees) for donnees in rapport["constats"]]
+    except (ValueError, TypeError, KeyError) as exc:
+        raise SocleInvalide(f"socle_check manifeste : sortie illisible ({exc})") from exc
+    if verifie.returncode == 1 and not constats:
+        raise SocleInvalide("socle_check manifeste : échec sans constat")
+    return constats
 
 
 def verifier_amorce(app: Path) -> list[Constat]:
@@ -382,14 +399,16 @@ def formater(constats: list[Constat], format_sortie: str) -> str:
 
 
 def analyser_arguments(arguments: list[str] | None) -> argparse.Namespace:
-    analyseur = argparse.ArgumentParser(description="Cadrage d'une app pour la CI du socle.")
+    analyseur = argparse.ArgumentParser(
+        description="Cadrage d'une app pour les contrôles du socle."
+    )
     analyseur.add_argument("--socle", required=True, type=Path, help="racine du dépôt socle")
     analyseur.add_argument("--app", required=True, type=Path, help="racine de l'app")
     analyseur.add_argument("--deploy", action="store_true", help="lit aussi deploy.json")
     analyseur.add_argument(
         "--porte",
         action="store_true",
-        help="porte d'organisation ou deployer : admet toute version entre le minimum et le socle",
+        help="porte du deployer : vérifie aussi la zone socle de l'app contre ce socle (S03)",
     )
     analyseur.add_argument("--format", choices=("texte", "github", "json"), default="texte")
     return analyseur.parse_args(arguments)
@@ -414,15 +433,15 @@ def principal(arguments: list[str] | None = None) -> int:
         return 2
 
     stack, constats = lire_stack(options.app)
-    version, constats_version = lire_version(options.app, version_socle, porte=options.porte)
+    version, constats_version = lire_version(options.app, version_socle)
     constats += constats_version
-    if stack is not None and version is not None:
+    constats += verifier_workflows(options.app)
+    if options.porte and stack is not None and version is not None:
         try:
-            attendu = appelant_attendu(options.socle, stack, version)
-        except (OSError, UnicodeDecodeError, ValueError) as exc:
-            print(f"Modèle d'appelant du socle illisible : {exc}", file=sys.stderr)
+            constats += verifier_zone_socle(options.socle.resolve(), options.app.resolve(), stack)
+        except SocleInvalide as exc:
+            print(f"Socle invalide : {exc}", file=sys.stderr)
             return 2
-        constats += verifier_appelant(options.app, attendu)
     deploy: tuple[str, list[str]] | None = None
     if stack == "amorce":
         constats += verifier_amorce(options.app)

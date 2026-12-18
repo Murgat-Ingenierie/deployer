@@ -340,7 +340,7 @@ def refus_d_ecrire_commun(modele: type) -> Interdit:
     raison = (
         f"écrire un {modele.__name__} (objet commun) demande ecrire_commun de son dépôt, "
         f"{' ou '.join(roles)} ; sans ecrire_commun, seul l'admin écrit : déclare "
-        'ecrire_commun = "<rôle>" dans le dépôt, puis donne ce rôle dans Keycloak'
+        'ecrire_commun = "<rôle>" dans le dépôt, et liste ses personnes dans app/acces.py'
     )
     return Interdit(roles[0], *roles[1:], raison=raison)
 

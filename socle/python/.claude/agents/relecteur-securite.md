@@ -20,10 +20,10 @@ Points à vérifier :
    - Toute route est sur un `Routeur` du socle ; la personne vient de `Moi`, jamais d'un en-tête,
      d'un paramètre ou d'un champ de formulaire (ex. un `email` saisi qui décide du propriétaire).
    - Chaque action réservée a `exiger("<role>")` sur la route ET une vérification dans le service.
-   - Les rôles utilisés sont déclarés dans `app/acces.py`. `aussi=frozenset({"role:…"})` donne
-     le rôle de l'app à qui a déjà ce rôle Keycloak de la plateforme : il ne vise qu'un rôle
-     précis, tenu par les seules personnes concernées (jamais un rôle que presque tout le monde
-     a).
+   - Les rôles utilisés sont déclarés dans `app/acces.py`, avec les e-mails des personnes qui
+     les ont (`personnes=`) et ceux des admins de l'app (`admins=`) : chaque adresse est celle
+     d'une personne précise qui a besoin de ce rôle (jamais une adresse partagée ou d'essai), et
+     `admins=` reste court.
 2. Objets d'autrui
    - Toute lecture passe par `self.requete()`, `obtenir` ou `paginer` du dépôt : jamais de requête
      qui ignore la portée, jamais d'identifiant d'objet accepté sans `obtenir`.

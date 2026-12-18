@@ -1775,7 +1775,7 @@ class TestGardes(unittest.TestCase):
             "socle/portee.py::verifier_parametres",  # .params(), exécution
             "socle/portee.py::_Controle.verifier_valeurs",  # .params(), résultat
             "socle/portee.py::enregistrer",
-            "socle/roles.py::_valider_aussi",
+            "socle/roles.py::_emails",
             "socle/identite.py::_Garde.__call__",  # async
             "socle/portee.py::SessionProtegee.connection",  # -> NoReturn
         ):
@@ -1899,7 +1899,7 @@ class TestGardes(unittest.TestCase):
             ("socle/portee.py::_refus_des_valeurs_imposees", "mutants", "params-entree"),
             ("socle/portee.py::verifier_parametres", "mutants", "params-execution"),
             ("socle/app.py::_Garde._verifier_route", "pieges", "112-methode-non-admise"),
-            ("socle/roles.py::_valider_aussi", "pieges", "113-role-elargi-a-l-execution"),
+            ("socle/roles.py::_emails", "pieges", "113-role-elargi-a-l-execution"),
             ("socle/portee.py::enregistrer", "pieges", "114-deux-depots-en-desaccord"),
             ("socle/reglages.py::_verifier_deploiement", "pieges", "115-base-rechargee"),
         ):
@@ -2171,8 +2171,11 @@ class TestTemoin(unittest.TestCase):
             if chemin.is_file():
                 texte = chemin.read_text(encoding="utf-8")
                 adresses = re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", texte)
+                # app/acces.py liste des personnes : domaine réservé .test (S13 refuse exemple.fr
+                # dans app/, réservé aux essais).
+                fin = ".test" if chemin.name == "acces.py" else "@exemple.fr"
                 with self.subTest(chemin=chemin.name):
-                    self.assertTrue(all(a.endswith("@exemple.fr") for a in adresses), adresses)
+                    self.assertTrue(all(a.endswith(fin) for a in adresses), adresses)
 
 
 if __name__ == "__main__":

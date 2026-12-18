@@ -25,6 +25,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, MetaData, event
 from sqlalchemy.orm import Session
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 if TYPE_CHECKING:
     from socle.base import ModeleCommun, ModeleProprietaire
@@ -127,7 +128,7 @@ def _vider(moteur: Engine, metadonnees: MetaData) -> None:
             connexion.execute(table.delete())
 
 
-def _navigateur(app: FastAPI, entetes: dict[str, str]) -> TestClient:
+def _navigateur(app: ASGIApp, entetes: dict[str, str]) -> TestClient:
     return TestClient(app, base_url=ORIGINE, headers={**entetes, "Sec-Fetch-Site": "same-origin"})
 
 
@@ -153,19 +154,33 @@ def client(app_essai: FastAPI) -> Iterator[TestClient]:
     navigateur.close()
 
 
+class _AvecRoles:
+    """L'app vue par un navigateur d'essai : chaque requête porte les rôles de la personne
+    (connecte(email, *roles)), que le socle prend à la place de ceux de app/acces.py, en essais
+    seulement. Ils passent par la requête dans ce processus, jamais par un en-tête ou l'app."""
+
+    def __init__(self, app: FastAPI, roles: tuple[str, ...]) -> None:
+        self.app = app
+        self.roles = frozenset(roles)
+        self.cle: str = importlib.import_module("socle.identite").ROLES_D_ESSAI
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            scope[self.cle] = self.roles
+        await self.app(scope, receive, send)
+
+
 @pytest.fixture
 def connecte(app_essai: FastAPI) -> Iterator[Connecte]:
-    """Fabrique de navigateurs connectés : connecte(email, *roles, admin=False)."""
+    """Fabrique de navigateurs connectés : connecte(email, *roles, admin=False). Les rôles sont
+    ceux de l'essai, quoi que dise app/acces.py ; admin=True : admin de la plateforme (Keycloak)."""
     ouverts: list[TestClient] = []
 
     def connecter(email: str = EMAIL_ESSAI, *roles: str, admin: bool = False) -> TestClient:
-        groupes = [f"role:app-{NOM_APP}:{role}" for role in roles]
-        if admin:
-            groupes.append(f"role:{ROLE_ADMIN}")
         entetes = {"X-Auth-Request-Email": email}
-        if groupes:
-            entetes["X-Auth-Request-Groups"] = ",".join(groupes)
-        navigateur = _navigateur(app_essai, entetes)
+        if admin:
+            entetes["X-Auth-Request-Groups"] = f"role:{ROLE_ADMIN}"
+        navigateur = _navigateur(_AvecRoles(app_essai, roles), entetes)
         ouverts.append(navigateur)
         return navigateur
 

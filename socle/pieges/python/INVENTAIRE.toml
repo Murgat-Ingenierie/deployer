@@ -66,9 +66,11 @@ test_sans_groupe_aucun_droit = { mutants = ["sans-groupe-admin"] }
 test_groupes_sur_lignes_et_virgules = { mutants = ["groupes-sans-bornes"] }
 test_admin_de_la_plateforme_et_de_l_app = { mutants = ["admin-de-l-app-ignore"] }
 test_faux_admins_refuses = { mutants = ["admin-par-suffixe"] }
-test_role_de_l_app = { mutants = ["role-toujours-accorde"] }
-test_role_donne_aussi_par_un_role_keycloak = { mutants = ["aussi-ignore"] }
-test_casse_autre_app_et_roles_par_defaut_sans_effet = { mutants = ["roles-sans-casse"] }
+test_role_de_l_app = { mutants = ["emails-declares-tels-quels", "personnes-ignorees", "role-toujours-accorde"] }
+test_groupes_keycloak_sans_effet = { mutants = ["groupes-donnent-les-roles"] }
+test_e_mails_voisins_sans_effet = { mutants = ["roles-par-domaine"] }
+test_emails_declares_verifies = { mutants = ["emails-declares-libres"] }
+test_roles_d_essai_seulement_en_essais = { mutants = ["roles-d-essai-hors-essais"] }
 test_au_plus_500_groupes_lus = { mutants = ["groupes-sans-bornes"] }
 test_groupes_de_plus_de_200_caracteres_ignores = { mutants = ["groupes-sans-bornes"] }
 
@@ -130,7 +132,7 @@ test_redirection_hors_de_l_app_refusee = { mutants = ["redirection-externe-admis
 test_la_garde_d_exiger_porte_son_role = { mutants = ["garde-sans-role"] }
 test_garde_a_plusieurs_roles_l_un_suffit = { mutants = ["exiger-un-seul-role"] }
 test_roles_exiges_tous_declares = { mutants = ["roles-exiges-non-verifies"] }
-test_matrice_des_roles = { mutants = ["admin-de-l-app-ignore", "exiger-sans-effet", "role-toujours-accorde", "roles-sans-casse"] }
+test_matrice_des_roles = { mutants = ["admin-de-l-app-ignore", "exiger-sans-effet", "groupes-donnent-les-roles", "personnes-ignorees", "role-toujours-accorde", "roles-par-domaine"] }
 
 ["test_saisies.py"]
 test_saisies_ni_recopiees_ni_montrees_a_autrui = { mutants = ["parcours-vide", "recopies-admises", "saisies-sans-action"], pieges = ["103-objet-d-autrui-expose", "110-journal-ecrit-a-la-decision", "119-fichier-prive-garde-par-un-budget", "120-archive-calculee-gardee-par-un-budget"] }
@@ -252,7 +254,7 @@ _verifier_noms = { mutants = ["en-tetes-d-identite-admis"] }
 # Gardes qui rendent une valeur, et leurs décideurs.
 _email = { mutants = ["email-mal-lu"] }
 exiger = { exemption = "Refus à la déclaration d'une route (nom de rôle qui n'est pas un texte, invalide ou répété) : S19 relève les noms de exiger(...) à la lecture, et _Garde._verifier_role refuse au démarrage un rôle non déclaré (mutant roles-exiges-non-verifies, piège 109-role-non-declare). Refus retirés, aucun droit ne s'ouvre : la garde ne laisse passer que les rôles nommés (mutants exiger-sans-effet, exiger-un-seul-role). Balayage des gardes : aucun assert ne la voit." }
-personne = { mutants = ["personne-sans-demarrage"] }
+personne = { mutants = ["personne-sans-demarrage", "roles-d-essai-hors-essais"] }
 
 [gardes."mesures.py"]
 mesurer = { exemption = "Outil de mesure des tests (nombre de requêtes SQL), pas une garde d'accès : aucune portée ni aucun droit n'en dépend. Refus retiré, un bloc mesurer() ouvert avant que creer_moteurs ait branché le compteur (SOCLE_ESSAIS=1, APP_URL en .invalid) compterait zéro requête au lieu d'échouer. Balayage des gardes (return None) : aucun assert ne la voit." }
@@ -384,9 +386,9 @@ port_ecoute = { exemption = "PORT posé par la plateforme (8080 par défaut, var
 variable = { exemption = "Variable non déclarée dans deploy.json (KeyError avec le nom) : refus retiré, valeurs[nom] lève encore KeyError ; aucune variable non déclarée n'est lue. Balayage des gardes : aucun assert ne la voit." }
 
 [gardes."roles.py"]
-valider_nom = { exemption = "Nom de rôle invalide ou « admin » : S19 le relève à la lecture de app/acces.py et des exiger(...), avant toute exécution. Retirée, aucun droit ne s'ouvre : un rôle ne répond qu'au groupe role:app-<nom>:<rôle>, et « admin » est déjà l'admin de l'app. Le contrôle qui ouvrirait un droit, « aussi », a son piège en profondeur (113)." }
-_valider_aussi = { pieges = ["113-role-elargi-a-l-execution"] }
-_valider_role = { exemption = "Forme d'une déclaration de rôle (Role(...), description littérale non vide) : S19 la relève à la lecture de app/acces.py ; une description vide n'ouvre aucun droit. Le contrôle de « aussi », qu'elle appelle, a son piège en profondeur (113)." }
+valider_nom = { exemption = "Nom de rôle invalide ou « admin » : S19 le relève à la lecture de app/acces.py et des exiger(...), avant toute exécution. Retirée, aucun droit ne s'ouvre : un rôle ne se donne qu'aux e-mails listés dans son personnes=, et « admin » ne se déclare pas comme rôle (admins= de roles()). Le contrôle qui ouvrirait un droit, celui des e-mails, a ses mutants et son piège en profondeur (113)." }
+_emails = { mutants = ["emails-declares-libres", "emails-declares-tels-quels"], pieges = ["113-role-elargi-a-l-execution"] }
+_valider_role = { exemption = "Forme d'une déclaration de rôle (Role(...), description littérale non vide) : S19 la relève à la lecture de app/acces.py ; une description vide n'ouvre aucun droit. Le contrôle des e-mails, qu'elle appelle, a ses mutants et son piège en profondeur (113)." }
 [gardes."securite.py"]
 _borner = { mutants = ["corps-sans-borne"] }
 
@@ -425,6 +427,7 @@ asserts = [
     "test_integrite.py::test_classes_du_socle_et_du_cadre_relevees : Classes relevées introuvables.",
     "test_objets_autrui.py::test_generer_donne_a_chacun_des_objets_reconnaissables : . Dans tests/donnees_fictives/generer.py, crée des lignes po…",
     "test_performances.py::test_le_compteur_sql_voit_les_requetes_des_pages : Réglages d'essai inactifs (SOCLE_ESSAIS).",
+    "test_identite.py::test_roles_d_essai_seulement_en_essais : Rôles d'essai de connecte() non pris en essais.",
     "test_performances.py::test_le_compteur_sql_voit_les_requetes_des_pages : /healthz ->",
     "test_performances.py::test_performances_des_pages : , les valeurs des énumérations et les exemples déclarés : da…",
     "test_reponses.py::test_en_tetes_sur_les_pages_parcourues : , les valeurs des énumérations et les exemples déclarés : da…",
@@ -457,20 +460,20 @@ asserts = [
     "test_saisies.py::test_choix_fixes_ne_sont_pas_des_noms : Locale fixée cherchée",
     "test_variables_reservees.py::test_chaque_nom_de_la_source_refuse : Un nom ordinaire est refusé.",
     "test_variables_reservees.py::test_plancher_sans_la_source : Sans la source, un nom ordinaire refusé.",
+    "test_identite.py::test_au_plus_500_groupes_lus : assert _avec_groupes(','.join(bruit[1:]), admin).admin",
+    "test_identite.py::test_groupes_de_plus_de_200_caracteres_ignores : assert _avec_groupes(f'role:{au_plus_long}', role_admin=au_p…",
 ]
 
 [asserts.facettes]
 raison = "Autre facette d'un résultat qu'un assert désigné du même test lit déjà (même appel, autre attribut) : un défaut de la lecture de l'identité ou du remplissage qui la fausse fausse aussi l'assert désigné, et la matrice des rôles (test_matrice_des_roles, ses quatre mutants) exerce admin, roles_app et a_le_role sur l'app entière. Dans test_choix_fixes_ne_sont_pas_des_noms, le nom d'essai et celui d'autre sont relevés par le même appel (_noms_dans_les_communs), que l'assert désigné lit déjà (mutant noms-jamais-releves)."
 asserts = [
-    "test_identite.py::test_email_absent_refuse : assert _refuse(('x-auth-request-groups', f'role:app-{NOM_APP…",
+    "test_identite.py::test_email_absent_refuse : assert _refuse(('x-auth-request-groups', f'role:{ROLE_ADMIN}…",
     "test_identite.py::test_email_trop_long_refuse : assert _lire(('x-auth-request-email', au_plus_long)).email =…",
     "test_identite.py::test_sans_groupe_aucun_droit : assert personne.email == EMAIL",
-    "test_identite.py::test_groupes_sur_lignes_et_virgules : assert not personne.admin",
-    "test_identite.py::test_role_de_l_app : assert personne.roles_app == frozenset({'valideur'})",
     "test_identite.py::test_role_de_l_app : assert personne.a_le_role('valideur')",
     "test_identite.py::test_role_de_l_app : assert not personne.a_le_role('admin')",
     "test_identite.py::test_role_de_l_app : assert not personne.admin",
-    "test_identite.py::test_role_donne_aussi_par_un_role_keycloak : assert not personne.admin",
+    "test_identite.py::test_admin_de_la_plateforme_et_de_l_app : Admins sans tous les rôles, ou avec des rôles listés",
     "test_saisies.py::test_champ_a_motif_rempli_par_ses_exemples : assert corps.champs['code_postal'] in {'75001', '69002'}",
     "test_saisies.py::test_champ_a_motif_rempli_par_ses_exemples : assert str(corps.champs['libre']).startswith(Saisie('essai',…",
     "test_saisies.py::test_choix_fixes_ne_sont_pas_des_noms : Nom d'essai non relevé.",

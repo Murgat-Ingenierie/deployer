@@ -52,7 +52,7 @@ from socle.portee import (
     roles_des_regles,
 )
 from socle.reglages import RACINE, Reglages, reglages
-from socle.roles import NOM_RESERVE, Role, valider_roles
+from socle.roles import NOM_RESERVE, Roles, valider_roles
 from socle.securite import GardeReponses, MemeOrigine
 from socle.vues import DOSSIER_SOCLE, _BacASable, creer_environnement
 
@@ -104,7 +104,7 @@ class Demarrage:
 @dataclass(frozen=True)
 class Contexte:
     reglages: Reglages
-    roles: Mapping[str, Role]
+    roles: Roles
     moteurs: Moteurs
     vues: Environment
     demarrage: Demarrage = field(default_factory=Demarrage, compare=False)
@@ -271,12 +271,7 @@ async def chemin_inconnu(scope: Scope, _receive: Receive, _send: Send) -> None:
     if scope["type"] == "http":
         contexte = _contexte_de(scope)
         regl = contexte.reglages
-        lire(
-            Headers(scope=scope),
-            nom_app=regl.nom_app,
-            role_admin=regl.role_admin,
-            roles=contexte.roles,
-        )
+        lire(Headers(scope=scope), role_admin=regl.role_admin, roles=contexte.roles)
     raise HTTPException(HTTPStatus.NOT_FOUND)
 
 
@@ -421,7 +416,7 @@ def _memes_middlewares(actuels: _Middlewares, releves: _Middlewares) -> bool:
 class _Garde:
     """Contrôles de l'app, faits à la création puis à chaque démarrage (lifespan)."""
 
-    roles: Mapping[str, Role]
+    roles: Roles
     fonction_sante: object = None
     montages: tuple[object, ...] = field(default_factory=tuple)
     contexte: object = None
@@ -604,9 +599,8 @@ def _monter_statiques(app: FastAPI) -> tuple[StaticFiles, ...]:
     return tuple(montages)
 
 
-def creer_app(*, titre: str, routeurs: Sequence[Routeur], roles: Mapping[str, Role]) -> FastAPI:
-    valider_roles(roles)
-    roles = MappingProxyType(dict(roles))
+def creer_app(*, titre: str, routeurs: Sequence[Routeur], roles: Roles) -> FastAPI:
+    roles = valider_roles(roles, roles.admins)  # ROLES de app/acces.py, revérifié et figé
     regl = reglages()
     moteurs = creer_moteurs(regl)
     vues = creer_environnement(RACINE)

@@ -24,7 +24,7 @@ PANNE = (
 
 
 def _sortir(detail: str) -> None:
-    """Refus (code 2) : Claude Code bloque l'action et transmet le message à Claude."""
+    """Code 2 : Claude Code transmet le message à Claude (l'écriture est déjà faite)."""
     print(PANNE.format(detail=detail), file=sys.stderr, flush=True)
     os._exit(REFUS)
 

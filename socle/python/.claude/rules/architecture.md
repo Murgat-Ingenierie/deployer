@@ -16,15 +16,19 @@ Des couches, chacune n'importe que celles du dessous (vérifié par import-linte
 5. `app/modeles/<r>.py` : tables. Un modèle n'importe jamais un formulaire.
 
 - Une page n'importe jamais une autre page. Ce qui est partagé va dans un service.
-- `app/acces.py` ne contient que `ROLES = roles(valideur=Role("Valide les demandes"))`. Nom de
-  rôle : minuscules et chiffres, de 2 à 31 caractères, en commençant par une lettre, sans `_` ni
-  `-` ni accent, et jamais `admin` (réservé à la plateforme) :
-  `chefchantier=Role("Chef de chantier")`, et `exiger("chefchantier")` sur la route ; la personne
-  qui gère l'app le donne dans Keycloak. `aussi=` est facultatif :
-  `compta=Role("Comptabilité", aussi=frozenset({"role:compta"}))` donne ce rôle, en plus, à qui
-  a déjà le rôle Keycloak existant `role:compta` de la plateforme : un rôle précis, jamais
-  `role:default-roles-…`, `role:offline_access`, `role:uma_authorization`, `role:account:…` ni
-  un e-mail. Sans rôle Keycloak existant à reprendre, n'écris pas `aussi=`.
+- `app/acces.py` ne contient que `ROLES = roles(…)` : les rôles de l'app et, pour chacun, les
+  personnes qui l'ont, par l'e-mail de leur compte ; `admins=` liste les admins de l'app, qui
+  ont tous les rôles. Keycloak ne donne aucun rôle de l'app (les admins de la plateforme restent
+  admins de chaque app). Forme : `ROLES = roles(admins=("marie.durand@entreprise.fr",),
+  chefchantier=Role("Chef de chantier", personnes=("paul.martin@entreprise.fr",
+  "lea.petit@entreprise.fr")))`. Nom de rôle : minuscules et chiffres, de 2 à 31 caractères, en
+  commençant par une lettre, sans `_` ni `-` ni accent, et jamais `admin` (réservé à la
+  plateforme) ; `exiger("chefchantier")` sur la route. `personnes=` et `admins=` : un tuple
+  d'adresses entières, écrites en clair, une fois chacune (`("paul.martin@entreprise.fr",)`
+  pour une seule : la virgule compte) ; jamais un domaine seul, ni une adresse d'essai
+  (`@exemple.fr` reste dans `tests/`). Donner ou retirer un rôle, c'est changer cette liste, par
+  une PR comme le reste. Un rôle sans personne (`Role("Chef de chantier")`) n'est tenu que par
+  les admins.
 - Le code passe par le socle pour tout ce qui touche le système : `Moi` (personne connectée),
   `exiger("role")`, `Vue`, `Depot`, `Formulaire`, `socle.reglages.variable()`, `socle.http`.
 - Noms du socle : chacun s'importe de son module, et seulement dans le dossier indiqué (sinon
@@ -114,8 +118,8 @@ Des couches, chacune n'importe que celles du dessous (vérifié par import-linte
 - Route en union de réponses : `-> Response`. Fichier ou méthode trop gros (S20, S26) : skill
   `ranger` ; ligne de gabarit de plus de 100 caractères (S20) : coupe la balise sur plusieurs
   lignes (rules/vues.md). Couverture (S25) : des tests qui passent par les lignes signalées.
-- S19 nom de rôle refusé : minuscules et chiffres seulement (`chefchantier`) ; `aussi=` : voir
-  `app/acces.py` ci-dessus.
+- S19 nom de rôle refusé : minuscules et chiffres seulement (`chefchantier`) ; adresse refusée
+  dans `personnes=` ou `admins=` : voir `app/acces.py` ci-dessus.
 - 403 à l'écriture d'un objet commun (`ModeleCommun`), dans un test ou dans `test_saisies`
   (« statuts [403] ») : sans autre déclaration, seul l'admin de l'app l'écrit. Le dépôt du
   modèle nomme le rôle qui l'écrit : `ecrire_commun = "valideur"`, ou plusieurs rôles dont l'un

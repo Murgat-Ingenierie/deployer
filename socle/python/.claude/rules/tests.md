@@ -14,9 +14,9 @@ paths:
 - Imports : `from tests.socle.parcours import Connecte, Remplir, contexte_socle` ; un nom du
   socle vient du même module que dans l'app (`from socle.identite import Interdit, Personne`,
   `from socle.erreurs import Introuvable`, `from socle.fichiers import TYPE_PDF, Fichier`).
-- Une personne qui a un rôle : `connecte(email, "valideur")`, la fixture annotée `Connecte` (et
-  `donnees` annotée `Remplir`) ; jamais `Callable[..., TestClient]`, que mypy refuse (« Explicit
-  "Any" ») :
+- Une personne qui a un rôle : `connecte(email, "valideur")` (dans un test, les rôles viennent
+  de `connecte`, jamais de `app/acces.py`), la fixture annotée `Connecte` (et `donnees` annotée
+  `Remplir`) ; jamais `Callable[..., TestClient]`, que mypy refuse (« Explicit "Any" ») :
 
 ```python
 # tests/pages/test_budgets.py

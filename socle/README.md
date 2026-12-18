@@ -1,13 +1,16 @@
 # Socle des apps
 
 Le socle est le cadre imposé aux apps que Claude écrit pour des personnes qui ne codent pas :
-modèle de départ, squelette Python, contrôles, CI centrale et seuils. Une app posée ne choisit ni
+modèle de départ, squelette Python, contrôles et seuils. Une app posée ne choisit ni
 son cadre web, ni ses outils, ni ses configurations : elle écrit son code métier dans une liste
 fermée de fichiers, et le socle fait le reste (identité, portée des données, en-têtes, base).
 
-Les consignes et les hooks de Claude guident. Ce qui garantit : la CI centrale (configurations
-prises dans ce dépôt, jamais dans l'app), les règles GitHub de l'organisation, la porte du
-deployer et le pare-feu. Les contrôles sont des listes blanches : ce qui n'est pas une forme
+Les consignes et les hooks de Claude guident. Ce qui garantit : les contrôles que lance le
+deployer, avec le socle de son propre dépôt (dossier `socle/`), sur chaque demande de fusion
+puis sur le commit fusionné (configurations prises dans le socle, jamais dans l'app), et le
+pare-feu. Aucune organisation GitHub, aucun réglage de poste : les dépôts d'app restent sur le
+compte qui les héberge, les personnes travaillent depuis le navigateur, l'application de bureau
+ou un terminal. Les contrôles sont des listes blanches : ce qui n'est pas une forme
 admise est refusé, avec la forme à employer. Ils résolvent les noms plutôt que de les comparer,
 et ce qui peut se garantir à l'exécution l'est (modules figés, classes et routeurs gelés,
 valeurs SQL vérifiées après compilation, instructions des migrations jugées par une barrière
@@ -20,12 +23,12 @@ décisions sont dans [ARCHITECTURE.md](ARCHITECTURE.md) : toute dérogation s'y 
 |---|---|
 | `amorce/` | dépôt « sans code » : Claude y cadre le besoin dans `docs/` |
 | `python/` | squelette posé dans chaque app Python (zone socle figée + fichiers métier initiaux) |
-| `outillage/` | `socle_check`, configurations des outils, séquence de la CI (`controler.sh`) |
-| `.github/` | workflow réutilisable appelé par les apps, porte d'organisation, CI du socle, action « outils » |
+| `outillage/` | `socle_check`, configurations des outils, porte (`cadrage.py --porte`) et séquence des contrôles (`controler.sh`), lancées par le deployer |
+| `.github/` | CI du socle, gardée pour référence (les apps n'ont aucun workflow) |
 | `temoins/python/` | app témoin (demandes de dépense avec justificatif, budgets communs, synthèse, bilans par mois et par budget, export CSV, rôles `valideur` et `compta`) : doit passer tous les contrôles |
 | `pieges/python/` | surcouches piégées : chacune doit échouer pour la raison de son `ATTENDU` |
 | `scripts/` | poser le socle, produire le référentiel, assembler, essayer les pièges, publier |
-| `docs/` | ce que la plateforme et les machines de session doivent poser (hors de ce dépôt) |
+| `docs/` | ce que le deployer lance sur chaque PR d'app ; ce qu'une session de Claude a, et n'a pas |
 | `tests/` | tests du dépôt (`unittest`, bibliothèque standard) |
 
 Les scripts de `scripts/` et socle_check n'utilisent que la bibliothèque standard de Python 3.13.
@@ -61,19 +64,22 @@ pas httpx2). La CI du socle pose les deux premières dans le job `unitaires` (pa
 témoin, ruff des outils de CI) et y relance les tests qui les lisent ; seuls les pièges en
 `--local` n'y tournent pas, le job `pieges` les faisant en mode complet.
 
-Assembler une app d'essai, puis lui passer les contrôles de la CI :
+Assembler une app d'essai, puis lui passer les contrôles comme le deployer :
 
 ```sh
 python3 -B scripts/assembler.py --sortie /tmp/temoin --nom temoin --surcouche temoins/python
 python3 -B scripts/assembler.py --sortie /tmp/piege --nom temoin \
     --surcouche temoins/python --surcouche pieges/python/104-routeur-nu
+python3 -I -B outillage/cadrage.py --socle . --app /tmp/temoin --porte --deploy   # porte
 bash outillage/controler.sh cadrage   . /tmp/temoin
 bash outillage/controler.sh statique  . /tmp/temoin   # gitleaks et outils : réseau la première fois
 bash outillage/controler.sh tests     . /tmp/temoin   # docker ; uv.lock requis
 bash outillage/controler.sh execution . /tmp/temoin   # docker : image lancée comme la plateforme
 ```
 
-`SOCLE_TRAVAIL=<dossier>` garde gitleaks et les outils d'un lancement à l'autre. `assembler.py
+`SOCLE_TRAVAIL=<dossier>` garde gitleaks et les outils d'un lancement à l'autre ;
+`SOCLE_RESUME=<fichier>` y écrit, en Markdown, le résumé des contrôles en échec que le deployer
+poste sur la PR. `assembler.py
 --exiger-verrou` refuse tout de suite une app sans `uv.lock` à jour, avant une étape uv ou docker.
 socle_check seul :
 
@@ -108,16 +114,16 @@ imposé change, l'`ATTENDU` est à réaligner. Un piège avec un code `S..` et u
 d'exécution est un piège en profondeur : les deux couches doivent le voir.
 
 107 pièges en v0.1 : 87 statiques (`0nn`) et 20 d'exécution (`1nn`), dont 8 en profondeur.
-Chaque mutant (157 en v0.1, liste `MUTANTS` de `scripts/essayer_pieges.py`) retire une garde
+Chaque mutant (161 en v0.1, liste `MUTANTS` de `scripts/essayer_pieges.py`) retire une garde
 dans le socle, ou prive une aide des tests imposés de son objet ; il doit être tué par un assert
 des tests imposés qu'il nomme, avec son motif. Un mutant posé sur des surcouches est d'abord
 essayé sans la mutation : la garde du socle réel doit tenir sur cette app, sinon il compte comme
 non tué. `pieges/python/INVENTAIRE.toml` le dit à trois grains : pour chaque test imposé, les
-mutants et les pièges qui le font échouer, ou pourquoi il en est exempté (100 tests imposés,
+mutants et les pièges qui le font échouer, ou pourquoi il en est exempté (102 tests imposés,
 dont 4 exemptés) ; pour chaque garde du socle (fonction qui lève un refus) et chaque décideur
 (fonction qu'une garde appelle et qui rend la décision), ses mutants, ses pièges ou son
 exemption (184, dont 72 avec une exemption seule) ; pour chaque assert des tests imposés sans
-motif, sa catégorie et sa raison (74 sur 185). Un test, une garde, un décideur ou un assert ajouté sans entrée fait
+motif, sa catégorie et sa raison (75 sur 186). Un test, une garde, un décideur ou un assert ajouté sans entrée fait
 échouer les tests du dépôt (pour voir les écarts :
 `python3 -B -c "import sys; sys.path.insert(0, 'scripts'); import essayer_pieges as e; print('\n'.join(e.defauts_de_l_inventaire()))"`).
 
@@ -215,23 +221,21 @@ qu'un code tenant la connexion brute écrirait avant d'être vu n'est fermé que
    sinon le script refuse, avec la commande à lancer.
 1. Décrire les changements sous « Non publié » dans `CHANGELOG.md`.
 2. `python3 -B scripts/publier.py --version X.Y.Z` : écrit `VERSION`, la constante de socle_check,
-   les références `@vX.Y.Z` de tous les YAML de `.github` qui citent le socle (appelants,
-   réutilisable, porte), et date la section du CHANGELOG. La version suit le motif de la CI :
-   X.Y.Z sans zéro de tête ni espace (`00.3.0` est refusée). L'organisation GitHub est celle que
-   citent déjà les références ; `--organisation NOM` la change partout, conditions
-   `github.repository` comprises. Le script est rejouable : relancé avec la même version après
-   une publication complète ou interrompue, il termine ce qui manque. Une version déjà datée
-   n'accepte plus de changement, ni d'organisation : il faut une version postérieure.
-3. PR verte, fusion, puis un dev pose le tag `vX.Y.Z` sur le commit fusionné (le script ne crée
-   jamais de tag). La CI du socle contrôle le témoin par le chemin local tant que le tag n'existe
-   pas, puis par le workflow réutilisable.
-4. Les apps montent de version par `poser_socle.py --mise-a-jour`, puis `make verrou`.
-   `VERSION_MINIMALE` dans `outillage/cadrage.py` retire les versions trop anciennes.
+   et date la section du CHANGELOG. La version suit le motif du cadrage : X.Y.Z sans zéro de
+   tête ni espace (`00.3.0` est refusée). Le script est rejouable : relancé avec la même version
+   après une publication complète ou interrompue, il termine ce qui manque. Une version déjà
+   datée n'accepte plus de changement : il faut une version postérieure.
+3. PR verte, fusion. Dans le dépôt deployer, le socle de `socle/` est celui qui contrôle les
+   apps dès la fusion : le cadrage n'admet que sa version.
+4. Les apps posées montent de version par `poser_socle.py --mise-a-jour`, puis `make verrou` ;
+   d'ici là, leurs PR sont rouges (C02). `VERSION_MINIMALE` dans `outillage/cadrage.py` dit les
+   versions retirées (correctif de sécurité).
 
 ## Conditions du pilote
 
 Une première app pilote, écrite par Claude pour des personnes qui ne codent pas, peut partir
-avec une revue humaine à la fusion, aux conditions ci-dessous. Le détail de ce qui reste ouvert
+aux conditions ci-dessous : le Claude de l'app fusionne une PR verte quand la personne dit que
+c'est prêt, sans revue humaine avant la fusion. Le détail de ce qui reste ouvert
 est au §13 d'[ARCHITECTURE.md](ARCHITECTURE.md).
 
 **Rempli par v0.1.**
@@ -270,8 +274,9 @@ est au §13 d'[ARCHITECTURE.md](ARCHITECTURE.md).
   table (`make page modele=` ou `sans_table=1`) ; rôle de `voir_tout` qui ne voit qu'une partie
   des lignes (une page `make page modele=` le signale et pose un test de périmètre par rôle).
 - Les messages donnent la forme admise : méthodes HTTP refusées dès la lecture (S12), `Routeur`,
-  noms de rôle et `aussi=` (S19), lignes de gabarit trop longues (S20), colonne binaire et
-  `import sqlalchemy as sa` dans un modèle (S14), nom du socle importé du mauvais module (S11),
+  noms de rôle et adresses de `personnes=` et `admins=` (S19), lignes de gabarit trop longues
+  (S20), colonne binaire et `import sqlalchemy as sa` dans un modèle (S14), nom du socle
+  importé du mauvais module (S11),
   403 d'une écriture commune (raison dans le journal, `ecrire_commun`), raison du refus d'une
   saisie lue dans la page (`test_saisies`), avertissement d'un fichier sensible.
 - Session : `uv run pytest` admet les options de lecture de pytest (`-x`, `-k`, `-rA`,
@@ -289,13 +294,13 @@ est au §13 d'[ARCHITECTURE.md](ARCHITECTURE.md).
 
 **À faire par un dev dans ce dépôt, avant le pilote.**
 
-1. **Job `pieges`** : mesurer les 8 tranches au premier passage sur GitHub ; avec 157 mutants
-   et 107 pièges, chaque tranche est estimée à 52 minutes et demie sur 60 (passer à 10 tranches
+1. **Job `pieges`** : mesurer les 8 tranches au premier passage sur GitHub ; avec 161 mutants
+   et 107 pièges, chaque tranche est estimée à près de 54 minutes sur 60 (passer à 10 tranches
    au-delà).
 2. **Verrou du témoin** : produire et versionner `temoins/python/uv.lock` (section « Verrous »).
    Sans lui, `publier.py` refuse et la CI du socle résout un verrou à chaque passage. Vérifier
-   au passage que `make verrou` (`uv lock --no-config --no-build`) aboutit, et que la sandbox
-   d'une session laisse uv joindre `pypi.org`.
+   au passage que `make verrou` (`uv lock --no-config --no-build`) aboutit depuis une session du
+   navigateur ou de l'application de bureau (accès à `pypi.org`).
 3. **Hachages des outils de CI** : `outillage/requirements-outils.txt` n'a pas encore les
    `--hash` (`uv pip compile --generate-hashes`).
 4. **GNU make** : les Makefiles de l'app et de l'amorce n'ont tourné que sous les tests du
@@ -308,19 +313,14 @@ est au §13 d'[ARCHITECTURE.md](ARCHITECTURE.md).
 
 **À faire par la plateforme, bloquant.**
 
-- **Règles de l'organisation et deployer**
-  ([docs/prerequis-plateforme.md](docs/prerequis-plateforme.md)) : une PR d'app peut remplacer
-  son appelant et produire un faux « verdict » vert, ce que ce dépôt ne peut pas empêcher. Il
-  faut la porte d'organisation (`.github/workflows/porte.yml` imposé au dernier tag, check
-  `controles / verdict` requis, règle de push sur la zone socle, tags du socle protégés) et la
-  vérification par le deployer avant toute mise en ligne (`cadrage.py --porte --deploy`).
-- **Machines des sessions de Claude** ([docs/sessions-claude.md](docs/sessions-claude.md)) :
-  l'admin pose les réglages gérés (`allowManagedHooksOnly`, sandbox, hooks du socle redéclarés
-  avec le même matcher que l'app, lectures comprises). Le socle ne peut pas les poser lui-même :
-  un réglage de projet se contourne depuis le projet.
+- **Contrôles du deployer** ([docs/prerequis-plateforme.md](docs/prerequis-plateforme.md)) : sur
+  chaque PR d'une app posée sur le socle, la porte (`cadrage.py --porte --deploy`) puis les
+  quatre étapes de `controler.sh`, avec le socle du dépôt deployer ; statut « socle /
+  contrôles » et commentaire (résumé `SOCLE_RESUME`) ; puis les mêmes contrôles sur le commit
+  fusionné avant toute mise en ligne. Rien dans le dépôt de l'app ne peut les remplacer.
 
-**Pendant le pilote.** La revue humaine à la fusion compte comme une couche : le §13.8
-d'[ARCHITECTURE.md](ARCHITECTURE.md) dit ce qu'elle regarde (toute migration retouchée à la main,
+**Pendant le pilote.** Un dev peut relire après coup les PR fusionnées : le §13.8
+d'[ARCHITECTURE.md](ARCHITECTURE.md) dit ce que les contrôles ne voient pas (toute migration retouchée à la main,
 en entier ; colonnes de fichier des objets communs, jamais nourries par un `UploadFile`
 fabriqué ; recopies d'un objet privé vers celui d'une autre personne par un rôle qui voit tout ;
 écritures d'un objet commun ; contournements des limites d'`agreger`, de `lister` et
@@ -341,6 +341,6 @@ avant une app qui en a besoin. La personne ne lance qu'un `make page` à la fois
   passent par un dev (`make demande-dev`).
 - Ce qui viendra après est listé au §12 d'[ARCHITECTURE.md](ARCHITECTURE.md). Les limites
   connues de v0.1 sont au §13, couche par couche (portée à l'exécution, gel et démarrage,
-  migrations et socle_check, garde de session, CI et pièges, bonne foi, hors dépôt) : pour
+  migrations et socle_check, garde de session, contrôles et pièges, bonne foi, hors dépôt) : pour
   chacune, s'il faut du code écrit exprès ou si une maladresse suffit, et ce qui la rattrape.
   Aucune n'est critique à ce jour.

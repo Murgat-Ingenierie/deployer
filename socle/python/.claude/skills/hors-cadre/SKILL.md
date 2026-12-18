@@ -15,7 +15,7 @@ ailleurs, pas de directive qui fait taire un contrôle, pas de copie du socle, p
    - réglage ou clé : variable déclarée dans `deploy.json` (`variables`, avec `"secret": true`
      pour une clé), lue par `socle.reglages.variable()` ; sa valeur n'est jamais écrite dans le
      dépôt ;
-   - rôle : `app/acces.py` puis Keycloak ;
+   - rôle : `app/acces.py` (le rôle, et l'e-mail de chaque personne qui l'a) ;
    - paquet Python : seulement ceux de la liste du socle (contrôle S24), ajouté par Edit dans
      `pyproject.toml` (`dependencies`, en `nom==version`), puis `make verrou` et `make verifier` ;
    - module ou nom importé : seulement ceux de la liste blanche du socle
@@ -40,6 +40,9 @@ entier, `cd <dossier> && ...`, Write ou Edit pour écrire un fichier). Écris ce
 cherche pas une autre écriture de la même commande.
 
 Un fichier du socle modifié par erreur (constat S03) n'est pas hors cadre : remets-le avec
-`make remettre fichier=<chemin>`. Si la sandbox l'en empêche, la commande affiche la ligne exacte
-à faire taper par la personne (`!make -r -R -C <app> -f Makefile remettre fichier=<chemin>`) : donne-la
-telle quelle. Si la commande répond qu'il faut un dev, note la demande comme ci-dessus.
+`make remettre fichier=<chemin>`. Si la commande répond qu'il faut un dev, note la demande comme
+ci-dessus.
+
+Un contrôle de la plateforme rouge sur la demande de fusion se lit dans son commentaire
+(`gh pr view <n> --comments`) : corrige dans le cadre et repousse (skill `mettre-en-ligne`).
+Seul ce qui sort du cadre (point 1) attend un dev ; tu ne fusionnes pas une demande rouge.

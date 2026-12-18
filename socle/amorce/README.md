@@ -14,6 +14,6 @@ la description du besoin et les réponses au cadrage.
 
 ## Ce qui est fourni
 
-`CLAUDE.md`, `Makefile`, `.amorce/`, `.claude/`, `.github/` et `.squelette/` viennent de la
-plateforme : ne les modifie pas. Seul `docs/` t'appartient. Chaque demande de fusion passe par
-les contrôles automatiques de la plateforme.
+`CLAUDE.md`, `Makefile`, `.amorce/`, `.claude/` et `.squelette/` viennent de la plateforme : ne
+les modifie pas. Seul `docs/` t'appartient. Chaque demande de fusion passe par les contrôles de
+la plateforme ; Claude la fusionne quand ils sont verts et que tu as dit que c'est prêt.

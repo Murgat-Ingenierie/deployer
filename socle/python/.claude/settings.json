@@ -52,8 +52,7 @@
           {
             "type": "command",
             "command": "python3 -I -B -S \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/garde.py",
-            "timeout": 60,
-            "onFailure": "block"
+            "timeout": 60
           }
         ]
       }
@@ -65,8 +64,7 @@
           {
             "type": "command",
             "command": "python3 -I -B -S \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/apres_ecriture.py",
-            "timeout": 180,
-            "onFailure": "block"
+            "timeout": 180
           }
         ]
       }
@@ -93,46 +91,5 @@
         ]
       }
     ]
-  },
-  "sandbox": {
-    "enabled": true,
-    "failIfUnavailable": true,
-    "allowUnsandboxedCommands": false,
-    "filesystem": {
-      "denyWrite": [
-        "CLAUDE.md",
-        "CLAUDE.local.md",
-        "AGENTS.md",
-        ".mcp.json",
-        "Dockerfile",
-        "Makefile",
-        "GNUmakefile",
-        "makefile",
-        "alembic.ini",
-        ".dockerignore",
-        ".gitignore",
-        ".claude",
-        ".github",
-        ".squelette",
-        "socle",
-        "scripts",
-        "migrations/env.py",
-        "migrations/script.py.mako",
-        "tests/__init__.py",
-        "tests/conftest.py",
-        "tests/socle",
-        ".git/hooks",
-        ".git/config",
-        ".git/info",
-        ".git/modules",
-        ".git/worktrees",
-        ".git/commondir",
-        ".git/gitdir",
-        ".git/config.worktree",
-        ".git/objects/info",
-        ".git/remotes",
-        ".git/branches"
-      ]
-    }
   }
 }
