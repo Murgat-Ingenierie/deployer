@@ -1,7 +1,7 @@
 {
   "nom": "nemo",
   "depot": "claude-murgat/nemo",
-  "commit": "5d48dbec5164db0490f7291630a5ffdd39e4990d",
+  "commit": "7ea491a1842a5b153265bd3204fd2e75acd4af95",
   "voie": "auto",
   "donnees": false,
   "proprietaire": "MurgatAdmin",
@@ -48,6 +48,6 @@
   "base_initiale": [
     "base/nemo.sql.gz"
   ],
-  "recharger_base": "2026-12-17",
+  "recharger_base": "2026-12-18",
   "revue_avant": "2027-06-18"
 }
