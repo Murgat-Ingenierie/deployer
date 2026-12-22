@@ -192,39 +192,34 @@ Node : `mysql.createPool({ uri: process.env.DATABASE_URL })` (mysql2) ou
 `pymysql.connect(host=os.environ["DB_HOST"], port=int(os.environ["DB_PORT"]), user=os.environ["DB_USER"], password=os.environ["DB_PASSWORD"], database=os.environ["DB_NAME"])`
 ou `psycopg.connect(os.environ["DATABASE_URL"])`.
 
-### La base fournie par le projet
+### Dans le dépôt : la structure, jamais les données
 
-C'est le chemin normal pour mettre la base en ligne, sans personne d'autre : si le projet apporte
-sa base (schéma, listes de référence, données de départ, export complet, fichier SQLite), garde
-ces fichiers dans le dépôt, liste-les dans l'ordre dans `deploy.json` (ces deux champs parmi les
-autres, partie 4), et pousse :
+Si le projet crée sa base par des fichiers (schéma, listes de référence sans rien de confidentiel),
+garde-les dans le dépôt et liste-les dans l'ordre dans `deploy.json` (ces deux champs parmi les
+autres, partie 4) :
 
 ```json
-"base": "mariadb", "base_initiale": ["base/schema.sql", "base/donnees.sql.gz"]
+"base": "mariadb", "base_initiale": ["base/schema.sql", "base/listes.sql"]
 ```
 
-La plateforme les charge **une seule fois, à la création de la base** (premier déploiement, ou
+**Aucune donnée réelle n'y va** (partie 4) : elle se charge par le tableau de bord, une fois l'app en
+ligne (« Les données », ci-dessous).
+
+La plateforme charge ces fichiers **une seule fois, à la création de la base** (premier déploiement, ou
 ajout de la base). Le déploiement les essaie d'abord sur une base jetable : un fichier qui
 échoue l'arrête, avec l'erreur exacte, avant toute mise en ligne. Sans liste, rien
-n'est chargé et la base reste vide : mets-y ce que le projet chargeait lui-même (dossier monté dans
+n'est chargé et la base reste vide : mets-y la structure que le projet chargeait lui-même (dossier monté dans
 `/docker-entrypoint-initdb.d` d'un `docker-compose.yml`, script qui envoie un `.sql` à la base…).
 - Extensions : `.sql` ou `.sql.gz` (MariaDB, MySQL, PostgreSQL ; les mêmes règles qu'au
   chargement par le tableau, ci-dessous), `.dump` (pg_dump -Fc), `.archive` (mongodump), `.db`,
   `.sqlite`, `.sqlite3` (posé à l'emplacement de la base SQLite).
-- Gros export : compresse-le en `.gz` ; si le fichier dépasse 50 Mo (GitHub refuse 100 Mo),
-  coupe-le : `split -d -b 45M registre.sql.gz registre.sql.gz.` donne `registre.sql.gz.00`,
-  `.01`… ; pousse les morceaux (sans le fichier entier) et laisse `base/registre.sql.gz` dans la
-  liste : la plateforme les remet bout à bout. Pas de Git LFS.
-- **Remplacer plus tard les données en service** par celles du dépôt : mets à jour les fichiers,
-  et change la valeur de `"recharger_base"` dans `deploy.json` (par exemple la date du jour,
-  `"recharger_base": "2026-12-01"`), puis pousse. Au redéploiement, l'app est arrêtée, les
-  fichiers sont rechargés (les tables qu'ils contiennent remplacent celles du même nom : ce que
-  l'app y avait écrit depuis est perdu), puis elle redémarre. Une fois par valeur, même en échec :
-  corrige et change de nouveau la valeur pour réessayer. Ne le change que si la personne le veut.
-- Sans changement de `recharger_base`, les fichiers ne sont chargés qu'à la création de la base :
-  une nouvelle version du schéma passe par l'app (ses migrations).
-- Données personnelles sensibles (RH, santé…) : pas sur GitHub ; la personne qui gère l'app (ou
-  un administrateur) les charge par le tableau (ci-dessous).
+- Une nouvelle version du schéma passe par l'app (ses migrations), pas par ces fichiers.
+- `"recharger_base"`, dans `deploy.json` : changer sa valeur (la date du jour, par exemple) recharge ces
+  fichiers dans la base en service, une fois par valeur, même en échec. Les tables qu'ils contiennent
+  remplacent celles du même nom : les données réelles qui y étaient sont perdues. Ne le change que si la
+  personne le veut.
+- Le dépôt contient déjà un export, listé dans `base_initiale` (app d'avant cette règle) : laisse-le,
+  l'app en dépend. Ne le mets pas à jour : de nouvelles données passent par le tableau.
 
 ### Créer le reste au démarrage
 
@@ -238,12 +233,13 @@ du déploiement. Au démarrage, l'app crée ce qui manque, sans rien écraser :
 
 `/healthz` répond 200 dès que l'app est prête, même base vide.
 
-### Par le tableau de bord (la personne qui gère l'app, ou un administrateur)
+### Les données : par le tableau de bord, une fois l'app en ligne
 
-Pour ce qui ne doit pas aller sur GitHub (données sensibles : personnelles, financières), ou un chargement
-ponctuel, la personne qui gère l'app (ou un administrateur) peut aussi passer par le tableau de bord. Dans tous les cas, n'écris
-ni écran d'import, ni script de chargement, ni conversion de collations, et ne demande pas de
-volume : la plateforme s'en charge.
+Toutes les données réelles passent par là, jamais par GitHub. Tu prépares le fichier, **hors du dossier de
+l'app** ; la personne qui gère l'app (ou un administrateur) le charge. Dis-le-lui en une ou deux phrases :
+« Tes données ne passent pas par GitHub. Quand l'app sera en ligne, ouvre sa page dans le tableau de bord,
+clique « Charger une base » et choisis le fichier <chemin>. » N'écris ni écran d'import, ni script de
+chargement, ni conversion de collations, et ne demande pas de volume : la plateforme s'en charge.
 
 1. Faire un export avec l'outil habituel, compressé en `.gz` s'il est gros (1000 Mo au plus) :
    - MariaDB ou MySQL : `mysqldump --single-transaction --routines --triggers <base> | gzip > export.sql.gz`
@@ -271,9 +267,13 @@ Ce que la plateforme fait du fichier :
 - Redis : le fichier remplace toutes les données.
 - SQLite : le fichier remplace la base ; l'ancienne est gardée à côté (`.avant-import`).
 
-Une reprise qui demande un script (ancien logiciel, base de transit à transformer…) se fait en
-local, sur le même moteur ; on charge ensuite l'export du résultat. Rien ne s'exécute à la main
-sur le serveur.
+Une reprise qui demande un script (Excel ou CSV à reprendre, ancien logiciel, base de transit à
+transformer…) se fait en local, sur le même moteur ; on charge ensuite l'export du résultat. Rien ne
+s'exécute à la main sur le serveur.
+
+« Charger une base » ne prend qu'une base. Si l'app garde ses données dans des fichiers JSON, passe-la à
+SQLite. Pour des pièces jointes déjà existantes, la personne les remet depuis l'app, ou demande à un
+administrateur de les copier sur le serveur ; jamais par le dépôt.
 
 ### Essayer en local
 
@@ -295,14 +295,13 @@ La plateforme refuse une image qui embarque un serveur de base : remplace-le par
    création d'utilisateurs, fichier de mot de passe), service du `docker-compose.yml` ;
 2. fais lire à l'app les variables ci-dessus ; si elle lit déjà des noms de la liste (`DB_HOST`,
    `DB_PASS`…), ne change rien ;
-3. les fichiers que le script chargeait dans la base (schéma, données de départ) vont dans
+3. les fichiers que le script chargeait dans la base (schéma, listes de référence) vont dans
    `base_initiale` ; ce qu'il y faisait autrement (autres bases, requêtes écrites dans le
    script), l'app le fait au démarrage (voir « Créer le reste au démarrage ») ;
 4. déclare `base` (et `base_initiale`) dans `deploy.json`, dans une PR (partie 5) : fusionnée quand
    la personne dit que c'est prêt, elle part en ligne toute seule ;
-5. les données de l'ancien serveur ne suivent pas seules : exporte-les et mets l'export dans
-   `base_initiale` (coupé s'il le faut) ; si la base existe déjà sur la plateforme, change aussi
-   `recharger_base` (voir « La base fournie par le projet »).
+5. les données de l'ancien serveur ne suivent pas seules : exporte-les hors du dossier de l'app, et la
+   personne les charge par le tableau une fois cette version en ligne (voir « Les données »).
 
 ### Limites
 
@@ -320,8 +319,8 @@ La plateforme refuse une image qui embarque un serveur de base : remplace-le par
   réglages (nom de la variable, à quoi elle sert, où obtenir la valeur, par exemple « compte
   gratuit sur openweathermap.org »).
 - `.env.example` : une ligne `NOM=` par variable, sans valeur, avec un commentaire au-dessus.
-- `.gitignore` : au moins `.env`, `node_modules/`, `__pycache__/`, les bases et fichiers de
-  données locaux, et les exports de travail (`*.dump`, `*.rdb`, `export*.sql.gz`…), mais jamais
+- `.gitignore` : au moins `.env`, `node_modules/`, `__pycache__/`, et tout ce qui contient des données :
+  bases locales, exports (`*.dump`, `*.rdb`, `*.sql.gz`…), classeurs, PDF, pièces jointes ; mais jamais
   les fichiers listés dans `base_initiale` (ni `*.sql` si le dépôt garde un schéma en `.sql`).
 - Base de données : voir la partie 3, et une section « Base de données » dans le README (moteur,
   variables lues, chargement des données existantes par le tableau de bord), pour qu'une
@@ -336,6 +335,15 @@ La plateforme refuse une image qui embarque un serveur de base : remplace-le par
   fichier ou un message de commit. Vérifie la liste des fichiers avant chaque envoi. Le
   déploiement est bloqué si un secret est trouvé dans le code, et il faut alors le changer chez
   son fournisseur, car il a fuité.
+- **Jamais de donnée réelle de l'entreprise sur GitHub**, même dans un dépôt privé, même si la personne
+  dit « pousse tout » : ni base, ni export, ni Excel, CSV, PDF, pièce jointe ou copie d'écran, ni données
+  recopiées dans le code ou dans un essai (invente-les). Le code va sur GitHub ; les données se chargent une fois
+  l'app en ligne (partie 3).
+  - Déjà dans un commit pas encore envoyé : les retirer par un nouveau commit ne suffit pas, les commits
+    d'avant partent aussi. Mets-les dans `.gitignore`, puis refais ces commits : `git reset -q <dernier
+    commit déjà sur GitHub>` (tes fichiers ne bougent pas), `git add -A`, relis `git status --short`, `git commit`.
+  - Déjà sur GitHub : n'en envoie pas d'autres, ne réécris pas `main`, et dis-le tout de suite à la
+    personne, qui prévient un administrateur.
 
 ## 5. Créer le dépôt sur GitHub
 
@@ -354,6 +362,16 @@ La plateforme refuse une image qui embarque un serveur de base : remplace-le par
   https://tableau.apps.charlesmurgat.com/#/projet, clique « Redonner accès » à côté du nom de l'app, et
   colle-moi la ligne affichée. L'app, elle, n'est pas touchée. » (Elle n'est pas sur cette page : même
   bouton sur sa page du tableau, pour qui la gère.) Puis reprends ton travail où il en était.
+- **Verrou des données** : la marche à suivre du lien pose un crochet git qui refuse d'envoyer une base, un
+  export, un classeur, un document (PDF, Word…) ou un gros fichier de texte (CSV, JSON, SQL… de plus de 50 Ko), et dit quoi
+  faire. Il ne voit ni les petits fichiers de texte, ni les images, ni les données recopiées dans le code :
+  relis toujours la liste de ce qui part. `.git/hooks/pre-push` manque (dossier relié avant, copie sur un
+  autre ordinateur) : pose-le avant d'envoyer, et n'envoie rien tant que « Verrou posé » ne s'affiche pas.
+
+  ```sh
+  verrou=$(git rev-parse --git-path hooks)/pre-push
+  curl -fsSL --create-dirs -o "$verrou" https://raw.githubusercontent.com/Murgat-Ingenierie/deployer/main/plateforme/pre-push && chmod +x "$verrou" && echo "Verrou posé"
+  ```
 - Nom court, en minuscules, chiffres et tirets : il devient l'adresse de l'app,
   `https://<nom>.apps.charlesmurgat.com`.
 - Tout arrive par des PR vers `main`, dès la première version : la fusion de la première PR met l'app
@@ -424,15 +442,15 @@ La plateforme refuse une image qui embarque un serveur de base : remplace-le par
    et l'erreur exacte en cas d'échec (l'app n'a alors pas de gestionnaire : un
    administrateur du tableau le désigne). L'app s'ouvre après connexion Keycloak, pour tous les
    comptes ou ceux que choisit, dans le tableau, la personne qui la gère. L'app est en ligne en
-   5 à 10 minutes, avec sa base créée et remplie par `base_initiale`.
+   5 à 10 minutes, avec sa base créée par `base_initiale`, sans données réelles.
 2. **Renseigner les réglages**, s'il y en a (rien pour Keycloak : connexion, rôles et annuaire
    sont fournis) : la personne qui gère l'app (ou un administrateur du tableau de bord) colle les
    valeurs dans la page de l'app, section « Clés et réglages » :
    https://tableau.apps.charlesmurgat.com/#/apps/<nom>. Donne-lui la liste exacte (nom, à quoi ça
    sert, où l'obtenir). Les valeurs restent sur le serveur : elles ne vont jamais sur GitHub.
-3. **Les données** : elles sont dans `base_initiale`, chargées au déploiement ; pour les
-   remplacer plus tard, change `recharger_base` et pousse (partie 3). Seules des données
-   sensibles (personnelles, financières) passent par le tableau (la personne qui gère l'app, ou un administrateur).
+3. **Charger ses données**, s'il y en a, une fois l'app en ligne : dis-lui où est le fichier que tu as
+   préparé, hors du dossier de l'app, et de le charger depuis la page de l'app, « Charger une base »
+   (partie 3). Même chose pour les remplacer plus tard.
 4. **Mettre à jour** plus tard : une branche et une PR par sujet, fusionnée quand elle dit que
    c'est prêt (partie 5). La fusion met en ligne toute seule, 5 à 10 minutes plus tard, et la
    personne qui gère l'app en reçoit la confirmation dans le chat. Dis-le-lui : « c'est prêt » veut
