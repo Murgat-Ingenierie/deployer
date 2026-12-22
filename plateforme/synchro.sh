@@ -194,6 +194,7 @@ construire() { # $1 nom, $2 dépôt GitHub, $3 commit, $4 image à produire
     journal "$1 : base : $sortie"
     return 1
   fi
+  rm -rf "$src/.git" # comme à la vérification : l'historique du dépôt n'entre jamais dans l'image
   # Client sous GID_CONSTRUCTION : il va chercher les jetons des registres, réseau local fermé (parefeu.sh).
   if ! sortie=$(timeout 1800 setpriv --regid "$GID_CONSTRUCTION" --clear-groups docker build -q -t "$4" "$src" 2>&1); then
     journal "$1 : construction de l'image impossible : $(tail -n 5 <<<"$sortie" | tr '\n' ' ')"

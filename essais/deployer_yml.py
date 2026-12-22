@@ -72,14 +72,38 @@ code, _, resume = jouer("Récupérer l'app", "claude-murgat/factures", "c" * 40,
 verifier("commit attendu : le dernier passe", (code, resume), (0, ""))
 
 # 3. Ordre des étapes : la vérification avant toute récupération ; la ligne « Mise à jour » posée dans
-#    le CLAUDE.md juste après Claude ; le catalogue envoyé avec plusieurs essais.
+#    le CLAUDE.md ; aucune IA ; le catalogue envoyé avec plusieurs essais.
 noms = re.findall(r"^      - name: (.+)$", WORKFLOW, re.M)
 verifier("vérification juste avant la récupération",
          noms.index("Vérifier la demande") + 1 == noms.index("Récupérer l'app") and noms.index("Vérifier la demande") == 1, True)
-claude = etape("Claude prépare l'app")
-verifier("CLAUDE.md : ligne posée après la préparation, jamais bloquante",
-         bool(re.search(r'\./preparer\.sh .*\n(?:.*\n)*?\s*python3 -I plateforme/consigne_claude_md\.py "\$APP/CLAUDE\.md" CONSIGNE\.md'
-                        r' >>"\$GITHUB_STEP_SUMMARY" \|\| true', claude)), True)
+preparation = etape("Préparer l'app")
+verifier("CLAUDE.md et nom de l'app : posés, jamais bloquants",
+         [bool(re.search(rf'python3 -I plateforme/{s} .*>>"\$GITHUB_STEP_SUMMARY" \|\| true', preparation)) for s in (r"consigne_claude_md\.py", r"nom_du_depot\.py")], [True, True])
+verifier("mise en ligne sans IA : ni crédit ni quota pour la bloquer", re.findall(r"(?i)anthropic|claude-code|\bclaude -p", WORKFLOW), [])
+textes = {f: open(os.path.join(RACINE, f), encoding="utf-8").read() for f in ("CONSIGNE.md", "GUIDE-CLAUDE.md", "README.md", "plateforme/CLAUDE-projet.md", "plateforme/tableau/index.html")}
+verifier("aucun texte ne promet encore un Claude de la plateforme",
+         [f for f, t in textes.items() if re.search(r"Claude\s+du\s+déploiement|Claude\s+(la\s+|l'app\s+)?prépare|Claude\s+en\s+déclare|preparer\.sh|ANTHROPIC", t)], [])
+tableau, page = (open(os.path.join(RACINE, "plateforme/tableau", f), encoding="utf-8").read() for f in ("tableau.py", "index.html"))
+suivies = re.findall(r'"([^"]+)"', re.search(r"^ETAPES = \[(.*?)\]", tableau, re.M | re.S).group(1))
+verifier("étapes suivies par le tableau : celles du workflow", [e for e in suivies if e not in noms or not re.search(rf'''\[["']{re.escape(e)}["'],''', page)], [])
+with tempfile.TemporaryDirectory() as d:
+    for fichiers, attendu in (((), "Dockerfile et deploy.json."), (("Dockerfile",), "deploy.json.")):
+        for f in fichiers:
+            open(os.path.join(d, f), "w").close()
+        r = subprocess.run(["bash", os.path.join(RACINE, "verifier.sh"), d], capture_output=True, text=True)
+        verifier(f"fichiers d'installation absents ({attendu}) : lesquels, et où lire comment les écrire", (r.returncode, f": {attendu}" in r.stdout, "/CONSIGNE.md" in r.stdout), (1, True, True))
+    # deploy.json mal formé : dit en clair ; réglage oublié : signalé, sans arrêter (faux docker : la suite échoue).
+    with open(os.path.join(d, "docker"), "w") as f:
+        f.write("#!/bin/sh\nexit 1\n")
+    os.chmod(os.path.join(d, "docker"), 0o755)
+    with open(os.path.join(d, ".env.example"), "w") as f:
+        f.write("# clé\nCLE_API=\nPORT=\nDB_HOST=\n#INUTILE=\n")
+    for titre, variables, attendu in (("liste de noms", ["CLE_API"], ("liste d'objets", False)), ("réglage oublié", [], ("la construction de l'image échoue", True)),
+                                      ("réglage déclaré", [{"nom": "CLE_API"}], ("la construction de l'image échoue", False))):
+        with open(os.path.join(d, "deploy.json"), "w") as f:
+            json.dump({"nom": "essai", "donnees": False, "donnees_personnelles": False, "variables": variables, "sorties_reseau": []}, f)
+        r = subprocess.run(["bash", os.path.join(RACINE, "verifier.sh"), d], capture_output=True, text=True, env={**os.environ, "PATH": f"{d}:{os.environ['PATH']}", "GITHUB_ACTIONS": "true"})
+        verifier(f"deploy.json, {titre}", (attendu[0] in r.stdout + r.stderr, "Traceback" in r.stderr, "::warning::Réglages impossibles à renseigner dans le tableau : CLE_API." in r.stderr), (True, False, attendu[1]))
 verifier("catalogue : envoi réessayé", bool(re.search(r"for essai in 1 2 3; do\n\s*git .*pull -q --rebase origin main &&\n\s*git .*push -q origin HEAD && break",
                                                        WORKFLOW)), True)
 

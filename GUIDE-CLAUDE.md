@@ -138,8 +138,8 @@ qui contient `mysqld`, `mariadbd`, `postgres`, `mongod`, `redis-server` ou `couc
 
 ### Déclarer la base
 
-Dans `deploy.json`, à la racine du dépôt, avec seulement ce champ (la plateforme complète le
-reste) : `{"base": "mariadb"}`. Un moteur, ou une liste comme `{"base": ["postgres", "redis"]}` :
+Dans `deploy.json` (partie 4), champ `base` : `"base": "mariadb"`. Un moteur, ou une liste comme
+`"base": ["postgres", "redis"]` :
 
 | `base` | Serveur fourni | Nom d'hôte |
 |---|---|---|
@@ -151,12 +151,10 @@ reste) : `{"base": "mariadb"}`. Un moteur, ou une liste comme `{"base": ["postgr
 | `couchdb` | CouchDB 3.5 | `couchdb` |
 | `sqlite:<fichier>` | fichier SQLite dans `DATA_DIR` (`/data`), pas de serveur | — |
 
-Sans `deploy.json`, le déploiement repère la base tout seul : un outil cherche les indices dans
-le projet (dépendances comme `pymysql` ou `pg`, `docker-compose.yml`, `Dockerfile`, scripts,
-adresses `mysql://`…) et le Claude du déploiement les confirme dans le code ; le résumé du
-déploiement sur GitHub affiche ce qui a été repéré. La déclarer évite toute erreur (MariaDB ou
-MySQL, par exemple). Une base qui existe déjà ailleurs (serveur de l'entreprise que l'app
-atteint par un réglage) ne se déclare pas : l'app garde son réglage.
+La plateforme ne la devine pas : sans ce champ, l'app n'a pas de serveur. Vérifie le moteur dans le code
+(MariaDB ou MySQL, par exemple) ; le résumé du déploiement sur GitHub affiche les indices repérés. Une base
+qui existe déjà ailleurs (serveur de l'entreprise que l'app atteint par un réglage) ne se déclare pas :
+l'app garde son réglage.
 
 ### Se connecter
 
@@ -198,16 +196,17 @@ ou `psycopg.connect(os.environ["DATABASE_URL"])`.
 
 C'est le chemin normal pour mettre la base en ligne, sans personne d'autre : si le projet apporte
 sa base (schéma, listes de référence, données de départ, export complet, fichier SQLite), garde
-ces fichiers dans le dépôt, liste-les dans l'ordre dans `deploy.json`, et pousse :
+ces fichiers dans le dépôt, liste-les dans l'ordre dans `deploy.json` (ces deux champs parmi les
+autres, partie 4), et pousse :
 
 ```json
-{"base": "mariadb", "base_initiale": ["base/schema.sql", "base/donnees.sql.gz"]}
+"base": "mariadb", "base_initiale": ["base/schema.sql", "base/donnees.sql.gz"]
 ```
 
 La plateforme les charge **une seule fois, à la création de la base** (premier déploiement, ou
 ajout de la base). Le déploiement les essaie d'abord sur une base jetable : un fichier qui
-échoue l'arrête, avec l'erreur exacte, avant toute mise en ligne. Sans liste, le Claude du
-déploiement reprend les fichiers que le projet chargeait lui-même (dossier monté dans
+échoue l'arrête, avec l'erreur exacte, avant toute mise en ligne. Sans liste, rien
+n'est chargé et la base reste vide : mets-y ce que le projet chargeait lui-même (dossier monté dans
 `/docker-entrypoint-initdb.d` d'un `docker-compose.yml`, script qui envoie un `.sql` à la base…).
 - Extensions : `.sql` ou `.sql.gz` (MariaDB, MySQL, PostgreSQL ; les mêmes règles qu'au
   chargement par le tableau, ci-dessous), `.dump` (pg_dump -Fc), `.archive` (mongodump), `.db`,
@@ -289,8 +288,7 @@ PostgreSQL : image `postgres:17`, avec `POSTGRES_USER=app`, `POSTGRES_PASSWORD=l
 
 ### Si l'app lance déjà son propre serveur
 
-La plateforme le remplace aussi au déploiement, mais fais-le dans le dépôt, pour que le code
-reste celui qui tourne :
+La plateforme refuse une image qui embarque un serveur de base : remplace-le par le sien.
 1. retire le serveur : paquets du `Dockerfile` (`mariadb-server`, `mysql-server`, `postgresql`…),
    lignes du script de démarrage (`mariadb-install-db`, `mysqld` ou `mariadbd &`, `pg_ctl`,
    création d'utilisateurs, fichier de mot de passe), service du `docker-compose.yml` ;
@@ -327,12 +325,12 @@ reste celui qui tourne :
 - Base de données : voir la partie 3, et une section « Base de données » dans le README (moteur,
   variables lues, chargement des données existantes par le tableau de bord), pour qu'une
   prochaine modification ne réinstalle pas de serveur dans l'app.
-- N'écris pas de `Dockerfile` : la plateforme l'écrit au déploiement (s'il y en a déjà un, garde-le
-  et ne retire que ce que ce guide interdit). `deploy.json` seulement pour ce que la plateforme ne
-  peut pas deviner, elle le complète : `base` et `base_initiale` (partie 3), et `memoire`,
-  si l'app a réellement besoin de plus de 512 Mo, par exemple `{"base": "mariadb", "memoire": 1024}`
-  (en Mo, 4096 au plus). Le serveur a 8 Go pour toutes les apps : n'augmente la mémoire que si
-  besoin.
+- **`Dockerfile`, `.dockerignore` et `deploy.json`** : écris-les avec la première version, selon `CONSIGNE.md`
+  du même dépôt que ce guide (lis-la en entier :
+  `curl -fsSL https://raw.githubusercontent.com/Murgat-Ingenierie/deployer/main/CONSIGNE.md`), et tiens-les
+  à jour à chaque nouveau réglage, base, dépendance ou façon de démarrer. La plateforme ne les écrit
+  pas : sans eux, l'app ne part pas en ligne. L'app a 512 Mo de mémoire ; `memoire` (en Mo, 4096 au plus)
+  lui en donne plus, seulement si besoin : le serveur a 8 Go pour toutes les apps.
 - **Jamais de secret sur GitHub** : ni le fichier `.env`, ni une vraie valeur de clé dans un
   fichier ou un message de commit. Vérifie la liste des fichiers avant chaque envoi. Le
   déploiement est bloqué si un secret est trouvé dans le code, et il faut alors le changer chez
@@ -390,12 +388,12 @@ reste celui qui tourne :
   ces changements par une PR et fusionne-la. » Elle veut dire : étape 3 (ou 5).
 
   La fusion suffit : la nouvelle version part en ligne toute seule, en 5 à 10 minutes (recherche
-  de secrets, préparation et vérification d'abord). La personne qui gère l'app reçoit un message
+  de secrets et vérification d'abord). La personne qui gère l'app reçoit un message
   dans le chat quand c'est fait, ou si ça a échoué : le message dit alors ce qui reste en ligne et
-  quoi faire (bouton de relance de sa page du tableau, ou prévenir un administrateur). Ne fusionne donc
+  quoi faire (te demander de corriger, ou prévenir un administrateur). Ne fusionne donc
   jamais une PR que la personne n'a pas déclarée prête. Des changements poussés sans PR qui
   attendent depuis plus d'une heure lui sont signalés une fois dans le chat, avec la phrase à te
-  dire ; la préparation remet d'office la ligne « Mise à jour » dans le `CLAUDE.md` de l'app.
+  dire ; la plateforme remet d'office la ligne « Mise à jour » dans le `CLAUDE.md` de l'app.
 
 ## 6. Dire à la personne ce qui reste à faire
 
@@ -411,15 +409,16 @@ reste celui qui tourne :
    Keycloak (tout compte peut déployer une nouvelle app d'un dépôt `claude-murgat/…`) : elle gère
    ensuite l'app (mises à jour, qui peut l'ouvrir, pause, suppression, réglages). Une app déjà en
    ligne se redéploie toute seule à la fusion d'une PR (partie 5) ; le bouton « Mettre en ligne la
-   nouvelle version » de sa page du tableau ne sert qu'à relancer après un échec (base comprise). Le compte `claude-murgat` n'a que la lecture sur
+   nouvelle version » de sa page du tableau ne sert qu'à relancer telle quelle une version que
+   seule une panne passagère a arrêtée. Le compte `claude-murgat` n'a que la lecture sur
    `Murgat-Ingenierie/deployer` (l'écriture y donnerait la main sur le serveur) : il ne lance rien.
    Un compte GitHub administrateur peut aussi le lancer :
    `gh workflow run deployer.yml -R Murgat-Ingenierie/deployer -f depot=claude-murgat/<nom>`
    (pour une app déjà en ligne, il refuse sans `-f commit=<sha>`, le SHA complet du dernier commit
    de sa branche principale : celui-ci part alors sans vérifier qu'il vient d'une PR),
    puis le suivre (`gh run list -R Murgat-Ingenierie/deployer --workflow deployer.yml`,
-   `gh run watch <id> -R Murgat-Ingenierie/deployer`) ; son résumé dit la base repérée, ce que
-   Claude a fait, et l'erreur exacte en cas d'échec (l'app n'a alors pas de gestionnaire : un
+   `gh run watch <id> -R Murgat-Ingenierie/deployer`) ; son résumé dit la base repérée
+   et l'erreur exacte en cas d'échec (l'app n'a alors pas de gestionnaire : un
    administrateur du tableau le désigne). L'app s'ouvre après connexion Keycloak, pour tous les
    comptes ou ceux que choisit, dans le tableau, la personne qui la gère. L'app est en ligne en
    5 à 10 minutes, avec sa base créée et remplie par `base_initiale`.

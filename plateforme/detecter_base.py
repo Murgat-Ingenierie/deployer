@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Repère la base de données d'un projet : moteurs probables avec leurs indices, et fichiers de base
-# fournis par le projet (schéma, données de départ, export, SQLite). Donné au Claude qui prépare l'app
-# (preparer.sh) et affiché dans le résumé du workflow ; lecture seule, Claude confirme en lisant le code.
+# fournis par le projet (schéma, données de départ, export, SQLite). Affiché dans le résumé du workflow
+# (deployer.yml), pour aider à comprendre un échec ; lecture seule : c'est « base » (deploy.json) qui compte.
 #   detecter_base.py <dossier>
 import itertools, os, re, sys
 

@@ -511,7 +511,7 @@
       : nv.erreur ? `Nouvelle version depuis ${quand}, pas encore vérifiée : voir la page de l'app.`
       : `Nouvelle version en préparation depuis ${quand}, pas encore déclarée prête : voir la page de l'app.`;
     if (echecAuto(nv)) return `Nouvelle version prête depuis ${quand}, mais sa mise en ligne automatique a échoué : l'ancienne version reste en ligne`
-      + (app.peut_gerer && etat.moi.actions_directes ? " (bouton « Mettre en ligne la nouvelle version » dans la page de l'app pour la relancer)." : '.');
+      + (app.peut_gerer && etat.moi.actions_directes ? " (la page de l'app dit quoi faire)." : '.');
     return `Nouvelle version prête depuis ${quand} : elle part en ligne toute seule, en 5 à 10 minutes.`;
   };
   const echecAuto = nv => nv.auto === 'echec' || nv.auto === 'sans issue';
@@ -672,7 +672,7 @@
             ? el('p', { class: 'note' }, `Le code en ligne est le dernier que le tableau a vu sur GitHub. Le redéployer le reprend tel quel (après un échec, par exemple).${app.revue_depassee ? suite : ''}`)
             : echecAuto(nv)
             ? el('p', { class: 'avertissement' }, 'Une nouvelle version est prête', contenu, ", mais sa mise en ligne automatique a échoué : l'ancienne version reste en ligne. "
-              + `Les administrateurs sont prévenus ; le bouton ci-dessous la relance.${suite}`)
+              + `Pour la faire corriger, dites à Claude, dans la conversation où l'app est faite : « La mise en ligne a échoué, regarde pourquoi et corrige. » Si ce n'était qu'une panne passagère, le bouton ci-dessous la relance.${suite}`)
             : el('p', { class: 'note' }, 'Une nouvelle version est prête', contenu, ` : elle part en ligne toute seule, en 5 à 10 minutes (recherche de secrets et vérification d'abord). ${app.gestionnaire || "La personne qui gère l'app"} reçoit un message dans le chat quand c'est fait.${suite}`),
             el('div', { class: 'gerer' },
               lancee ? null : el('button', { type: 'button', class: neuve || app.revue_depassee ? 'bouton bouton--plein' : 'bouton', dataset: { cle: 'mettre-en-ligne' }, onclick: () => mettreEnLigne(app) },
@@ -740,7 +740,7 @@
   const nomMoteur = moteur => moteur.startsWith('sqlite:') ? `SQLite (${moteur.slice(7)})` : NOMS_MOTEURS[moteur] || moteur;
   function baseApp(app) {
     const bases = app.bases || [];
-    if (!bases.length) return panneau(el('p', { class: 'note' }, "Cette app n'a pas de base de données déclarée. Au déploiement, Claude en déclare une dès que l'app en utilise "
+    if (!bases.length) return panneau(el('p', { class: 'note' }, "Cette app n'a pas de base de données déclarée. Si l'app en utilise une, dites à son Claude de la déclarer dans deploy.json "
       + '(MariaDB, MySQL, PostgreSQL, MongoDB, Redis, CouchDB ou SQLite) : la plateforme fait tourner le serveur et ce bouton permet d\'y charger des données.'));
     const blocs = bases.map(b => el('p', {}, el('strong', {}, nomMoteur(b.moteur)), b.taille ? `, ${taille(b.taille)}` : '',
       b.etat && b.etat !== 'running' ? `. Serveur : ${b.etat}.` : '.'));
@@ -976,7 +976,7 @@
     const moi = etat.moi || {};
     const mode = suivi ? { 'en-cours': 'coule', reussi: 'reussi' }[issueSuivi()] || 'echec' : '';
     const blocs = [el('a', { class: 'retour', href: '#/apps', dataset: { cle: 'retour' } }, 'Toutes les apps'),
-      phrase('Déployer une app', "Claude la prépare, le serveur la vérifie puis la met en ligne, en 5 à 10 minutes. Chaque étape s'affiche ici en direct."),
+      phrase('Déployer une app', "Le serveur la vérifie puis la met en ligne, en 5 à 10 minutes. Chaque étape s'affiche ici en direct."),
       ...bandeaux(), vague(mode)];
     if (!moi.actions_directes) blocs.push(panneau(el('p', { class: 'note' }, "Le tableau n'est pas encore relié à GitHub : voir ", el('a', { href: '#/reglages' }, 'Réglages'), '.')));
     else blocs.push(suivi ? panneauSuivi() : formulaireDeploiement());
@@ -1165,7 +1165,7 @@
     ['', 'Lancer le déploiement', 'GitHub démarre le déploiement : quelques secondes.'],
     ["Récupérer l'app", 'Récupérer le code', ''],
     ['Chercher des secrets dans le code', 'Chercher des secrets dans le code', ''],
-    ["Claude prépare l'app", "Préparer l'app", "Claude écrit ce qu'il faut pour la plateforme et teste l'app : 1 à 3 minutes."],
+    ["Préparer l'app", "Préparer l'app", ''],
     ['Vérification indépendante', "Vérifier l'app", "L'app est construite et lancée comme sur le serveur."],
     ['Publier', 'Publier', ''],
     ['Attendre la mise en ligne', 'Mettre en ligne', "Le serveur construit l'app et la démarre : jusqu'à 5 minutes."],

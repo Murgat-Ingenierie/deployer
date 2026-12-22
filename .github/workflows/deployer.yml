@@ -1,6 +1,5 @@
 # Bouton « Déployer » : Actions → « Déployer une app » → Run workflow → dépôt de l'app.
-# Recherche de secrets, préparation par Claude (preparer.sh), verifier.sh tranche, la préparation
-# est enregistrée dans le dépôt de l'app, puis sa fiche (dépôt + commit figé) entre au catalogue :
+# Recherche de secrets, verifier.sh construit et essaie l'app, puis sa fiche (dépôt + commit figé) entre au catalogue :
 # la VM construit l'image et publie l'app à sa synchronisation suivante (5 minutes au plus).
 name: Déployer une app
 run-name: Déployer ${{ inputs.depot }}
@@ -36,7 +35,7 @@ jobs:
       - name: Récupérer la plateforme
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: false # aucun jeton sur le disque pendant que Claude travaille
+          persist-credentials: false # aucun jeton sur le disque pendant que l'app est construite et essayée
 
       - name: Vérifier la demande
         # Étape à part : un refus ici n'est pas annoncé comme « dépôt introuvable » (alertes.py).
@@ -71,7 +70,7 @@ jobs:
           [[ "$DEPOT" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]] || {
             echo "::error::Nom de dépôt invalide : « $DEPOT » (attendu : propriétaire/nom)"
             echo "## Nom de dépôt invalide : « $DEPOT » (attendu : propriétaire/nom)" >>"$GITHUB_STEP_SUMMARY"; exit 1; }
-          # Le dossier porte le nom du dépôt : Claude en tire le nom de l'app, donc son adresse.
+          # Le dossier porte le nom du dépôt.
           app="$RUNNER_TEMP/apps/${DEPOT#*/}"
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$JETON" | base64 -w0)" \
             clone -q "https://github.com/$DEPOT.git" "$app" ||
@@ -89,44 +88,27 @@ jobs:
               echo "::error::$raison"; echo "## $raison" >>"$GITHUB_STEP_SUMMARY"; exit 1
             fi
           fi
-          # Historique git hors de portée de Claude (crochets, réglages) jusqu'à l'enregistrement.
+          # Historique git à part (crochets, réglages) jusqu'à l'enregistrement.
           mv "$app/.git" "$RUNNER_TEMP/app.git"
           echo "APP=$app" >>"$GITHUB_ENV"
 
       - name: Chercher des secrets dans le code
-        # Avant Claude : ce qu'il écrit ensuite ne peut pas désactiver la recherche. Règles de la
-        # plateforme seulement (gitleaks.toml) : rien dans l'app ne peut les régler.
-        run: ./chercher_secrets.sh "$APP" avant
+        # Règles de la plateforme seulement (gitleaks.toml) : rien dans l'app ne peut les régler.
+        run: ./chercher_secrets.sh "$APP"
 
-      - name: Claude prépare l'app
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          DISABLE_AUTOUPDATER: 1
+      - name: Préparer l'app
+        # Sans IA, donc sans crédit ni quota qui bloquerait une mise en ligne : Dockerfile, .dockerignore et
+        # deploy.json arrivent avec l'app, écrits par le Claude de la personne (CONSIGNE.md).
         run: |
-          npm install -g --silent @anthropic-ai/claude-code@2.1.327
-          { echo "## Base de données repérée dans le projet"; echo; python3 -I plateforme/detecter_base.py "$APP"; echo; } >>"$GITHUB_STEP_SUMMARY"
-          # Ce que Claude affirme n'engage rien : verifier.sh tranche à l'étape suivante.
-          ./preparer.sh "$APP" >"$RUNNER_TEMP/claude.json" || true
-          python3 - "$RUNNER_TEMP/claude.json" >>"$GITHUB_STEP_SUMMARY" <<'PY'
-          import json, sys
-          try:
-              d = json.load(open(sys.argv[1]))
-          except Exception:
-              d = {"result": "Claude n'a pas répondu : vérifier le secret ANTHROPIC_API_KEY du dépôt deployer."}
-          print("## Ce que Claude a fait\n")
-          print(d.get("result") or "(pas de réponse)")
-          print(f"\nCoût : {d.get('total_cost_usd') or 0:.3f} $\n")
-          PY
-          # Ligne « Mise à jour : une branche et une PR par sujet » du CLAUDE.md, posée mot pour mot
-          # sans dépendre de Claude : sans elle, le Claude de l'app pousse sur main et rien ne part.
+          { echo "## Base de données repérée dans le projet"; echo; python3 -I plateforme/detecter_base.py "$APP" || true; echo; } >>"$GITHUB_STEP_SUMMARY"
+          # Ligne « Mise à jour : une branche et une PR par sujet » du CLAUDE.md, posée mot pour mot :
+          # sans elle, le Claude de l'app pousse sur main et rien ne part.
           python3 -I plateforme/consigne_claude_md.py "$APP/CLAUDE.md" CONSIGNE.md >>"$GITHUB_STEP_SUMMARY" || true
           # deploy.json illisible : verifier.sh le dit à l'étape suivante.
           python3 -I plateforme/nom_du_depot.py "$APP/deploy.json" "$DEPOT" >>"$GITHUB_STEP_SUMMARY" || true
 
       - name: Vérification indépendante
         run: |
-          # Ce que Claude a écrit passe à son tour la recherche de secrets (clé d'API recopiée…).
-          ./chercher_secrets.sh "$APP" apres
           set -o pipefail # sans lui, le code de sortie serait celui de tee et un échec passerait
           if ! ./verifier.sh "$APP" 2>&1 | tee "$RUNNER_TEMP/verif.txt"; then
             raison=$(tail -n 1 "$RUNNER_TEMP/verif.txt")
@@ -148,11 +130,11 @@ jobs:
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           . plateforme/config.env
 
-          # 1. Préparation enregistrée dans le dépôt de l'app, historique remis en place.
+          # 1. Nom et ligne « Mise à jour » enregistrés dans le dépôt de l'app, historique remis en place.
           git_app=(git --git-dir="$RUNNER_TEMP/app.git" --work-tree="$APP")
           "${git_app[@]}" add -A
           "${git_app[@]}" diff --cached --quiet ||
-            "${git_app[@]}" commit -q -m "Préparation pour la plateforme" -m "Co-Authored-By: Claude <noreply@anthropic.com>"
+            "${git_app[@]}" commit -q -m "Préparation pour la plateforme"
           commit=$("${git_app[@]}" rev-parse HEAD)
 
           # 2. Fiche du catalogue : dépôt et commit figés, publiée sans relecture. Adresse

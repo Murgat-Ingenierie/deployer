@@ -1,8 +1,7 @@
 # Ligne « Mise à jour » du CLAUDE.md d'une app : une branche et une PR par sujet. Le Claude de la
 # personne qui reprend l'app suit son CLAUDE.md ; s'il y lit encore « pousser suffit », il pousse sur
-# main et rien ne part en ligne (version « pas prête », surveiller.py). Claude la pose pendant la
-# préparation (CONSIGNE.md) ; lancé par deployer.yml juste après lui, ce script s'assure qu'elle y est,
-# mot pour mot, sans dépendre de lui. La ligne est lue dans CONSIGNE.md : une seule source.
+# main et rien ne part en ligne (version « pas prête », surveiller.py). Lancé par deployer.yml, ce script
+# s'assure qu'elle y est, mot pour mot. La ligne est lue dans CONSIGNE.md : une seule source.
 # python3 -I plateforme/consigne_claude_md.py <CLAUDE.md de l'app> <CONSIGNE.md> ; écrit une ligne de
 # résumé (pour GITHUB_STEP_SUMMARY) quand il a dû changer le fichier, rien sinon. Ne fait jamais échouer
 # le déploiement.
@@ -104,8 +103,7 @@ def main(chemin, consigne):
             return
         with open(chemin, "w", encoding="utf-8", newline="") as f:
             f.write(nouveau)
-        print("## CLAUDE.md : la plateforme y a posé la ligne « Mise à jour : une branche et une PR par sujet », "
-              "que la préparation n'avait pas mise.\n")
+        print("## CLAUDE.md : la plateforme y a posé la ligne « Mise à jour : une branche et une PR par sujet ».\n")
     except (OSError, UnicodeError) as e:  # jamais bloquant : la vérification et la consigne suivent leur cours
         print(f"## CLAUDE.md : ligne « Mise à jour » pas vérifiée ({e}).\n")
 

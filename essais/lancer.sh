@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Teste la consigne : Claude prépare chaque app d'essai sans interaction, puis
-# verifier.sh tranche, indépendamment de ce que Claude affirme.
+# Teste la consigne : Claude (compte de qui lance l'essai) prépare chaque app d'essai sans interaction,
+# puis verifier.sh tranche, indépendamment de ce que Claude affirme.
 # Les copies de travail et les journaux vont dans essais/resultats/.
 set -uo pipefail
 
@@ -14,7 +14,9 @@ essai() {
   local nom=$1 travail="$out/$1" debut duree verdict=ECHEC
   rm -rf "$travail" && cp -r "$ici/apps/$nom" "$travail"
   debut=$(date +%s)
-  timeout 900 "$racine/preparer.sh" "$travail" >"$out/$nom.claude.json" 2>"$out/$nom.claude.err"
+  (cd "$travail" && timeout 900 claude -p "$(cat "$racine/CONSIGNE.md")"$'\n\n'"L'app est dans le dossier courant. Vérificateur : $racine/verifier.sh ." \
+    --tools Bash,Read,Edit,Write --allowedTools "Bash($racine/verifier.sh *)" --permission-mode acceptEdits \
+    --setting-sources '' --strict-mcp-config --no-session-persistence --output-format json) >"$out/$nom.claude.json" 2>"$out/$nom.claude.err"
   duree=$(($(date +%s) - debut))
   "$racine/verifier.sh" "$travail" >"$out/$nom.verif.log" 2>&1 && verdict=OK
   python3 -I - "$out/$nom.claude.json" "$nom" "$verdict" "$duree" >>"$out/resume.txt" <<'PY'
