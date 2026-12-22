@@ -1,55 +1,57 @@
 ---
 name: mettre-en-ligne
-description: Met en ligne une modification quand la personne dit que c'est prêt (« go », « mets en ligne », « publie ») - contrôles verts, branche, demande de fusion (PR), contrôles de la plateforme sur la PR, corrections jusqu'au vert, fusion. À utiliser quand la personne veut publier, livrer ou mettre en ligne.
+description: Met en ligne une modification quand la personne dit que c'est prêt (« go », « mets en ligne », « publie ») - make verifier au vert, branche envoyée sous pret/<sujet>, rapport de la plateforme lu, corrections jusqu'à la fusion. À utiliser quand la personne veut publier, livrer ou mettre en ligne.
 ---
 
 # Mettre en ligne
 
-La personne dit que c'est prêt ; tu fais le reste, jusqu'à la fusion. La plateforme passe ses
-contrôles sur la demande de fusion, puis de nouveau sur le commit fusionné, avant la mise en
-ligne : ce sont eux qui décident. Tu ne pousses jamais sur `main` et tu ne forces jamais.
+La personne dit que c'est prêt ; tu envoies ta branche et tu corriges jusqu'à la fusion. La
+plateforme fait le reste : elle contrôle (« socle / contrôles »), fusionne si tout est vert,
+contrôle de nouveau le résultat et met en ligne. Tout passe par git : ni compte GitHub, ni gh. Tu ne
+pousses jamais sur `main` et tu ne forces jamais.
 
-1. `make verifier` : tout doit être vert. Sinon, corrige d'abord (sans faire taire un contrôle).
+1. `make verifier` : tout doit être vert. Sinon, corrige d'abord (sans faire taire un contrôle). S'il
+   manque make, uv ou python3 sur ce poste, continue : le rapport de l'étape 6 dira quoi corriger.
 2. Si tu es sur `main`, crée une branche parlante : `git switch -c <sujet-court>`.
-3. `git add` des fichiers concernés, puis `git commit -m "<ce qui change, en français>"`. Le
-   message dit ce qui change pour les personnes, les rôles concernés, une migration éventuelle ;
-   sur plusieurs lignes, seule la forme `git commit -m "$(cat <<'EOF'` … `EOF` `)"` est admise
-   (sans parenthèse dans le message).
-4. `git push -u origin <branche>` la première fois, `git push` ensuite (jamais `--force`).
-5. Ouvre la demande de fusion vers `main` : `gh pr create --fill` (titre et description viennent
-   des messages de commit ; pas de heredoc ni de `$(...)` pour `--body`). gh affiche son adresse,
-   qui finit par son numéro `<n>`.
-6. Attends le résultat des contrôles de la plateforme : `gh pr checks <n> --watch`. Le contrôle
-   s'appelle « socle / contrôles » ; c'est la plateforme qui le pose sur la demande de fusion
-   (l'app n'a aucun workflow). Il prend quelques minutes. Si gh répond qu'aucun contrôle n'est
-   encore annoncé, attends une minute (`sleep 60`) puis relance la même commande. Toujours rien
-   au bout de 10 minutes, toujours « en cours » au bout de 45 minutes, ou contrôles « pas allés
-   au bout » (souci passager de la plateforme) : relance-les par un commit vide,
-   `git commit --allow-empty -m 'Relance des contrôles'` puis `git push`, et reviens à
-   l'étape 6. Si cela recommence, dis-le à la personne.
-7. Rouge : la plateforme écrit pourquoi dans un commentaire de la demande de fusion :
-   `gh pr view <n> --comments` (le commentaire « Contrôles du socle » de la plateforme, mis à
-   jour à chaque poussée). Corrige sur la même branche (`make verifier` vert d'abord), commit,
-   `git push`, puis reviens à l'étape 6.
-   Recommence jusqu'au vert. Si la raison sort du cadre (paquet hors de la liste, accès réseau,
-   secret, fichier du socle à changer) : skill `hors-cadre`, et tu ne fusionnes pas.
-8. Vert : fusionne, si la personne a dit que c'est prêt : `gh pr merge <n> --squash
-   --delete-branch`. Si gh répond que la demande est un brouillon (draft), `gh pr ready <n>`
-   d'abord. Puis `git switch main` et `git pull`, pour repartir de la version en ligne.
-9. Dis à la personne, simplement : « C'est parti : ce sera en ligne dans 5 à 10 minutes. La
-   personne qui gère l'app est prévenue dans le chat. »
+3. `git add` des fichiers concernés, puis `git commit -m "<ce qui change, en français>"`. La
+   première ligne du dernier commit est le titre que lit la personne ; la suite dit les rôles
+   concernés, une migration éventuelle. Sur plusieurs lignes, seule la forme
+   `git commit -m "$(cat <<'EOF'` … `EOF` `)"` est admise (sans parenthèse dans le message).
+4. `git push -u origin <branche>` la première fois, `git push` ensuite : ton travail est gardé sur
+   GitHub, rien ne part en ligne.
+5. Mets ta branche à jour, puis déclare-la prête : `git fetch --prune origin`,
+   `git merge origin/main` (un conflit se règle avec Edit, puis `git add` et un commit), et
+   `git push origin HEAD:pret/<sujet>` (`<sujet>` : minuscules sans accent, chiffres, tirets).
+6. Attends que `origin/pret/<sujet>` disparaisse, en répétant
+   `sleep 60 && git fetch --prune origin && git branch -r` (compte plusieurs minutes). Alors :
+   - `origin/controles/<sujet>` existe : rien n'est fusionné. Lis pourquoi avec
+     `git show origin/controles/<sujet>:rapport.md` (sa première ligne nomme le commit jugé),
+     corrige sur la même branche, commit, et reprends à l'étape 5, jusqu'au vert. Si la raison sort
+     du cadre (paquet hors de la liste, accès réseau, secret, fichier du socle à changer) : skill
+     `hors-cadre` ;
+   - sinon, c'est fusionné : étape 7.
+
+   `origin/pret/<sujet>` encore là au bout de 45 minutes : c'est la plateforme, pas l'app. Elle
+   relance seule ; dis-le à la personne et reviens voir plus tard, sans repousser.
+7. Repars de la version fusionnée : `git switch main`, `git pull`, puis
+   `git push origin --delete <branche>` si tu l'avais poussée (sinon, un autre ordinateur la croirait
+   en cours). Ta branche locale peut rester.
+8. Dis à la personne, simplement : « C'est parti : ce sera en ligne dans 10 à 20 minutes. » La
+   première fois, ajoute qu'elle est seule à pouvoir ouvrir l'app, et qu'elle choisit qui d'autre y a
+   accès sur la page de l'app dans le tableau de bord, bouton « Gérer ».
 
 Cas particuliers :
-- Tu ne fusionnes que si la personne a dit que c'est prêt. Si elle veut seulement montrer ou
-  faire relire, arrête-toi à l'étape 6 et donne-lui l'adresse de la demande de fusion.
+- Tu ne pousses sous `pret/` que si la personne a dit que c'est prêt. Si elle veut seulement montrer
+  ou faire relire, arrête-toi à l'étape 4 ; elle regarde l'app avec toi (`make essayer`).
 - Un rôle donné ou retiré à quelqu'un : son e-mail ajouté ou retiré dans `app/acces.py`, mis en
-  ligne avec la PR ; rien à faire dans Keycloak.
+  ligne de la même façon ; rien à faire dans Keycloak.
 - Un changement de `pyproject.toml`, `uv.lock`, `deploy.json`, `app/acces.py` ou d'une migration
   suit le même chemin : les contrôles de la plateforme le jugent. Dis-le dans le message de
   commit.
-- Après la fusion, la plateforme refait ses contrôles sur le commit fusionné. S'ils échouent,
-  rien ne change en ligne : elle l'écrit sur la demande de fusion et prévient la personne qui
-  gère l'app. Lis la raison (`gh pr view <n> --comments`), corrige sur une nouvelle branche et
-  reprends à l'étape 1.
-- `git push` ou `gh` échoue faute d'accès à GitHub : dis à la personne ce qui bloque, en une
-  phrase, sans chercher d'autre voie.
+- Échec après la fusion : l'ancienne version reste en ligne et la personne qui gère l'app est
+  prévenue dans le chat. Après `git fetch --prune origin`, la raison est dans
+  `git show origin/controles/_mise-en-ligne:rapport.md`. Corrige sur une nouvelle branche et reprends
+  à l'étape 1.
+- `Permission denied (publickey)` : ton accès de 30 jours est fini ; CLAUDE.md donne la phrase à
+  dire. Tout autre refus de GitHub : dis à la personne ce qui bloque, en une phrase, sans chercher
+  d'autre voie.

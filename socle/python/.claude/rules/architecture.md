@@ -26,8 +26,8 @@ Des couches, chacune n'importe que celles du dessous (vérifié par import-linte
   plateforme) ; `exiger("chefchantier")` sur la route. `personnes=` et `admins=` : un tuple
   d'adresses entières, écrites en clair, une fois chacune (`("paul.martin@entreprise.fr",)`
   pour une seule : la virgule compte) ; jamais un domaine seul, ni une adresse d'essai
-  (`@exemple.fr` reste dans `tests/`). Donner ou retirer un rôle, c'est changer cette liste, par
-  une PR comme le reste. Un rôle sans personne (`Role("Chef de chantier")`) n'est tenu que par
+  (`@exemple.fr` reste dans `tests/`). Donner ou retirer un rôle, c'est changer cette liste, mise
+  en ligne comme le reste. Un rôle sans personne (`Role("Chef de chantier")`) n'est tenu que par
   les admins.
 - Le code passe par le socle pour tout ce qui touche le système : `Moi` (personne connectée),
   `exiger("role")`, `Vue`, `Depot`, `Formulaire`, `socle.reglages.variable()`, `socle.http`.

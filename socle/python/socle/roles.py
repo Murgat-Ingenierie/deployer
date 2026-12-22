@@ -1,7 +1,7 @@
 """Rôles déclarés par l'app (app/acces.py), avec les personnes qui les ont, vérifiés dès l'import.
 
 Keycloak ne dit que qui est connecté (son e-mail) : les rôles de l'app et ses administrateurs se
-listent par e-mail dans app/acces.py, et changent par une PR, comme le reste du code.
+listent par e-mail dans app/acces.py, et changent comme le reste du code, par une mise en ligne.
 """
 
 import re

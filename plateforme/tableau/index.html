@@ -251,6 +251,7 @@
     .choix input { margin-top: 5px; accent-color: var(--encre); }
     .choix > span { display: grid; }
     .formulaire [hidden] { display: none; }
+    .formulaire:has(#projet-deja:checked) fieldset, .choix:has(#projet-deja:not(:checked)) .petit { display: none; }
     .comptes { max-height: 24rem; overflow: auto; }
     .compte { display: flex; gap: 10px; align-items: baseline; cursor: pointer; }
     .compte input { accent-color: var(--encre); }
@@ -1069,9 +1070,9 @@
   const MAX_REPONSE = 1500;
   const lireGarde = (stockage, cle) => { try { return JSON.parse(window[stockage].getItem(cle)) || {}; } catch { return {}; } };
   const garder = (stockage, cle, valeur) => { try { window[stockage].setItem(cle, JSON.stringify(valeur)); } catch {} };
-  let saisie = lireGarde('sessionStorage', 'saisie-projet'); // { nom, question: réponse }
+  let saisie = lireGarde('sessionStorage', 'saisie-projet'); // { nom, dejaFaite, question: réponse }
   const besoins = lireGarde('localStorage', 'besoins'); // { projet: { question: réponse } }
-  const saisir = cle => e => { saisie[cle] = e.target.value; garder('sessionStorage', 'saisie-projet', saisie); };
+  const saisir = cle => e => { saisie[cle] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; garder('sessionStorage', 'saisie-projet', saisie); };
   const rempli = besoin => besoin && Object.values(besoin).some(Boolean);
   function garderProjet() { try { if (projet) sessionStorage.setItem('projet', JSON.stringify(projet)); else sessionStorage.removeItem('projet'); } catch {} }
   function vueProjet() {
@@ -1084,9 +1085,9 @@
     const autre = el('button', { type: 'button', class: 'bouton', dataset: { cle: 'autre-projet' }, onclick: () => { projet = null; garderProjet(); rendre(); } }, 'Un autre projet');
     if (etape === 'en-cours') return [...blocs, panneau(el('p', { 'aria-live': 'polite' }, `${projet.nom} : en préparation, moins d'une minute.`))];
     if (etape === 'echec') return [...blocs, panneau(el('p', { class: 'erreur-champ', role: 'alert' }, `${projet.nom} : ça n'a pas marché${projet.raison ? ` : ${projet.raison}` : ''}.`),
-      el('div', { class: 'gerer' }, el('button', { type: 'button', class: 'bouton bouton--plein', dataset: { cle: 'relancer-projet' }, onclick: () => creerProjet(projet.nom, projet.besoin) }, 'Relancer'), autre,
+      el('div', { class: 'gerer' }, el('button', { type: 'button', class: 'bouton bouton--plein', dataset: { cle: 'relancer-projet' }, onclick: () => creerProjet(projet.nom, projet.besoin, projet.dejaFaite) }, 'Relancer'), autre,
         projet.url ? lienExterne(projet.url, 'Détail') : null))];
-    const nouveauLien = principal => el('button', { type: 'button', class: principal ? 'bouton bouton--plein' : 'bouton', dataset: { cle: 'nouveau-lien' }, onclick: () => creerProjet(projet.nom) }, 'Redonner accès');
+    const nouveauLien = principal => el('button', { type: 'button', class: principal ? 'bouton bouton--plein' : 'bouton', dataset: { cle: 'nouveau-lien' }, onclick: () => creerProjet(projet.nom, undefined, projet.dejaFaite) }, 'Redonner accès');
     if (Date.now() - projet.debut > DUREE_LIEN) return [...blocs, panneau(el('p', {}, `Le lien pour ${projet.nom} a expiré.`), el('div', { class: 'gerer' }, nouveauLien(true), autre))];
     const texte = `Relie-toi au projet ${projet.nom} : lance « curl -sS ${projet.lien} » et suis ce qui s'affiche.`;
     return [...blocs, panneau(el('p', {}, el('strong', {}, `${projet.nom} est prêt.`), " Colle cette ligne à ton Claude, dans Claude Code sur ton ordinateur (pas dans le navigateur) : il se relie tout seul, et trouve le reste dans le dépôt."),
@@ -1101,21 +1102,24 @@
     nom.value = saisie.nom || '';
     return el('form', { class: 'panneau formulaire', onsubmit: e => {
       e.preventDefault();
-      creerProjet(nom.value.trim().toLowerCase(), Object.fromEntries(QUESTIONS.map(([q]) => [q, (saisie[q] || '').trim()])));
+      creerProjet(nom.value.trim().toLowerCase(), saisie.dejaFaite ? {} : Object.fromEntries(QUESTIONS.map(([q]) => [q, (saisie[q] || '').trim()])), saisie.dejaFaite);
     } },
       el('label', { for: 'projet-nom' }, el('strong', {}, 'Nom du projet')),
       el('p', { class: 'note' }, `Il donne l'adresse de l'app : mon-app sera sur https://mon-app.${domaineApps()}. Minuscules, chiffres et tirets.`),
       nom,
       erreurProjet ? el('p', { class: 'erreur-champ', role: 'alert' }, erreurProjet) : null,
-      el('p', { class: 'note' }, "Les trois questions suivantes sont facultatives. Ton Claude lira tes réponses, puis te demandera ce qui manque. App déjà faite : laisse vide. N'écris ni mot de passe, ni information confidentielle sur quelqu'un."),
-      QUESTIONS.map(([q, question, exemple]) => {
-        const plein = el('p', { class: 'note', role: 'status' });
-        const champ = el('textarea', { id: `projet-${q}`, maxlength: String(MAX_REPONSE), placeholder: exemple, dataset: { cle: `projet-${q}` }, oninput: e => { saisir(q)(e); compter(); } });
-        const compter = () => { plein.textContent = champ.value.length < MAX_REPONSE ? '' : `${MAX_REPONSE} caractères au plus : dis la suite à ton Claude.`; plein.hidden = !plein.textContent; };
-        champ.value = saisie[q] || '';
-        compter();
-        return el('div', { class: 'champ' }, el('label', { for: `projet-${q}` }, el('strong', {}, question)), champ, plein);
-      }),
+      // Cochée : dépôt sans le socle, et questions cachées (CSS), pas effacées : décochée, elle les rend telles quelles.
+      el('label', { class: 'choix' }, el('input', { type: 'checkbox', id: 'projet-deja', checked: saisie.dejaFaite ? 'checked' : null, dataset: { cle: 'projet-deja' }, onchange: saisir('dejaFaite') }),
+        el('span', {}, el('strong', {}, "J'ai déjà une app"), el('span', { class: 'petit' }, 'Elle garde son code : le projet part vide, sans le code de départ des apps neuves.'))),
+      el('fieldset', {}, el('legend', { class: 'note' }, "Les trois questions suivantes sont facultatives. Ton Claude lira tes réponses, puis te demandera ce qui manque. N'écris ni mot de passe, ni information confidentielle sur quelqu'un."),
+        QUESTIONS.map(([q, question, exemple]) => {
+          const plein = el('p', { class: 'note', role: 'status' });
+          const champ = el('textarea', { id: `projet-${q}`, maxlength: String(MAX_REPONSE), placeholder: exemple, dataset: { cle: `projet-${q}` }, oninput: e => { saisir(q)(e); compter(); } });
+          const compter = () => { plein.textContent = champ.value.length < MAX_REPONSE ? '' : `${MAX_REPONSE} caractères au plus : dis la suite à ton Claude.`; plein.hidden = !plein.textContent; };
+          champ.value = saisie[q] || '';
+          compter();
+          return el('div', { class: 'champ' }, el('label', { for: `projet-${q}` }, el('strong', {}, question)), champ, plein);
+        })),
       el('p', { class: 'note' }, "Tu gères l'app, et tu es seul à pouvoir l'ouvrir au début : tu choisis ensuite qui d'autre y a accès."),
       el('div', { class: 'gerer' }, el('button', { type: 'submit', class: 'bouton bouton--plein', dataset: { cle: 'creer-projet' } }, 'Créer le projet')));
   }
@@ -1139,8 +1143,8 @@
       el('p', { class: 'note' }, `Par sécurité, l'accès de Claude au code se renouvelle tous les ${DUREE_CLE} jours. Claude te le dit le moment venu : clique « Redonner accès », colle-lui la ligne, et il reprend. Tes apps, elles, marchent toujours. L'accès vaut pour un ordinateur à la fois.`),
       noms.map(nom => accesClaude(nom, nom)));
   }
-  async function demanderProjet(nom, besoin) { // crée le projet (suivi à suivre), ou donne le lien d'un projet qui est à la personne
-    const rep = await fetch('/projet', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Tableau': '1' }, body: JSON.stringify({ nom, besoin: rempli(besoin) ? besoin : besoins[nom] }) });
+  async function demanderProjet({ nom, besoin, dejaFaite }) { // crée le projet (suivi à suivre), ou donne le lien d'un projet qui est à la personne
+    const rep = await fetch('/projet', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Tableau': '1' }, body: JSON.stringify({ nom, besoin: rempli(besoin) ? besoin : besoins[nom], deja_faite: !!dejaFaite }) });
     const corps = await rep.json().catch(() => ({}));
     if (!rep.ok) throw new Error(corps.erreur || `erreur ${rep.status}`);
     return corps;
@@ -1152,15 +1156,15 @@
     garder('sessionStorage', 'saisie-projet', saisie = {});
     delete p.besoin;
   }
-  async function creerProjet(nom, besoin) { // besoin : réponses du formulaire ; sans lui, celles gardées pour ce projet
+  async function creerProjet(nom, besoin, dejaFaite) { // besoin : réponses du formulaire ; sans lui, celles gardées pour ce projet
     if (envoiProjet) return;
     envoiProjet = true;
     erreurProjet = null;
     document.activeElement && document.activeElement.blur(); // sinon rendre() attend la fin de la saisie
-    projet = { nom, besoin, debut: Date.now() };
+    projet = { nom, besoin, dejaFaite, debut: Date.now() };
     rendre();
     try {
-      const { depuis, suivi, lien } = await demanderProjet(nom, besoin);
+      const { depuis, suivi, lien } = await demanderProjet(projet);
       if (lien) lienRecu(projet, lien); else Object.assign(projet, { depuis, suivi });
       garderProjet();
       suivreProjet();
@@ -1180,7 +1184,7 @@
         const rep = await fetch(`/suivi?projet=${encodeURIComponent(p.suivi)}&depuis=${p.depuis}`, { cache: 'no-store', redirect: 'manual' });
         const d = rep.ok ? await rep.json() : {};
         if (d.statut === 'completed' && d.conclusion === 'success') { // dépôt créé : la même demande donne maintenant son lien
-          const suite = await demanderProjet(p.nom, p.besoin);
+          const suite = await demanderProjet(p);
           if (suite.lien) lienRecu(p, suite.lien); else Object.assign(p, { depuis: suite.depuis, suivi: suite.suivi });
         } else if (d.statut === 'completed') Object.assign(p, { issue: 'echec', raison: d.raison, url: d.url });
       } catch {}

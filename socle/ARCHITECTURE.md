@@ -10,7 +10,7 @@ code et dans `docs/`.
 
 Principe directeur : **guider n'est pas garantir**. Les consignes et les hooks de Claude guident ;
 seuls les contrôles que lance le deployer (porte et `controler.sh`, configurations prises dans son
-socle, jamais dans l'app), sur chaque demande de fusion puis sur le commit fusionné, et le
+socle, jamais dans l'app), sur chaque branche prête puis sur le commit fusionné, et le
 pare-feu garantissent. Un contrôle sauté, planté ou neutralisé = échec.
 
 Décisions communes :
@@ -85,7 +85,7 @@ jamais de mémoire. `tests/test_ci.py` compare ce tableau aux workflows, à `con
 ```
 VERSION                         version du socle (0.1.0)
 README.md  CHANGELOG.md  ARCHITECTURE.md
-docs/prerequis-plateforme.md    ce que le deployer lance sur chaque PR d'app, et quand (§8)
+docs/prerequis-plateforme.md    ce que le deployer lance sur chaque branche prête, et quand (§8)
 docs/sessions-claude.md         ce que le socle pose dans une session, ce qui reste hors d'atteinte
 amorce/                         modèle de départ : dépôt créé sans code (§9)
 python/                         squelette Python posé dans chaque app (§3 à §6, §11)
@@ -146,12 +146,14 @@ jamais ces copies** : ils prennent tout dans le socle du deployer.
 
 ## 4. Contrat avec la plateforme (deployer, lu dans CONSIGNE.md et synchro.sh)
 
-- Mise en ligne : par demande de fusion vers `main`. Le deployer contrôle chaque PR d'une app
-  posée sur le socle (statut « socle / contrôles », commentaire s'il est rouge), puis le commit
-  fusionné avant de construire ; la fusion d'une PR verte met l'app en ligne en 5 à 10 minutes,
-  et la personne qui gère l'app est prévenue dans le chat. Le Claude de l'app fusionne lui-même
-  (`gh pr merge --squash --delete-branch`), quand c'est vert et que la personne a dit que c'est
-  prêt. Une app sans `.squelette/` garde son chemin actuel.
+- Mise en ligne : quand la personne dit que c'est prêt, le Claude de l'app pousse
+  `git push origin HEAD:pret/<sujet>`. Pour une app du socle, le deployer contrôle avant de
+  fusionner (« socle / contrôles ») : vert, il fusionne dans `main` ; rouge, rien n'est fusionné
+  et le rapport est sur la branche `controles/<sujet>`. Il contrôle encore le commit fusionné
+  avant de construire ; l'app est en ligne 10 à 20 minutes après la fusion, et la personne qui
+  gère l'app est prévenue dans le chat. Claude n'a ni compte GitHub ni gh, seulement la clé de ce
+  dépôt. App « du socle » : description du dépôt GitHub `Projet créé depuis le tableau de bord
+  (socle)` ; toute autre app garde son chemin actuel.
 - `Dockerfile` à la racine ; `USER` numérique non nul (10001:10001) ; écoute HTTP sur 8080
   (`PORT`) ; `GET /healthz` répond 200 quand l'app est prête ; système de fichiers en lecture
   seule sauf `/tmp` (64 Mo) et `/data` ; aucune capacité ; 1 CPU ; 512 Mo ; pas de serveur de
@@ -281,7 +283,7 @@ ROLES = roles(
 
 (ou `ROLES = roles()`). Les rôles de l'app se tiennent dans l'app : Keycloak ne dit que qui est
 connecté (son e-mail) ; on ne crée ni rôle ni client Keycloak par app. Donner ou retirer un rôle
-à quelqu'un, c'est changer cette liste par une PR, comme le reste du code : la porte du deployer
+à quelqu'un, c'est changer cette liste, comme le reste du code : la porte du deployer
 la contrôle avant la mise en ligne. Les admins de l'app (`admins=`) ont tous les rôles, comme les
 admins de la plateforme (`role:<ROLE_ADMIN>`, §5.3), qui restent admins de chaque app. Noms :
 `[a-z][a-z0-9-]{1,30}`, `admin` réservé ; un rôle se déclare en argument nommé
@@ -528,7 +530,7 @@ secours sans gabarit si le rendu échoue) :
   dépôt, … ; sans ecrire_commun, seul l'admin écrit : déclare ecrire_commun = "<rôle>" dans le
   dépôt, et liste ses personnes dans app/acces.py ». Pour Claude, dans `CLAUDE.md` : un 403 se
   règle en ajoutant l'e-mail de la personne dans `app/acces.py` (`personnes=` du rôle, ou
-  `admins=`), par une PR ; sauf ce cas, qui se règle dans le dépôt. 403 de
+  `admins=`), mis en ligne comme le reste ; sauf ce cas, qui se règle dans le dépôt. 403 de
   `MemeOrigine` : action refusée, elle ne venait pas de l'app.
 - 400, 404, 405, 413, 422 (champs du formulaire en erreur, en français ; un fichier envoyé
   refusé, `FichierRefuse`, donne son message au nom de son champ), 500 (sans détail).
@@ -862,8 +864,9 @@ deploy.json (nom "nouvelle-app")   pyproject.toml   README.md
 `pyproject.toml` : `[project]` `name`, `version = "0.1.0"`, `requires-python = "==3.13.*"`,
 `dependencies` = les 8 paquets d'exécution du §1 en `==` ; `[dependency-groups] tests =
 ["httpx2==2.18.1", "pytest==9.2.0", "coverage==7.18.0", "mypy==2.4.1"]`. Ni `[build-system]` ni
-`[tool.*]` (S05). uv traite le projet comme non installable. `uv.lock` est produit par
-`make verrou` (`uv lock --no-config`, un dev : réseau) ; la CI exige `uv lock --check`, et l'image
+`[tool.*]` (S05). uv traite le projet comme non installable. `uv.lock` est fourni par le socle
+(`python/uv.lock`, au nom de l'app), puis refait par `make verrou` (`uv lock --no-config
+--no-build`, réseau) quand une dépendance change ; la CI exige `uv lock --check`, et l'image
 s'installe depuis lui seul (`uv sync --locked --no-build` : roues seulement, aucun code de paquet
 exécuté à l'installation).
 
@@ -1447,7 +1450,7 @@ rangée, rendue ou passée à `map`).
 
 Avertissements (non bloquants) : > `avertissement.part` d'un seuil de taille ou de complexité ;
 fichier « sensible » modifié (avec `--fichiers`) : « Rien à ranger ni à déplacer : le fichier
-est à sa place ; les contrôles de la plateforme le jugent sur la demande de fusion, et le message
+est à sa place ; les contrôles de la plateforme le jugent avant la mise en ligne, et le message
 de commit dit ce qui change. »
 
 Raison de la plupart de ces règles : le code métier peut être maladroit ou piloté par une
@@ -1563,15 +1566,14 @@ qui tourne ni avec quelle configuration (docs/prerequis-plateforme.md).
 
 ### 8.1 Quand
 
-- Sur chaque demande de fusion d'une app posée sur le socle (`.squelette/` présent) : le
-  deployer pose le statut « socle / contrôles » sur le dernier commit de la PR et, s'il est
-  rouge, un commentaire qui dit pourquoi (§8.4). Le Claude de l'app le lit, corrige, repousse,
-  puis fusionne une fois vert si la personne a dit que c'est prêt (skill `mettre-en-ligne`).
+- Avant la fusion, sur chaque branche `pret/<sujet>` d'une app du socle (« socle / contrôles »),
+  fusionnée avec la branche principale chez le deployer seulement. Vert : le deployer fusionne.
+  Rouge ou conflit : il écrit un rapport (§8.4) sur `controles/<sujet>` et retire `pret/<sujet>`,
+  dans un seul envoi. Le Claude de l'app le lit, corrige et repousse (skill `mettre-en-ligne`).
 - Sur le commit fusionné, avant de construire et de lancer l'app : la fusion déclenche la mise
-  en ligne, que ces contrôles peuvent encore arrêter (rien ne change en ligne ; la PR et la
-  personne qui gère l'app sont prévenues).
-- Une app sans `.squelette/` (en ligne avant le socle) garde son chemin actuel, sans ces
-  contrôles.
+  en ligne, que ces contrôles peuvent encore arrêter (rien ne change en ligne ; rapport sur
+  `controles/_mise-en-ligne`, et la personne qui gère l'app est prévenue).
+- Une app qui n'est pas du socle (§4) garde son chemin actuel, sans ces contrôles.
 
 ### 8.2 Quoi : la porte, puis `outillage/controler.sh`
 
@@ -1660,8 +1662,8 @@ conteneur de tests (§8.2). Les hachages (`--require-hashes`) sont à générer 
   et caractères de contrôle ou d'inversion retirés, lignes et longueur bornées, la fin gardée,
   clôture du bloc plus longue que toute suite d'accents graves du texte (le texte ne peut ni
   fermer le bloc, ni faire un lien, ni mentionner quelqu'un). Fichier vide : tout est vert. Le
-  deployer le poste tel quel en commentaire de la PR ; le Claude de l'app le lit par
-  `gh pr view <n> --comments`.
+  deployer le met tel quel dans son rapport, dans le dépôt privé ; le Claude de l'app le lit par
+  `git show origin/controles/<sujet>:rapport.md`.
 
 ### 8.5 CI du socle : `.github/workflows/ci-socle.yml`
 
@@ -1699,7 +1701,7 @@ les workflows de la racine. Aucune action ni aucun workflow distant, aucune orga
 
 Le workflow réutilisable, la porte d'organisation, l'action `outils`, l'appelant de chaque app et
 dependabot supposaient une organisation GitHub et ses règles (offre Team), et des workflows qui
-tournent dans le dépôt de l'app, où une PR peut les remplacer. Le deployer, qui lance lui-même
+tournent dans le dépôt de l'app, où une branche peut les remplacer. Le deployer, qui lance lui-même
 les contrôles avec son socle, ferme ce trou sans eux. Dependabot est retiré : ses PR n'auraient
 personne pour les fusionner (les paquets suivent le socle, S24) ; voir §13.5. Une app posée avec
 un ancien socle perd ces fichiers à sa mise à jour (`poser_socle.py --mise-a-jour` retire les
@@ -1790,7 +1792,8 @@ Scripts du dépôt : bibliothèque standard de Python 3.13 seulement (plus socle
   `VERSION` du socle doit être canonique. Fichiers vus : ceux que git verrait
   (`git -c core.fsmonitor=false -c core.hooksPath=/dev/null ls-files`, sans les variables `GIT_*`) ;
   un fichier local ignoré (`.claude/settings.local.json`) n'est ni comparé, ni retiré, ni compté.
-  Signale un `uv.lock` absent ou qui ne suit plus `pyproject.toml` (« make verrou »). Refuse un
+  Pose `uv.lock` au nom de l'app s'il manque ; ne l'écrase jamais, et signale celui qui ne suit
+  plus `pyproject.toml` (« make verrou »). Refuse un
   dossier qui n'a pas l'air d'une app. De l'amorce vers python : retire `.amorce/` et les fichiers
   socle de l'amorce, garde `docs/`.
 - `scripts/assembler.py --sortie DIR --nom NOM [--surcouche DIR ...] [--exiger-verrou]` :
@@ -1823,7 +1826,7 @@ Scripts du dépôt : bibliothèque standard de Python 3.13 seulement (plus socle
   rôles multiples et des volumes ne tournent pas à vide sur le témoin. `generer.py` (3 budgets,
   3 demandes sur 4 rattachées, justificatifs au contenu propre à chaque ligne), migration
   `0001_demandes.py` (les deux tables), `acces.py`, `deploy.json` (nom `temoin`), README. Passe
-  socle_check sans constat et toute la CI. Son `uv.lock` est à produire par un dev.
+  socle_check sans constat et toute la CI. Son `uv.lock` est celui de `python/`, au nom près.
 - `pieges/python/<nnn-nom>/` : surcouche sur le témoin + fichier `ATTENDU`, une ligne par attente :
   - un code S.. de socle_check verifier (il doit le relever en bloquant) ;
   - `S25` : code de l'étape tests, relevé par `socle_check couverture` sur la couverture combinée
@@ -2021,10 +2024,13 @@ terminal ; aucun poste n'est réglé par un admin. Ce que le socle pose, et ce q
 d'atteinte : `docs/sessions-claude.md`.
 
 - `CLAUDE.md` : court ; où va chaque chose ; `make page` ; liste blanche des imports et skill
-  `hors-cadre` ; ne jamais faire taire un contrôle ; zone socle intouchable ; 403 → e-mail
-  ajouté dans `app/acces.py` par une PR, sauf le 403 d'une écriture d'objet commun, qui se règle par `ecrire_commun` dans le dépôt ;
-  mise en ligne quand la personne dit que c'est prêt (branche, PR, « socle / contrôles » attendu
-  et corrigé jusqu'au vert, `gh pr merge --squash --delete-branch`) ; aucune commande à faire
+  `hors-cadre` ; ne jamais faire taire un contrôle ; zone socle intouchable ; besoin écrit dans
+  `docs/besoin.md`, et accepté par la personne, avant de coder ; 403 → e-mail
+  ajouté dans `app/acces.py`, sauf le 403 d'une écriture d'objet commun, qui se règle par
+  `ecrire_commun` dans le dépôt ;
+  mise en ligne quand la personne dit que c'est prêt (`git push origin HEAD:pret/<sujet>`, puis
+  rapport de `controles/<sujet>` lu et corrigé jusqu'à la fusion) ; accès de 30 jours fini : la
+  phrase à dire, et la ligne à suivre ; aucune commande à faire
   taper à la personne, et rien de poussé tant que `.git` est signalé abîmé ; options de git
   collées, pas de `curl` ; une
   écriture de `make page` interrompue (message, ou dossier `.page-en-cours/`) se termine en
@@ -2088,13 +2094,13 @@ d'atteinte : `docs/sessions-claude.md`.
     séparée qui commence par « - », que pytest lirait comme un `-p`) ; une
     commande n'écrit que là où Write le pourrait ; ni poussée forcée ou vers `main`, ni
     `--no-verify`, ni changement de la configuration git, ni `pip install`. Mise en ligne :
-    `git push -u origin <branche>` et `git push` seul (hors de `main`, `push.default` à `simple`
+    `git push -u origin <branche>`, `git push origin HEAD:pret/<sujet>`,
+    `git push origin --delete <branche>` (cette forme seule, hors de `main`) et `git push` seul (hors de `main`, `push.default` à `simple`
     ou `current`, sans `remote.<d>.push`, `remote.<d>.mirror`, `branch.<b>.pushRemote` ni
-    `remote.pushDefault`, qui passent avant lui) ; de gh,
-    `pr create|view|list|status|checks|diff|comment|ready`,
-    `pr merge [<n>] --squash [--delete-branch]`, `repo view`, `auth status`, options en liste
-    fermée ; tout autre gh est refusé (`api`, `repo delete`, `secret`, `variable`, `workflow`,
-    `release`, `run`, `pr edit`, `pr merge --admin`…). Une option n'est lue
+    `remote.pushDefault`, qui passent avant lui) ; gh est refusé en entier (ni compte GitHub, ni
+    fusion par Claude). Hors du sous-langage, une exception : les lignes exactes de
+    `plateforme/tableau/relier.txt` (`RELIER`) qui redonnent l'accès au dépôt, seules ou en bloc.
+    Une option n'est lue
     avec une valeur séparée que si le programme exige une valeur : git a une spec par
     sous-commande, où `--pretty`, `--format`, `--abbrev`, `--unified` et `-U` ne prennent qu'une
     valeur collée, et tout mot qui commence par `--output`, ou qui vaut `-o`, est refusé avant
@@ -2103,7 +2109,8 @@ d'atteinte : `docs/sessions-claude.md`.
     même message, qui donne aussi `git grep --only-matching`. La liste sûre des réglages git
     locaux admet les annotations de `gh` (`remote.<d>.gh-resolved`, `branch.<b>.gh-merge-base`),
     de VS Code et de GitLens (`branch.<b>.vscode-*`, `gk-*`, `github-pr-*`), jamais
-    `remote.<d>.uploadpack`, `receivepack` ou `vcs` ; toute autre clé bloque, avec la commande
+    `remote.<d>.uploadpack`, `receivepack` ou `vcs`, et `core.sshCommand` à la seule valeur que
+    pose `relier.txt` (`CLE_DU_PROJET`) ; toute autre clé bloque, avec la commande
     qui la retire (`git config --unset <clé>`). Un test lance le vrai git sur un dépôt jetable
     pour chaque option à valeur séparée admise, dans l'app et dans l'amorce, et vérifie qu'il
     n'écrit aucun fichier.
@@ -2198,10 +2205,10 @@ hachages des outils de CI ; empreintes du verrou comparées à celles de PyPI ; 
 des apps posées à chaque publication du socle. Les fermetures prévues des limites connues sont
 dites avec chacune, au §13.
 
-**Pas hors v0.1, mais hors de ce dépôt et bloquant avant la première app** : le workflow du
-deployer qui lance la porte et les quatre étapes sur chaque PR d'une app posée sur le socle, pose
-« socle / contrôles » et le commentaire, puis refait les contrôles sur le commit fusionné avant
-la mise en ligne (§8, `docs/prerequis-plateforme.md`).
+**Pas hors v0.1, mais hors de ce dossier et bloquant avant la première app** : les workflows du
+deployer qui lancent la porte et les quatre étapes sur chaque branche `pret/<sujet>` d'une app du
+socle, la fusionnent ou écrivent leur rapport, puis refont les contrôles sur le commit fusionné
+avant la mise en ligne (§8, `docs/prerequis-plateforme.md`).
 
 ## 13. Limites connues
 
@@ -2212,7 +2219,7 @@ pilotes réalistes (demandes d'achat avec devis, budgets et synthèses ; suivi d
 chaque classe : ce qui passe, ce qu'il faut pour y arriver, et la couche qui le rattrape s'il y
 en a une. « **Exprès** » : il faut du code écrit pour contourner (le cas d'une injection de
 prompt). « **Maladresse** » : un Claude de bonne foi peut l'écrire. Aucune revue humaine
-n'attend la fusion : le Claude de l'app fusionne une PR verte quand la personne dit que c'est
+n'attend la fusion : la plateforme fusionne une branche verte quand la personne a dit que c'est
 prêt. Ce qu'un dev gagne à relire après coup est listé au §13.8 ; ce que seule une relecture
 rattrape y est dit « Rattrapé : la revue ».
 
@@ -2345,28 +2352,26 @@ CHECK dans une migration, `usefixtures`, cellules Excel. Restent les impasses du
   parfois en chemin absolu) ; `.venv` ou `.cache` eux-mêmes, s'ils sont des liens, le sont.
   Ce que uv écrit vraiment là, et que `Glob` et `Grep` de Claude Code suivent les liens, n'est
   pas vérifié (uv absent du poste de développement). *Exprès* pour le premier point.
-- **Verrou de l'app.** L'assemblage ne pose pas `uv.lock` : une app neuve fait d'abord `make
-  verrou`. Que `uv lock --no-config --no-build` aboutisse sur les paquets épinglés depuis une
-  session du navigateur ou de l'application de bureau (accès à `pypi.org`) n'est pas vérifié.
+- **Verrou de l'app.** Il est fourni, mais se refait à chaque dépendance ajoutée ou montée. Que
+  `uv lock --no-config --no-build` aboutisse depuis une session du navigateur ou de l'application
+  de bureau (accès à `pypi.org`) n'est pas vérifié.
 - **Garde en panne, garde absente.** Une panne de la garde (erreur imprévue sur une entrée,
   Python trop ancien, délai dépassé) laisse passer l'action, avec un message à la personne ; sans
   `python3` (poste Windows sans Python), aucun hook ne tourne. Une entrée qui ferait planter les
   règles passerait donc sans vérification. *Exprès.* Rattrapé : la porte du deployer pour tout
   ce qui part en ligne ; rien pour le poste lui-même (commandes lancées sur la machine de la
   personne).
-- **Mise en ligne par Claude.** Claude pousse, ouvre la PR et la fusionne une fois verte, si la
-  personne a dit que c'est prêt : rien n'empêche une session de fusionner sans cet accord (la
-  garde ne voit pas la conversation). *Maladresse.* Rattrapé : les contrôles du deployer, sur la
-  PR puis sur le commit fusionné ; la personne qui gère l'app est prévenue de chaque mise en
-  ligne. `gh pr merge` n'est admis qu'en `--squash` ; la garde ne lit pas l'état des contrôles
-  avant la fusion (gh refuse une PR en conflit, pas une PR rouge si le dépôt n'a pas de règle de
-  branche) : c'est la seconde passe du deployer, sur le commit fusionné, qui empêche une PR
-  rouge fusionnée de partir en ligne.
+- **Mise en ligne par Claude.** Rien n'empêche une session de pousser sous `pret/` sans que la
+  personne ait dit que c'est prêt (la garde ne voit pas la conversation). *Maladresse.* Rattrapé :
+  les contrôles du deployer, avant la fusion puis sur le commit fusionné ; la personne qui gère
+  l'app est prévenue de chaque mise en ligne. La clé de Claude peut écrire sur `main` (GitHub ne
+  protège pas une branche d'un dépôt privé sans offre payante) : la garde le refuse, et un tel
+  commit ne part pas seul en ligne ; il part avec la fusion suivante, contrôlé avec elle.
 - **Refus en trop qui arrêtent une commande ou la session.** Une clé git d'un éditeur hors de la
   liste sûre bloque encore toutes les commandes (le message donne `git config --unset <clé>`).
   *Maladresse* ; blocage.
 - **Options écrites à la main.** Seul git a un test différentiel contre le vrai programme ; les
-  options admises de `grep`, `sort`, `tree`, `gh`, `pytest`… sont relues à la main.
+  options admises de `grep`, `sort`, `tree`, `pytest`… sont relues à la main.
 - **Hors de portée des hooks.** Un `.claude/settings.local.json` ou un réglage utilisateur peut
   couper les hooks : signalé au début de la session et par `make verifier`, pas empêché. Une
   commande admise lancée en arrière-plan (`run_in_background`) peut écrire un fichier de
@@ -2429,9 +2434,9 @@ CHECK dans une migration, `usefixtures`, cellules Excel. Restent les impasses du
   fusionner, et les paquets de l'app suivent les épingles du socle (S24). Les failles des
   dépendances ne sont donc signalées par rien tant qu'osv-scanner n'est pas là (§12) ; une
   épingle se relève dans le socle, puis à la mise à jour des apps.
-- **Résumé posté sur la PR.** `SOCLE_RESUME` reprend la fin de la sortie des contrôles,
+- **Résumé mis dans le rapport.** `SOCLE_RESUME` reprend la fin de la sortie des contrôles,
   nettoyée et dans un bloc de code ; un nom de fichier, un nom de test ou un message d'erreur de
-  l'app y figure tel quel. Le deployer le poste tel quel : un texte écrit par la session y est
+  l'app y figure tel quel. Le deployer le met tel quel dans son rapport : un texte écrit par la session y est
   lu par le Claude de l'app comme la raison du rouge. *Exprès.* Rattrapé : rien n'y change le
   verdict, que seul le deployer pose.
 
@@ -2471,16 +2476,16 @@ une personne qui ne code pas ne peut pas guider Claude hors d'elles. Toutes sont
 
 ### 13.7 Hors de ce dépôt
 
-Bloquants avant la première app : le workflow du deployer qui lance la porte et les quatre
-étapes sur chaque PR d'une app posée sur le socle, puis sur le commit fusionné avant la mise en
-ligne (`docs/prerequis-plateforme.md`), le verrou `temoins/python/uv.lock`, les hachages de
+Bloquants avant la première app : les workflows du deployer qui lancent la porte et les quatre
+étapes sur chaque branche `pret/<sujet>` d'une app du socle, puis sur le commit fusionné avant la
+mise en ligne (`docs/prerequis-plateforme.md`), les hachages de
 `outillage/requirements-outils.txt`, un premier passage vert du mode complet de la CI du socle
 sur GitHub et la mesure des tranches du job `pieges`. Aucun réglage de poste n'est demandé
 (`docs/sessions-claude.md`).
 
 ### 13.8 À regarder en relisant après coup une PR d'app
 
-Facultatif : la PR est déjà fusionnée et en ligne quand un dev la relit. Ce qui suit est ce que
+Facultatif : la PR, ouverte et fusionnée par la plateforme, est déjà en ligne quand un dev la relit. Ce qui suit est ce que
 les contrôles ne voient pas.
 
 - chaque fichier de `migrations/versions/` retouché à la main, en entier : tout code Python qui

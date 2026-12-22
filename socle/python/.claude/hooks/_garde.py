@@ -46,11 +46,11 @@ Le sous-langage :
   Une option n'est lue à valeur séparée que si le programme exige une valeur (git : une spec
   par sous-commande, ni --output ni -o) ; « - » est un nom de fichier comme un autre (tee) ;
   curl est refusé (motifs d'URL développés dans le nom de sortie).
-- mise en ligne : git push [-u] origin <branche> et git push seul (branche courante, hors de main,
-  push.default simple ou current), jamais forcé ni vers main ; gh pr create, view, list, status,
-  checks, diff, comment et ready (sortir une PR du brouillon, jamais --undo), gh pr merge --squash
-  [--delete-branch], gh repo view, gh auth status.
-  Aucun autre gh (ni api, ni repo delete, ni secret, release, workflow ou run).
+- mise en ligne : git push [-u] origin <branche> (HEAD:pret/<sujet> compris) et git push seul
+  (branche courante, hors de main, push.default simple ou current), jamais forcé ni vers main ;
+  git push origin --delete <branche>, hors de main. Aucun gh : il n'y a pas de compte GitHub ;
+- hors du sous-langage, une seule exception : les lignes exactes de relier.txt (RELIER), qui
+  redonnent à Claude l'accès au dépôt quand sa clé de 30 jours a expiré.
 
 Une commande n'écrit dans l'app que là où Write le pourrait (ou dans un cache d'outil, ou en
 supprimant hors de la zone socle), et hors de l'app que dans le dossier temporaire. Les noms sont
@@ -308,9 +308,10 @@ CONFIG_GIT = (
 )
 PUSH = (
     "git push : écris git push -u origin <ta-branche> la première fois, puis git push, sans "
-    "forcer (ni --force, ni -f, ni +, ni --all, --mirror ou --delete) et jamais vers main ; "
-    "depuis main, crée d'abord ta branche (git switch -c <sujet>). La mise en ligne passe par "
-    "une demande de fusion (skill mettre-en-ligne)."
+    "forcer (ni --force, ni -f, ni +, ni --all, ni --mirror) et jamais vers main ; depuis main, "
+    "crée d'abord ta branche (git switch -c <sujet>). Quand la personne dit que c'est prêt : "
+    "git push origin HEAD:pret/<sujet> (skill mettre-en-ligne). Une fois en ligne : git push "
+    "origin --delete <sujet>."
 )
 PUSH_DEFAUT = (
     "git push seul : push.default vaut « {valeur} » ici, git pourrait pousser une autre branche "
@@ -384,7 +385,7 @@ COURANT_HORS_APP = (
 PROGRAMME = (
     "« {programme} » n'est pas une commande permise par la garde du socle. Permis : lecture "
     "(ls, cat, head, tail, wc, grep, diff, find, sed -n...), mkdir, cp, mv, rm, touch, tee, git, "
-    "gh pr, make (make verifier, make page, make essayer...), uv run pytest. Pour écrire un "
+    "make (make verifier, make page, make essayer...), uv run pytest. Pour écrire un "
     "fichier, utilise Write ou Edit. " + AIDE
 )
 PROGRAMME_REFUSE = "« {programme} » est refusé par la garde : {raison}"
@@ -431,15 +432,9 @@ CURL = (
     "voir : make essayer, et la personne l'ouvre dans son navigateur."
 )
 GH = (
-    "gh : seulement gh pr create, view, list, status, checks, diff, comment et ready, gh pr "
-    "merge --squash --delete-branch (contrôles verts et personne d'accord : skill "
-    "mettre-en-ligne), gh repo view et gh auth status. Rien d'autre qui écrive (ni gh api, ni "
-    "gh repo, ni secret, release, workflow ou run)."
-)
-GH_FUSION = (
-    "gh pr merge : seulement gh pr merge [<numéro>] --squash --delete-branch, options écrites en "
-    "entier (ni --admin, ni --auto, ni --merge, ni --rebase), une fois les contrôles « socle / "
-    "contrôles » verts et la personne d'accord (skill mettre-en-ligne)."
+    "il n'y a pas de compte GitHub ici, et la plateforme fusionne elle-même. Quand la personne dit "
+    "que c'est prêt : git push origin HEAD:pret/<sujet> ; si les contrôles « socle / contrôles » "
+    "sont rouges : git show origin/controles/<sujet>:rapport.md (skill mettre-en-ligne)."
 )
 UV_REFUSE = (
     "uv : seulement uv run [--locked] [--group tests] pytest tests/..., depuis la racine ; le "
@@ -1366,12 +1361,6 @@ REFERENCE_STASH = re.compile(r"stash@\{[0-9]{1,4}\}")
 CLE_GIT = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]*")
 MOTIF_GIT = re.compile(r"[*?\[\]]|^:")
 CHEMIN_TEST = re.compile(r"tests(/[A-Za-z0-9_.-]+)*/?(::[A-Za-z0-9_\[\]:.,-]+)?")
-GH_PERMIS = frozenset(
-    {("pr", "create"), ("pr", "view"), ("pr", "list"), ("pr", "status"), ("pr", "checks"),
-     ("pr", "diff"), ("pr", "comment"), ("pr", "ready"), ("pr", "merge"), ("repo", "view"),
-     ("auth", "status")}
-)  # fmt: skip
-GH_FUSION_OPTIONS = frozenset({"--squash", "--delete-branch"})
 # Formes de git push seul qui ne poussent que la branche courante, vers une branche de même nom.
 PUSH_DEFAUTS = frozenset({"simple", "current"})
 # Réglages que git push seul suit avant push.default : refspec du distant (+HEAD:main...),
@@ -1380,8 +1369,21 @@ CLES_DE_PUSH = r"^(remote\..+\.(push|mirror)|branch\..+\.pushremote|remote\.push
 CLE_ABSENTE = 1  # code de git config --get-regexp quand aucune clé ne correspond
 # Suppression des fichiers de consignes hors de leur place : options de rm admises.
 RM_CONSIGNES = frozenset({"-r", "-R", "-f", "-rf", "-fr", "-Rf", "-fR", "--recursive", "--force"})
-GH_ARGUMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*")
-GH_ARGUMENTS_MAX = 3
+# Lignes de relier.txt (plateforme) qui font une clé neuve et envoient sa moitié publique au
+# tableau : hors du sous-langage (« ~ », $HOME, curl), admises telles quelles et elles seules.
+LIEN_TABLEAU = r"https://tableau\.apps\.charlesmurgat\.com/claude/"
+NOM_PROJET = r"(?P<nom>[a-z0-9-]+)"
+RELIER = tuple(
+    re.compile(motif)
+    for motif in (
+        rf"curl -sS {LIEN_TABLEAU}{NOM_PROJET}/[A-Za-z0-9_-]+",
+        r"mkdir -p ~/\.ssh && chmod 700 ~/\.ssh",
+        rf"rm -f ~/\.ssh/murgat-{NOM_PROJET} ~/\.ssh/murgat-(?P=nom)\.pub",
+        rf'ssh-keygen -q -t ed25519 -N "" -C claude -f ~/\.ssh/murgat-{NOM_PROJET}',
+        rf'curl -sS --data-binary @"\$HOME/\.ssh/murgat-{NOM_PROJET}\.pub" '
+        rf"{LIEN_TABLEAU}(?P=nom)/[A-Za-z0-9_-]+",
+    )
+)
 
 LANCEURS = frozenset(
     {"command", "builtin", "exec", "eval", "source", ".", "xargs", "env", "nohup", "time",
@@ -1422,6 +1424,7 @@ REFUSES: dict[str, str] = {
     **dict.fromkeys(("ln", "link"), LIEN_CREATION.format(programme="ln")),
     **dict.fromkeys(("pip", "pip3"), PIP),
     "curl": CURL,
+    "gh": GH,
 }
 
 
@@ -1715,24 +1718,6 @@ class Shell:
             if not CHEMIN_TEST.fullmatch(chemin) or ".." in chemin.split("/"):
                 raise PermissionError(PYTEST_CHEMIN.format(chemin=chemin))
 
-    def gh(self, appel: Appel, spec: Options) -> None:
-        try:
-            lues = appel.lire(spec)
-        except PermissionError:
-            if appel.valeurs[:2] == ["pr", "merge"]:  # --admin, --auto... : la forme admise
-                raise PermissionError(GH_FUSION) from None
-            raise
-        arguments = lues.arguments
-        if tuple(arguments[:2]) not in GH_PERMIS or appel.valeurs[:2] != arguments[:2]:
-            raise PermissionError(GH)
-        reste = arguments[2:]
-        if len(reste) > GH_ARGUMENTS_MAX or any(not GH_ARGUMENT.fullmatch(a) for a in reste):
-            raise PermissionError(GH)
-        if arguments[:2] == ["pr", "merge"]:
-            noms = {nom for nom, _ in lues.options}
-            if "--squash" not in noms or not noms <= GH_FUSION_OPTIONS or len(reste) > 1:
-                raise PermissionError(GH_FUSION)
-
     def version(self, appel: Appel, _spec: Options) -> None:
         """python et python3 : seulement --version (le code passe par make ou uv run pytest)."""
         if appel.valeurs not in (VERSION, VERSION_COURTE):
@@ -1990,6 +1975,10 @@ def git_distant(_shell: Shell, git: GitAppel) -> None:
 
 
 def git_push(_shell: Shell, git: GitAppel) -> None:
+    if git.reste[:2] == ["origin", "--delete"]:  # une branche nommée seule ; main refusée plus bas
+        git = GitAppel("push", ["origin", *git.reste[2:]], git.base)
+        if any(mot.startswith("-") or ":" in mot for mot in git.reste):
+            raise PermissionError(PUSH)
     for mot in git.reste:
         if mot.startswith(("--force", "--mirror", "--all", "--delete", "--prune", "--tags")) or (
             mot.startswith("-") and not mot.startswith("--") and set(mot[1:]) & set("fd")
@@ -2190,13 +2179,6 @@ RMDIR = options("pv", "", "--parents --verbose --ignore-fail-on-non-empty")
 CP = options("rRfnv", "", "--recursive --force --no-clobber --verbose")
 MV = options("fnv", "", "--force --no-clobber --verbose")
 TEE = options("a", "", "--append")
-GH_OPTIONS = options(
-    "cd",
-    "tbFBHqsLalrij",
-    "--fill --fill-first --draft --comments --watch --fail-fast --required --squash "
-    "--delete-branch --title= --body= --body-file= --base= --head= --json= --jq= --template= "
-    "--state= --limit= --label= --assignee= --reviewer= --interval= --author= --search=",
-)
 UV_OPTIONS = options("q", "", "--quiet --offline", melangees=False)
 UV_RUN = options("q", "", "--locked --frozen --no-sync --quiet --offline --group=", melangees=False)
 PYTEST = options(
@@ -2260,7 +2242,6 @@ PROGRAMMES: dict[str, Programme] = {
     "cp": Programme(CP, Shell.copier),
     "mv": Programme(MV, Shell.copier),
     "git": Programme(RIEN, Shell.git),
-    "gh": Programme(GH_OPTIONS, Shell.gh),
     "make": Programme(RIEN, Shell.make),
     "uv": Programme(UV_OPTIONS, Shell.uv),
     "python": Programme(RIEN, Shell.version),
@@ -2335,6 +2316,12 @@ def consignes_signalees(
     raise PermissionError(IMBRIQUEES.format(alertes="\n".join(alertes)))
 
 
+def redonne_l_acces(commande: str) -> bool:
+    """Vrai si chaque ligne est une ligne de RELIER, à ses espaces de début et de fin près."""
+    lignes = [ligne.strip(" ") for ligne in commande.split("\n")]
+    return all(any(motif.fullmatch(ligne) for motif in RELIER) for ligne in lignes)
+
+
 def decider(entree: dict[str, object]) -> None:
     """Ne renvoie rien si l'action est permise ; lève PermissionError sinon."""
     outil = entree.get("tool_name")
@@ -2360,6 +2347,8 @@ def decider(entree: dict[str, object]) -> None:
         raise PermissionError(GIT_ABIME.format(alertes="\n".join(alertes)))
     if "--no-veri" in commande:
         raise PermissionError(SANS_VERIFICATION)
+    if redonne_l_acces(commande):
+        return
     Shell(garde).analyser(commande, garde.base)
 
 

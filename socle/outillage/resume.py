@@ -1,9 +1,9 @@
-"""Résumé des contrôles en échec, prêt à poster sur la demande de fusion (ARCHITECTURE.md §8.2).
+"""Résumé des contrôles en échec, prêt à mettre dans le rapport de la plateforme (ARCHITECTURE §8.4).
 
 controler.sh l'appelle quand SOCLE_RESUME désigne un fichier : pour chaque contrôle en échec, il
-y ajoute une section Markdown avec la fin de la sortie du contrôle. Le deployer poste ce fichier
-en commentaire de la demande de fusion ; le Claude de l'app le lit (gh pr view <n> --comments),
-corrige et repousse.
+y ajoute une section Markdown avec la fin de la sortie du contrôle. Le deployer met ce fichier
+dans le rapport de la branche controles/<sujet> ; le Claude de l'app le lit
+(git show origin/controles/<sujet>:rapport.md), corrige et repousse.
 
 Usage :
     python3 resume.py --resume FICHIER --etape ETAPE --controle NOM [--journal FICHIER]

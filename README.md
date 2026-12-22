@@ -16,10 +16,11 @@ Stratégie : [document partagé](https://claude.ai/artifact/5SdrWhAVJyC9ZmNaBusm
 Dans le [tableau de bord](https://tableau.apps.charlesmurgat.com/#/projet), **Nouveau projet** (tout
 compte Keycloak) : il suffit d'un nom. Trois questions facultatives (ce que fait l'app, pour qui, quelles
 données) : les réponses restent dans le navigateur, puis passent à Claude par le lien ci-dessous, qui les
-résume dans le `CLAUDE.md` du dépôt ; jamais par un workflow, dont le journal est public. Le workflow
+résume dans le dépôt (`docs/besoin.md`) ; jamais par un workflow, dont le journal est public. Le workflow
 [Nouveau projet](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/nouveau-projet.yml) crée
-le dépôt privé `claude-murgat/<nom>`, avec un `CLAUDE.md` qui dit à Claude tout ce qu'il doit savoir
-(`plateforme/CLAUDE-projet.md`). La page donne alors une ligne à coller au Claude de la personne : un lien
+le dépôt privé `claude-murgat/<nom>`, avec le code de départ commun, en Python (voir « Apps faites avec le
+socle »). Case « J'ai déjà une app » cochée : le dépôt n'a qu'un `CLAUDE.md` qui dit à Claude tout ce qu'il
+doit savoir (`plateforme/CLAUDE-projet.md`, le besoin y va aussi), et l'app garde son code. La page donne alors une ligne à coller au Claude de la personne : un lien
 du tableau, `/claude/<nom>/<code>`, sans Keycloak, valable une heure et une seule fois. Claude y lit la
 marche à suivre (`plateforme/tableau/relier.txt`), crée une clé sur l'ordinateur de la personne et en envoie
 la moitié publique ; le workflow
@@ -33,7 +34,7 @@ app déployée autrement, un administrateur confirme d'abord qui la gère (« Qu
 
 Quand la personne dit « c'est prêt », Claude pousse `pret/<sujet>`, et `claude-murgat` ouvre la PR et la
 fusionne (workflow [Fusionner](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/fusionner.yml),
-lancé par `surveiller.py`). La première PR fusionnée met l'app en ligne sans autre clic, sous le nom de son
+lancé par `surveiller.py`), après les contrôles pour une app du socle. La première PR fusionnée met l'app en ligne sans autre clic, sous le nom de son
 dépôt : au webhook ou à la synchro (5 minutes). Qui a créé le projet en est prévenu dans le chat ; il gère
 l'app, et il est seul à pouvoir l'ouvrir au début. Un dépôt fait autrement est refusé. Qui a créé quoi reste
 sur la VM (`/var/lib/deployer/deployeurs.json`) ; pour rendre le nom d'un projet abandonné, y effacer son
@@ -189,45 +190,36 @@ répond 503 et seule la synchro (5 minutes) repère les fusions.
 ## Apps faites avec le socle
 
 Le socle (`socle/`) est le squelette imposé aux nouvelles apps que Claude écrit : cadre, règles et
-contrôles. Une app en est faite si son dépôt a un dossier `.squelette/` à sa racine ; sa fiche du
-catalogue le note (`"socle": true`), et un dépôt qui perd ensuite ce dossier est refusé (il sortirait
-sinon des contrôles). Les autres apps suivent le chemin décrit plus haut, sans changement.
+contrôles. « Nouveau projet » le pose, et l'écrit dans la description du dépôt GitHub : « Projet créé depuis
+le tableau de bord (socle) ». C'est à elle seule que la plateforme reconnaît une app du socle ; la clé du
+Claude de la personne ne peut pas la changer. Les autres apps suivent le chemin décrit plus haut, sans
+changement.
 
-- **Sur chaque PR** vers la branche principale (ouverte, mise à jour, rouverte), depuis une branche du
-  dépôt lui-même (une PR venue d'un fork ne lance rien) : le webhook de la GitHub App arrive au
-  tableau, qui lance [Contrôler une PR](.github/workflows/controler.yml) pour un dépôt suivi (app
-  publiée, ou dépôt de `claude-murgat` que le serveur lit). Pour une app du socle, les contrôles
-  tournent sur le dernier commit, puis le workflow pose le statut **`socle / contrôles`** (en cours,
-  puis réussi, en échec, ou erreur s'ils ne sont pas allés au bout) et un commentaire sur la PR qui dit
-  quoi corriger, mis à jour à chaque poussée. Le Claude de la personne corrige jusqu'au vert, puis
-  fusionne (`gh pr merge --squash --delete-branch`) ; pour une autre app, le workflow ne poste rien.
-  Une app publiée comme app du socle dont la PR retire `.squelette/` reçoit un statut en échec qui
-  le dit. La run n'échoue que pour un souci de la plateforme (dépôt illisible, contrôles pas allés au
-  bout, statut ou commentaire non écrit), et `alertes.py` le dit dans support-dev.
-- **À la mise en ligne** (fusion d'une PR, ou bouton) : pas de commit
-  « Préparation pour la plateforme » (le socle fournit déjà `Dockerfile`, `deploy.json` et
-  `CLAUDE.md`). À la place, la porte refait les mêmes contrôles sur le commit à publier ; en échec,
-  rien n'est publié, et la raison va en commentaire sur la PR fusionnée :
-  ce qu'il faut corriger dans l'app, le dossier `.squelette/` qui manque, ou des contrôles pas allés
-  au bout (délai, souci de la plateforme), sans rien à corriger dans l'app.
-  La recherche de secrets et `verifier.sh` passent ensuite, comme pour toutes les apps.
+- **Avant la fusion** (« c'est prêt », branche `pret/<sujet>`) : `surveiller.py` lance
+  [Contrôler une app du socle](.github/workflows/controler.yml), qui fusionne la branche principale dans la
+  branche, en local seulement, et passe les contrôles. Vert : le workflow « Fusionner » prend la suite. Rouge,
+  ou conflit : rien n'est fusionné, `pret/<sujet>` est retirée, et un rapport part sur la branche
+  `controles/<sujet>` du dépôt privé (`ecrire_rapport.sh`), que Claude lit par git, corrige et renvoie. Le
+  gestionnaire n'est prévenu que si le même rapport est encore là 30 minutes après. Le passage n'échoue que
+  pour un souci de la plateforme (dépôt illisible, contrôles pas allés au bout, rapport non écrit) :
+  `alertes.py` le dit dans support-dev, et `surveiller.py` relance au bout de 45 minutes (10 si une autre
+  branche a été fusionnée entre-temps).
+- **À la mise en ligne** : pas de commit « Préparation pour la plateforme » (le socle fournit déjà
+  `Dockerfile`, `deploy.json` et `CLAUDE.md`). À la place, la porte refait les mêmes contrôles sur le commit à
+  publier, puis `verifier.sh` passe comme pour toutes les apps. En échec, rien n'est publié, et la raison va
+  sur `controles/_mise-en-ligne`, effacée à la mise en ligne suivante.
 
 Les contrôles viennent toujours du socle de ce dépôt, jamais de celui de l'app : `controler_socle.sh`
 (seul appel du socle) lance `socle/outillage/cadrage.py --porte --deploy`, puis
 `socle/outillage/controler.sh` (cadrage, statique, puis tests et exécution) ; code 1 : l'app est à
 corriger, code 3 : pas allés au bout pour une raison de la plateforme (socle invalide, docker, outils
-de CI). Le code de l'app ne tourne que dans des conteneurs, dans une étape sans secret ; les deux
-workflows n'ont qu'un job, et `APPS_TOKEN` n'est que dans l'environnement des étapes qui lisent l'app
-ou écrivent sur la PR. Rien ne passe par un artefact ni par une sortie de job, que ce dépôt public
-rendrait lisibles par tous. Les journaux de ces runs sont publics aussi : ils ne montrent que le nom et
-le verdict de chaque étape, et le nom des contrôles en échec. Le détail (chemins, extraits de code de
-l'app) ne va que dans le commentaire de la PR, sur le dépôt privé de l'app. Ce commentaire reprend les
-constats du socle (avec la phrase pour la personne), puis le résumé que `controler.sh` écrit pour chaque
-contrôle en échec (`SOCLE_RESUME`). Essais : `python3 -I essais/controler_socle.py`. CI du socle sur
-toute PR qui touche `socle/` ou `controler_socle.sh` : [CI du socle](.github/workflows/socle-ci.yml),
-mêmes jobs que celle du dépôt socle d'origine (tests, pièges et mutants en 8 tranches), et le témoin
-contrôlé par `controler_socle.sh` comme une PR d'app. `APPS_TOKEN` doit aussi pouvoir écrire les
-statuts de commit et les commentaires de PR des dépôts d'apps.
+de CI). Le code de l'app ne tourne que dans des conteneurs, dans une étape sans secret ; `APPS_TOKEN` n'est
+que dans l'environnement des étapes qui lisent le dépôt ou y écrivent le rapport, et `PROJETS_TOKEN` jamais
+dans la même tâche que ce code. Les journaux de ces passages sont publics : ils ne montrent que le verdict et
+le nom des contrôles en échec. Le détail (chemins, extraits de code) ne va que dans le rapport. Essais :
+`python3 -I essais/controler_socle.py`. CI du socle sur toute PR qui touche `socle/` ou
+`controler_socle.sh` : [CI du socle](.github/workflows/socle-ci.yml) (tests, pièges et mutants en 8 tranches,
+et le témoin contrôlé par `controler_socle.sh` comme une app).
 
 ## Connexion Keycloak dans une app
 
@@ -279,7 +271,7 @@ la mettre en pause là-bas). GMAO, ajoutée à la main avant (sans l'étiquette)
 
 Le serveur annonce dans le salon `support-dev` de MurgaChat (réservé aux admins) la première mise en
 ligne de chaque app (pas ses mises à jour), puis seulement les déploiements en échec, sur GitHub ou
-sur le serveur, et les contrôles d'une PR d'app du socle pas allés au bout (« Contrôler une PR » en
+sur le serveur, et les contrôles d'une app du socle pas allés au bout (« Contrôler une app du socle » en
 échec ; une app à corriger n'en est pas un), avec la raison exacte (ligne « Raison : » ; sur GitHub, l'annotation `::error::` posée
 par le workflow) et les liens du détail, du code et de la page du tableau (`plateforme/alertes.py`,
 à chaque synchronisation). La publication automatique arrêtée puis repartie est aussi annoncée, comme
@@ -404,9 +396,9 @@ Actions en écriture).
 - `CONSIGNE.md` : ce que le Claude d'une app écrit pour qu'elle s'installe (`Dockerfile`, `deploy.json`…).
 - `verifier.sh <dossier>` : construit l'app et la lance avec les contraintes du serveur.
 - `controler_socle.sh porte|pr <dossier> <dépôt> <rapport.md>` : contrôles du socle sur une app faite
-  avec le socle (voir « Apps faites avec le socle ») ; `socle/` : le socle de référence.
-- `catalogue/<app>.json` : une fiche par app publiée ; `plateforme/fiche_socle.py <dépôt>` dit si le
-  dépôt est publié comme app du socle (`"socle": true`).
+  avec le socle (voir « Apps faites avec le socle ») ; `socle/` : le socle de référence ;
+  `ecrire_rapport.sh` : leur rapport, dans le dépôt privé de l'app.
+- `catalogue/<app>.json` : une fiche par app publiée.
 - `plateforme/` : ce qui tourne sur la VM (Traefik, oauth2-proxy, script de publication, pare-feu).
 - `parefeu-exceptions` : les seules machines du réseau local qu'une app peut joindre, « app ip
   port » par ligne ; une app listée perd Internet, sauf les ports rouverts par une ligne

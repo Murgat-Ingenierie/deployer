@@ -37,12 +37,12 @@ GIT_SANS_EXECUTION = {
     "GIT_CONFIG_VALUE_1": "/dev/null",
 }
 PREVENIR = (
-    "Les contrôles de l'app {raison} La demande de fusion restera rouge tant que ce n'est pas "
+    "Les contrôles de l'app {raison} La plateforme refusera la mise en ligne tant que ce n'est pas "
     "réglé : demande à Claude de corriger, ou à un dev si cela se répète."
 )
 REMETTRE = (
     "Fichier du socle modifié (S03) : remets-le avec « make remettre fichier=<chemin> » ; les "
-    "contrôles de la plateforme refusent la demande de fusion tant qu'il diffère."
+    "contrôles de la plateforme refusent la mise en ligne tant qu'il diffère."
 )
 
 

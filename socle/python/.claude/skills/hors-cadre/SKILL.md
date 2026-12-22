@@ -43,6 +43,6 @@ Un fichier du socle modifié par erreur (constat S03) n'est pas hors cadre : rem
 `make remettre fichier=<chemin>`. Si la commande répond qu'il faut un dev, note la demande comme
 ci-dessus.
 
-Un contrôle de la plateforme rouge sur la demande de fusion se lit dans son commentaire
-(`gh pr view <n> --comments`) : corrige dans le cadre et repousse (skill `mettre-en-ligne`).
-Seul ce qui sort du cadre (point 1) attend un dev ; tu ne fusionnes pas une demande rouge.
+Un contrôle rouge de la plateforme se lit dans son rapport
+(`git show origin/controles/<sujet>:rapport.md`) : corrige dans le cadre et repousse (skill
+`mettre-en-ligne`). Seul ce qui sort du cadre (point 1) attend un dev.

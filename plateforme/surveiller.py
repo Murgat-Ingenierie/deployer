@@ -31,7 +31,8 @@
 # échec, la PR qui corrige la relance.
 #
 # Sans compte GitHub, le Claude d'une app ne peut ni ouvrir ni fusionner une PR : il pousse « pret/<sujet> » avec
-# la clé du dépôt, et le workflow « Fusionner » le fait pour lui, au nom de claude-murgat.
+# la clé du dépôt, et le workflow « Fusionner » le fait pour lui, au nom de claude-murgat. Pour une app du socle (la
+# description de son dépôt le dit), le workflow « Contrôler » passe d'abord.
 import base64, datetime, fcntl, glob, http.client, json, os, re, subprocess, sys, time, unicodedata, urllib.error, urllib.request
 from functools import cache
 
@@ -39,12 +40,15 @@ RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SECRETS, SUIVI = "/etc/deployer/secrets", "/var/lib/deployer/auto"
 DEPLOYEURS, NOMS = "/var/lib/deployer/deployeurs.json", "/var/lib/deployer/noms"  # projets ; noms déjà publiés (synchro.sh)
 LANCEMENTS = "/var/lib/deployer/lancements"  # <nom>.json : dernière mise en ligne automatique et son issue
-FUSIONS = "/var/lib/deployer/fusions"  # <nom>.json : branches « pret/… » confiées au workflow « Fusionner »
+FUSIONS = "/var/lib/deployer/fusions"  # <nom>.json : branches « pret/… » confiées à « Fusionner » ou « Contrôler », rapports « controles/… »
 VERROU = "/run/lock/deployer-surveiller.lock"  # synchro.sh et une demande du tableau en même temps
 API = "https://api.github.com"
 DEPOT_PLATEFORME = "Murgat-Ingenierie/deployer"
 PAGES_MAX = 10  # 1 000 commits d'écart au plus : au-delà, un administrateur regarde
 FUSION_MAX, FUSION_ESSAIS = 10 * 60, 2  # branche « pret/… » toujours là au-delà : fusion relancée, puis le gestionnaire est prévenu
+MARQUE_SOCLE = "Projet créé depuis le tableau de bord (socle)"  # description du dépôt d'une app du socle, posée par nouveau-projet.yml
+CONTROLE_MAX = 45 * 60  # la même attente pour une app du socle : ses contrôles, puis la fusion
+RAPPORT_MAX = 30 * 60  # rapport « controles/… » toujours là au-delà : le gestionnaire est prévenu
 DELAI_MAX = 45 * 60  # mise en ligne automatique sans issue au-delà : le gestionnaire est prévenu
 RELECTURES, PAUSE = 3, 10  # webhook : le commit de fusion relu jusqu'à 3 fois, 10 s d'écart
 ATTENTE_MAX = 60 * 60  # changements pas déclarés prêts depuis plus longtemps : le gestionnaire est prévenu, une fois
@@ -76,12 +80,12 @@ def lire_json(chemin):
 
 
 @cache  # une lecture par dépôt et par passage
-def references(depot, jeton):  # {"HEAD": dernier commit de la branche principale, "refs/heads/pret/…": …}, {} si illisible
+def references(depot, jeton):  # {"HEAD": dernier commit de la branche principale, "refs/heads/pret/…" et "controles/…"}, {} si illisible
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_COUNT": "0"}
     if jeton:
         entete = "Authorization: Basic " + base64.b64encode(f"x-access-token:{jeton}".encode()).decode()
         env.update({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.extraHeader", "GIT_CONFIG_VALUE_0": entete})
-    r = subprocess.run(["git", "ls-remote", f"https://github.com/{depot}.git", "HEAD", "refs/heads/pret/*"],
+    r = subprocess.run(["git", "ls-remote", f"https://github.com/{depot}.git", "HEAD", "refs/heads/pret/*", "refs/heads/controles/*"],
                        env=env, capture_output=True, text=True, timeout=30)
     refs = {ref: commit for commit, ref in (l.split("\t", 1) for l in r.stdout.splitlines() if "\t" in l)}
     if not refs:  # jeton expiré ou sans accès, GitHub injoignable : dit à chaque passage, sinon rien ne le montre
@@ -433,38 +437,62 @@ def suivre(fiche, jeton, jeton_actions=None, apps=None, insister=False):
         signaler_attente(fiche, suivi, note, apps)
 
 
+def app_du_socle(depot, jeton):  # d'après la description de son dépôt ; None si elle est illisible
+    code, infos = api(f"/repos/{depot}", jeton)
+    return infos.get("description") == MARQUE_SOCLE if code == 200 and isinstance(infos, dict) else None
+
+
 def fusionner(fiche, jeton, jeton_actions, apps):
     """Branches « pret/<sujet> » du dépôt : confiées au workflow « Fusionner », FUSION_ESSAIS fois par commit au plus
     (GitHub en panne, jeton pas encore posé). Une branche qui reste (conflit avec la branche principale, souvent) ou au
-    nom refusé est dite une fois au gestionnaire (chat injoignable : réessayé, 3 fois au plus)."""
+    nom refusé est dite une fois au gestionnaire (chat injoignable : réessayé, 3 fois au plus).
+    App du socle : confiées au workflow « Contrôler », qui fusionne si c'est vert. Sinon il les retire et laisse un
+    rapport, « controles/<sujet> », que Claude lit et corrige seul : il n'est dit au gestionnaire que s'il est encore là,
+    le même, RAPPORT_MAX après. Celui de la mise en ligne n'est jamais redit : suivre_lancement a déjà prévenu."""
     nom, refs = fiche["nom"], references(fiche["depot"], jeton)
     if not refs or not jeton_actions:
         return
     chemin, notes = f"{FUSIONS}/{nom}.json", {}
     deja = lire_json(chemin)
     for ref, commit in refs.items():
-        if not ref.startswith("refs/heads/pret/"):
-            continue
         branche = ref.removeprefix("refs/heads/")
+        if not branche.startswith(("pret/", "controles/")) or branche == "controles/_mise-en-ligne":
+            continue
         note = deja.get(branche) or {}
         if note.get("commit") != commit:
-            note = {"commit": commit}
+            note = {"commit": commit, "vu": time.time()}
         notes[branche] = note
-        permis = re.fullmatch(r"pret/[A-Za-z0-9._/-]{1,100}", branche)
-        if permis and time.time() - note.get("quand", 0) <= FUSION_MAX:
-            continue
+        permis = re.fullmatch(r"(pret|controles)/[A-Za-z0-9._/-]{1,100}", branche)
+        if permis and "socle" not in note:  # lu une fois par commit
+            socle = app_du_socle(fiche["depot"], jeton)
+            if socle is None:
+                print(f"{nom} : description du dépôt illisible, {branche} attend le passage suivant", flush=True)
+                continue
+            note = notes[branche] = {**note, "socle": socle}
+        rapport = branche.startswith("controles/")
+        if rapport:
+            corrigee = f"refs/heads/pret/{branche.removeprefix('controles/')}" in refs  # repoussée : contrôles en cours
+            if not permis or not note["socle"] or corrigee or time.time() - note["vu"] <= RAPPORT_MAX:
+                continue
         essais = note.get("essais", 0)
-        if permis and essais < FUSION_ESSAIS:
-            code, _ = api(f"/repos/{DEPOT_PLATEFORME}/actions/workflows/fusionner.yml/dispatches", jeton_actions,
+        # App du socle, et une autre branche fusionnée depuis le lancement : conflit probable, recontrôlée sans attendre
+        # (Claude n'en a la raison que par un rapport). Contrôles encore en cours : la relance attend leur fin.
+        depassee = essais == 1 and note.get("principale") != refs.get("HEAD")
+        if permis and not rapport and time.time() - note.get("quand", 0) <= (CONTROLE_MAX if note["socle"] and not depassee else FUSION_MAX):
+            continue
+        if permis and not rapport and essais < FUSION_ESSAIS:
+            workflow, suite = ("controler.yml", "contrôles lancés") if note["socle"] else ("fusionner.yml", "fusion lancée")
+            code, _ = api(f"/repos/{DEPOT_PLATEFORME}/actions/workflows/{workflow}/dispatches", jeton_actions,
                           {"ref": "main", "inputs": {"depot": fiche["depot"], "branche": branche, "commit": commit}})
             if code == 204:
-                notes[branche] = {**note, "essais": essais + 1, "quand": time.time()}
-                print(f"{nom} : {branche} prête, fusion lancée{' de nouveau' if essais else ''}", flush=True)
+                notes[branche] = {**note, "essais": essais + 1, "quand": time.time(), "principale": refs.get("HEAD")}
+                print(f"{nom} : {branche} prête, {suite}{' de nouveau' if essais else ''}", flush=True)
             else:
                 print(f"{nom} : fusion de {branche} refusée par GitHub ({code or 'injoignable'}), réessayée au passage suivant", flush=True)
         elif not note.get("prevenu"):
             gestionnaire = (apps.get(nom) or {}).get("gestionnaire")
-            phrase = (f"La branche {branche} n'a pas été fusionnée : mets-la à jour avec main (ajoute un commit vide s'il n'y a rien à reprendre) et renvoie-la."
+            phrase = (f"Lis le rapport de la branche {branche} et corrige." if rapport else
+                      f"La branche {branche} n'a pas été fusionnée : mets-la à jour avec main (ajoute un commit vide s'il n'y a rien à reprendre) et renvoie-la."
                       if permis else f"Le nom de la branche {branche} est refusé : renvoie-la sous un nom sans accent ni signe spécial, et supprime l'ancienne.")
             envois = note.get("envois", 0) + 1
             livre = prevenir(gestionnaire, f"Les derniers changements de {nom} n'ont pas pu être pris. Il suffit de dire à Claude, dans la "

@@ -204,7 +204,7 @@ PAGE_EN_COURS = Message(
 # Fichier « sensible » ([zones].sensibles) modifié : rien à ranger, le commit le nomme.
 FICHIER_SENSIBLE = Message(
     "Rien à ranger ni à déplacer : le fichier est à sa place ; les contrôles de la plateforme le "
-    "jugent sur la demande de fusion, et le message de commit dit ce qui change.",
+    "jugent avant la mise en ligne, et le message de commit dit ce qui change.",
     "Un fichier important de l'app a changé ; Claude le dit dans sa demande de mise en ligne.",
 )
 

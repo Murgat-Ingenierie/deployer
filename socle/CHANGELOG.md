@@ -5,42 +5,44 @@ Une section par version publiée. Les changements à venir s'écrivent sous « N
 
 ## Non publié
 
-- Mise en ligne par demande de fusion, de bout en bout par le Claude de l'app : quand la
-  personne dit que c'est prêt, il pousse sa branche, ouvre la PR, attend « socle / contrôles »
-  (`gh pr checks <n> --watch`), lit la raison d'un rouge (`gh pr view <n> --comments`), corrige
-  jusqu'au vert, puis fusionne (`gh pr merge <n> --squash --delete-branch`). Plus de clic du
-  gestionnaire, plus de commande « ! » à faire taper (skill `mettre-en-ligne`, consignes de
-  l'app et de l'amorce). Aucun statut au bout de 10 minutes, ou contrôles « pas allés au bout » :
-  Claude les relance par un commit vide (`git commit --allow-empty`, puis `git push`). La garde
-  de l'amorce admet `sleep <durée>`, que ses consignes demandent pour attendre les contrôles.
-- Contrôles lancés par le deployer, avec le socle de son dépôt (dossier `socle/`), sur chaque PR
-  puis sur le commit fusionné : les apps n'ont plus aucun workflow. Retirés : le workflow
+- Mise en ligne sans compte GitHub ni gh : quand la personne dit que c'est prêt, le Claude de
+  l'app pousse `git push origin HEAD:pret/<sujet>` ; la plateforme contrôle, puis fusionne, ou
+  écrit un rapport sur la branche `controles/<sujet>`, qu'il lit et corrige (skill
+  `mettre-en-ligne`). Échec après la fusion : rapport sur `controles/_mise-en-ligne`. Plus de
+  clic du gestionnaire, plus de commande « ! » à faire taper. L'amorce, que « Nouveau projet » ne
+  pose plus, garde ses consignes par demande de fusion ; sa garde admet `sleep <durée>`.
+- App « du socle » : reconnue à la description de son dépôt GitHub, plus à `.squelette/`.
+- Consignes de l'app : besoin écrit dans `docs/besoin.md`, et accepté par la personne, avant de
+  coder ; accès de 30 jours fini, la phrase à dire et la ligne à suivre.
+- `uv.lock` fourni avec le squelette, au nom de l'app (`python/uv.lock`, jamais écrasé dans une
+  app), et versionné pour le témoin : une app neuve n'a plus à lancer `make verrou`.
+- Contrôles lancés par le deployer, avec le socle de son dépôt (dossier `socle/`), sur chaque
+  branche prête puis sur le commit fusionné : les apps n'ont plus aucun workflow. Retirés : le workflow
   réutilisable, la porte d'organisation, l'action `outils`, l'appelant des apps et de l'amorce,
   dependabot, et l'option `--organisation` de `publier.py`. `cadrage.py --porte` compare
   maintenant la zone socle de l'app au socle donné (S03) ; C05 refuse tout
   `.github/workflows` ; C02 n'admet que la version du socle qui contrôle. `controler.sh` écrit,
-  avec `SOCLE_RESUME`, le résumé Markdown des échecs à poster sur la PR (`outillage/resume.py`).
+  avec `SOCLE_RESUME`, le résumé Markdown des échecs pour le rapport (`outillage/resume.py`).
   Une app posée retire ses anciens fichiers par `poser_socle.py --mise-a-jour`.
-- Garde : `git push` seul admis hors de `main` (`push.default` simple ou current) ; de gh,
-  `pr create|view|list|status|checks|diff|comment`, `pr merge --squash [--delete-branch]`,
-  `repo view`, `auth status` ; tout autre gh refusé (`api`, `repo delete`, `secret`, `workflow`,
-  `release`, `run`…). Claude supprime lui-même (`rm`) un fichier de consignes ou un lien
+- Garde : `git push` seul admis hors de `main` (`push.default` simple ou current), et
+  `git push origin --delete <branche>`, hors de `main` ; gh refusé en entier. Admis pour l'accès
+  de 30 jours : `core.sshCommand` à la valeur exacte que pose la plateforme, et les lignes exactes
+  de `relier.txt`. Les hooks lisent leur entrée en UTF-8 (sous Windows, un guillemet courbe
+  mettait la garde en panne). Claude supprime lui-même (`rm`) un fichier de consignes ou un lien
   signalé hors de sa place. Une panne de la garde laisse passer l'action en prévenant la
   personne ; un refus reste un refus.
 - Garde, après relecture : `git push` seul refusé dès qu'un réglage que git suit avant
   `push.default` est posé (`remote.<d>.push`, `remote.<d>.mirror`, `branch.<b>.pushRemote`,
-  `remote.pushDefault`, configuration globale comprise) ; `gh pr ready` admis (gh ne fusionne
-  pas une PR en brouillon) ; un chemin signalé avec une espace se supprime entre apostrophes ou
+  `remote.pushDefault`, configuration globale comprise) ; un chemin signalé avec une espace se supprime entre apostrophes ou
   guillemets ; une app trop grosse pour être parcourue (plus de 200 000 entrées) laisse Claude
-  vider `.cache` et `.venv`, comme le message le dit. Contrôles toujours « en cours » au bout de
-  45 minutes : relancés comme ceux qui ne sont pas allés au bout. Le gabarit `docs/besoin.md`
+  vider `.cache` et `.venv`, comme le message le dit. Le gabarit `docs/besoin.md`
   de l'amorce note les rôles par fonction, sans nom ni e-mail (demandés pour `app/acces.py`).
 - Aucun réglage de poste supposé : bloc `sandbox` et `onFailure` retirés des réglages de l'app
   et de l'amorce ; `docs/sessions-claude.md` ne demande plus de réglages gérés ni de compte
   dédié ; `make remettre` demande un dev si le poste refuse l'écriture.
 - Rôles tenus dans l'app : `app/acces.py` liste, par e-mail, les personnes de chaque rôle
   (`Role("…", personnes=("paul@…",))`) et les admins de l'app (`roles(admins=(…), …)`) ; un
-  changement passe par une PR. Keycloak ne donne plus que l'e-mail et l'admin de la plateforme
+  changement se met en ligne comme le reste du code. Keycloak ne donne plus que l'e-mail et l'admin de la plateforme
   (`role:<ROLE_ADMIN>`) : `role:app-<nom>:<rôle>` et `aussi=` sont retirés. Adresses vérifiées
   à l'import et par S19 (adresse entière, une fois, en tuple écrit en clair). Les tests donnent
   les rôles par `connecte()`, pris seulement en essais. `make essayer` refuse `roles=` : les

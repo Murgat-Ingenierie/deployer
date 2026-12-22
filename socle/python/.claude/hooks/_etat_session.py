@@ -5,7 +5,8 @@ Ce que ni git status ni la CI ne voient, parce que rien n'est versionné :
   disableAllHooks, hooks, env...) ;
 - un crochet actif dans .git/hooks (il s'exécute à chaque commit, sans protection) ;
 - une configuration git locale qui fait exécuter un programme (core.fsmonitor, core.hooksPath,
-  filtres, core.sshCommand, include...) : seule une liste de réglages sûrs est admise ;
+  filtres, core.sshCommand, include...) : seule une liste de réglages sûrs est admise, avec la
+  clé du projet (core.sshCommand, à la valeur exacte que pose la plateforme) ;
 - un détour de git : .git/objects/info/alternates (objets lus ailleurs), une définition de
   distant à l'ancienne dans .git/remotes/ ou .git/branches/ (git push origin partirait vers le
   dépôt qu'elle nomme, dont les crochets tournent sur le poste), et, dans un .git ordinaire,
@@ -69,6 +70,12 @@ CONFIG_SURE = re.compile(
     r"|fetch\.(prune|prunetags)|gc\.[a-z]+|index\.[a-z]+|feature\.[a-z]+"
     r"|lfs\.repositoryformatversion",
     re.DOTALL,
+)
+# Clé de ce seul dépôt, posée en reliant Claude au projet (relier.txt de la plateforme) : entrée
+# « clé, saut de ligne, valeur » de git config -z, cette valeur exacte et aucune autre.
+CLE_DU_PROJET = re.compile(
+    r"core\.sshcommand\nssh -i ~/\.ssh/murgat-[a-z0-9-]+ -o IdentitiesOnly=yes"
+    r" -o StrictHostKeyChecking=accept-new"
 )
 SI_PAS_VOUS = "Si vous ne l'avez pas fait vous-même, prévenez un dev."
 REGLAGES = (
@@ -196,8 +203,9 @@ def config_git(dossiers: list[Path]) -> list[str]:
                 return [CONFIG_ILLISIBLE.format(detail=type(erreur).__name__)]
             if resultat.returncode != 0:
                 return [CONFIG_ILLISIBLE.format(detail=resultat.stderr.strip()[:200])]
-            entrees = (entree.split("\n", 1)[0] for entree in resultat.stdout.split("\0"))
-            cles += [cle for cle in entrees if cle and not CONFIG_SURE.fullmatch(cle.lower())]
+            entrees = (e for e in resultat.stdout.split("\0") if not CLE_DU_PROJET.fullmatch(e))
+            noms = (entree.split("\n", 1)[0] for entree in entrees)
+            cles += [cle for cle in noms if cle and not CONFIG_SURE.fullmatch(cle.lower())]
     return [CONFIG.format(cles=", ".join(sorted(set(cles))))] if cles else []
 
 

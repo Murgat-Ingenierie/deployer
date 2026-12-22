@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Contrôles du socle sur une app faite avec le socle (dossier .squelette/ à sa racine), avec le socle de
-# ce dépôt (socle/), jamais celui de l'app. Seul endroit qui appelle les contrôles du socle : la porte
-# avant la mise en ligne (deployer.yml) et les contrôles d'une PR (controler.yml) passent par ici.
+# Contrôles du socle sur une app faite avec le socle, avec le socle de ce dépôt (socle/), jamais celui de
+# l'app. Seul endroit qui appelle les contrôles du socle : ceux d'avant la fusion (controler.yml) et la
+# porte avant la mise en ligne (deployer.yml) passent par ici.
 # Dans l'ordre : socle/outillage/cadrage.py --porte --deploy, puis socle/outillage/controler.sh cadrage
 # et statique ; tests et execution ensuite, seulement si tout cela passe (comme dans la CI du socle).
 # Le code de l'app ne s'exécute que dans des conteneurs (docker, étapes tests et execution) : aucun
 # secret ne doit se trouver dans l'environnement.
 # Usage : controler_socle.sh porte|pr <dossier-de-l-app> <dépôt propriétaire/nom> <rapport.md>
-#   porte : mise en ligne (un dépôt encore à l'état d'amorce, sans code, est refusé) ; pr : une PR.
+#   porte : mise en ligne (un dépôt encore à l'état d'amorce, sans code, est refusé) ; pr : avant la fusion.
 # Le rapport (Markdown) dit ce qui ne va pas et où : les constats du socle (format texte, une ligne
 # chacun, avec la phrase pour la personne), puis le résumé que controler.sh écrit pour chaque contrôle
 # en échec (SOCLE_RESUME, un fichier par étape, fait par socle/outillage/resume.py). Ce qui vient de

@@ -1,15 +1,16 @@
 # « Nouveau projet », sans GitHub ni serveur : python3 -I essais/nouveau_projet.py.
 # 1. Les scripts des workflows, joués avec un faux gh : nouveau-projet.yml (dépôt absent, déjà créé, déjà pris, renommé,
-#    jeton sans les droits), cles.yml (clé posée, remplacée, expirée) et fusionner.yml (PR ouverte, reprise, pas prête à
-#    fusionner, conflit) ; aucun ${{ }} dedans, actions épinglées.
-# 2. tableau.py : POST /projet (nom, noms pris, lien pour un projet à soi), projet noté une fois le dépôt créé, lien d'un
-#    Claude (/claude/… : marche à suivre, clé posée une seule fois), PR fusionnée d'un projet à vérifier, « Déployer »
-#    réservé à son créateur, /etat.json ne montre que ses propres projets.
+#    jeton sans les droits ; avec le socle, poussé par le vrai git vers un dépôt local, ou sans), cles.yml (clé posée,
+#    remplacée, expirée) et fusionner.yml (PR ouverte, reprise, pas prête à fusionner, conflit) ; aucun ${{ }} dedans,
+#    actions épinglées. relier.txt, suivi à la lettre dans le dossier d'une app du socle, sous sa garde.
+# 2. tableau.py : POST /projet (nom, app déjà faite ou non, noms pris, lien pour un projet à soi), projet noté une fois le
+#    dépôt créé, lien d'un Claude (/claude/… : marche à suivre, clé posée une seule fois), PR fusionnée d'un projet à
+#    vérifier, PR ouverte sans effet, « Déployer » réservé à son créateur, /etat.json ne montre que ses propres projets.
 # 3. demandes.py, etat.py et surveiller.py : à qui est le projet, qui peut ouvrir l'app, première PR fusionnée
 #    mise en ligne une seule fois, app supprimée jamais republiée.
 # 4. nom_du_depot.py : une nouvelle app porte le nom de son dépôt.
 # Sortie 1 s'il y a un écart.
-import ast, base64, contextlib, datetime, hashlib, hmac, http.client, importlib.util, io, itertools, json, os, queue, re, subprocess, sys, tempfile, threading, time, urllib.error
+import ast, base64, contextlib, datetime, hashlib, hmac, http.client, importlib.util, io, itertools, json, os, queue, re, shutil, subprocess, sys, tempfile, threading, time, urllib.error
 from http.server import ThreadingHTTPServer
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -67,31 +68,46 @@ elif a[0].startswith("repos/") and "--jq" in a:
 '''
 
 
+# Le vrai git, qui trouve https://github.com/ dans un dossier local (.gitconfig) ; note ses push et refuse les GIT_REFUS premiers.
+FAUX_GIT = r'''#!/bin/bash
+for a in "$@"; do
+  [ "$a" = push ] || continue
+  echo "$GIT_CONFIG_KEY_0: $GIT_CONFIG_VALUE_0 | $*" >>"$GIT_PUSH"
+  [ "$(wc -l <"$GIT_PUSH")" -gt "${GIT_REFUS:-0}" ] || { echo "remote: Repository not found." >&2; exit 128; }
+done
+exec /usr/bin/git "$@"
+'''
 CLE = "ssh-ed25519 " + "A" * 68
+JETON = "jeton-secret"
+JETON_GIT = base64.b64encode(f"x-access-token:{JETON}".encode()).decode()
 
 
-def creer(nom="mon-app", catalogue=(), etape="Créer le dépôt", autres={}, **scenario):
-    """(code, appels qui écrivent, sortie) du script du workflow."""
+def creer(nom="mon-app", catalogue=(), etape="Créer le dépôt", autres={}, github="/absent", **scenario):
+    """(code, appels qui écrivent, sortie) du script du workflow. github : dossier des dépôts où git pousse."""
     with tempfile.TemporaryDirectory() as d:
         for sous in ("bin", "ws/catalogue", "tmp"):
             os.makedirs(f"{d}/{sous}")
-        for source in ("plateforme", "CONSIGNE.md"):
+        for source in ("plateforme", "CONSIGNE.md", "socle"):
             os.symlink(os.path.join(RACINE, source), f"{d}/ws/{source}")
         for app in catalogue:
             open(f"{d}/ws/catalogue/{app}.json", "w").write("{}")
-        open(f"{d}/bin/gh", "w").write(FAUX_GH)
-        os.chmod(f"{d}/bin/gh", 0o755)
+        for outil, texte in (("gh", FAUX_GH), ("git", FAUX_GIT)):
+            open(f"{d}/bin/{outil}", "w").write(texte)
+            os.chmod(f"{d}/bin/{outil}", 0o755)
+        open(f"{d}/.gitconfig", "w").write(f'[url "file://{github}/"]\n\tinsteadOf = https://github.com/\n')
         env = {"PATH": f"{d}/bin:/usr/bin:/bin", "HOME": d, "RUNNER_TEMP": f"{d}/tmp", "GITHUB_STEP_SUMMARY": f"{d}/resume", "LC_ALL": "C.UTF-8",
-               "NOM": nom, **autres, "GH_TOKEN": "x", "GH_SCENARIO": json.dumps(scenario), "GH_APPELS": f"{d}/appels"}
+               "NOM": nom, "SOCLE": "non", "PAUSE": "0", "GIT_PUSH": f"{github}/push", **autres, "GH_TOKEN": JETON, "GH_SCENARIO": json.dumps(scenario), "GH_APPELS": f"{d}/appels"}
         r = subprocess.run(["bash", "-e", "-c", SCRIPTS[etape]], cwd=f"{d}/ws", env=env, capture_output=True, text=True, timeout=60)
         appels = open(f"{d}/appels", encoding="utf-8").read().splitlines() if os.path.exists(f"{d}/appels") else []
+        restes = [c for dossier, _, fichiers in os.walk(d) for c in (f"{dossier}/{f}" for f in fichiers) if any(x.encode() in open(c, "rb").read() for x in (JETON, JETON_GIT))]
+        verifier(f"{etape} : le jeton n'est ni sur le disque ni dans le journal", (restes, JETON in r.stdout + r.stderr, JETON_GIT in r.stdout + r.stderr), ([], False, False))
         return r.returncode, [a for a in appels if a.startswith(("user/repos ", "-X")) or " -f " in a], r.stdout + r.stderr
 
 
 MARQUE = "Projet créé depuis le tableau de bord"
 CREE = f"user/repos -f name=mon-app -f description={MARQUE} -F private=true"
 code, ecritures, _ = creer()
-verifier("nouveau : dépôt privé créé", (code, ecritures[0], len(ecritures)), (0, CREE, 2))
+verifier("app déjà faite : dépôt privé créé", (code, ecritures[0], len(ecritures)), (0, CREE, 2))
 ecrit = re.fullmatch(r"-X PUT repos/claude-murgat/mon-app/contents/CLAUDE\.md -f message=.+ -f content=(\S+)", ecritures[1])
 consignes = base64.b64decode(ecrit[1]).decode() if ecrit else ""
 verifier("premier commit : les consignes, au nom du projet, avec la ligne « Mise à jour » de CONSIGNE.md",
@@ -104,6 +120,99 @@ for titre, scenario in (("dépôt fait à la main", {"depot": "claude-murgat/mon
                         ("nom invalide", {"nom": "Mon App"}), ("nom qui finit par un tiret", {"nom": "mon-app-"})):
     code, ecritures, sortie = creer(**scenario)
     verifier(f"{titre} : refusé, rien d'écrit, raison dite", (code, ecritures, "::error::" in sortie), (1, [], True))
+
+# Avec le socle : un seul commit, poussé par git, qui contient tout le socle et rien d'autre.
+MARQUE_SOCLE = f"{MARQUE} (socle)"
+CREE_SOCLE = CREE.replace(MARQUE, MARQUE_SOCLE)
+ENTETE = f"http.https://github.com/.extraheader: AUTHORIZATION: basic {JETON_GIT} | "
+
+
+def git(*args):
+    return subprocess.run(["/usr/bin/git", *args], capture_output=True, text=True, timeout=60).stdout.splitlines()
+
+
+def lire_arbre(dossier):  # {chemin: (exécutable, contenu)} de tous les fichiers, hors .git
+    fichiers = [os.path.join(d, f) for d, _, noms in os.walk(dossier) if ".git" not in os.path.relpath(d, dossier).split("/") for f in noms]
+    return {os.path.relpath(f, dossier): (os.access(f, os.X_OK), open(f, "rb").read()) for f in fichiers}
+
+
+with tempfile.TemporaryDirectory() as g:
+    subprocess.run([sys.executable, "-I", os.path.join(RACINE, "socle/scripts/poser_socle.py"), "--stack", "python", "--app", f"{g}/pose", "--nom", "mon-app"], check=True, capture_output=True, timeout=60)
+    POSE = lire_arbre(f"{g}/pose")
+
+    def avec_socle(titre, refus=0, neuf=True, **scenario):
+        """(code, appels gh qui écrivent, push de git, commits par branche du dépôt, sortie) ; neuf : dépôt encore vide."""
+        depot = f"{g}/claude-murgat/mon-app.git"
+        if neuf:
+            shutil.rmtree(depot, ignore_errors=True)
+            git("init", "-q", "--bare", "-b", "main", depot)
+        open(f"{g}/push", "w").close()
+        code, ecritures, sortie = creer(github=g, autres={"SOCLE": "oui", "GIT_REFUS": str(refus)}, **scenario)
+        pushs = open(f"{g}/push").read().splitlines()
+        verifier(f"socle, {titre} : jeton donné à git par l'environnement, main seule, jamais forcée",
+                 [p for p in pushs if not (p.startswith(ENTETE) and p.endswith("/app push -q https://github.com/claude-murgat/mon-app.git main"))], [])
+        return code, ecritures, len(pushs), {b: len(git("-C", depot, "rev-list", b)) for b in git("-C", depot, "for-each-ref", "--format=%(refname)")}, sortie
+
+    def pousse():  # ce que contient main
+        shutil.rmtree(f"{g}/copie", ignore_errors=True)
+        git("clone", "-q", f"{g}/claude-murgat/mon-app.git", f"{g}/copie")
+        return lire_arbre(f"{g}/copie")
+
+    UN_COMMIT = {"refs/heads/main": 1}
+    verifier("socle, nouveau : dépôt privé marqué « (socle) », un seul commit sur main", avec_socle("nouveau")[:4], (0, [CREE_SOCLE], 1, UN_COMMIT))
+    verifier("socle, nouveau : tout le socle, et rien d'autre", ([c for c in {**POSE, **pousse()} if POSE.get(c) != pousse().get(c)], len(POSE) > 100), ([], True))
+    verifier("socle, nouveau : au nom du projet, verrou compris, sans workflow", (json.loads(POSE["deploy.json"][1])["nom"], b'\nname = "mon-app"\n' in POSE.get("uv.lock", (0, b""))[1],
+             ".squelette/manifeste.json" in POSE, [c for c in POSE if c.startswith(".github/")]), ("mon-app", True, True, []))
+    verifier("socle, commit au nom de claude-murgat", git("-C", f"{g}/copie", "log", "--format=%an %cn %s"), ["claude-murgat claude-murgat Code de départ de la plateforme"])
+    DEJA = {"depot": f"claude-murgat/mon-app {MARQUE_SOCLE}"}
+    verifier("socle, déjà créé : rien à refaire", avec_socle("déjà créé", neuf=False, consignes=True, **DEJA)[:4], (0, [], 0, UN_COMMIT))
+    verifier("socle, dépôt pas encore visible : poussé au second essai", avec_socle("second essai", refus=1)[:4], (0, [CREE_SOCLE], 2, UN_COMMIT))
+    code, ecritures, pushs, branches, sortie = avec_socle("push refusé", refus=9)
+    verifier("socle, push refusé : dit, avec le droit qui manque", (code, ecritures, pushs, branches, "::error::Dépôt claude-murgat/mon-app créé" in sortie, "Contents" in sortie), (1, [CREE_SOCLE], 2, {}, True, True))
+    verifier("socle, relancé après cette panne : terminé", (avec_socle("reprise", neuf=False, **DEJA)[:4], pousse() == POSE), ((0, [], 1, UN_COMMIT), True))
+
+    # relier.txt, suivi à la lettre sur un ordinateur neuf. Dès « git switch main », la garde du socle est là : elle admet la suite.
+    MARCHE, poste, dossier = lire("plateforme/tableau/relier.txt").replace("{{NOM}}", "mon-app"), f"{g}/poste", f"{g}/poste/mon-app"
+    os.makedirs(dossier)
+    open(f"{poste}/.gitconfig", "w").write(f'[url "file://{g}/"]\n\tinsteadOf = ssh://git@ssh.github.com:443/\n')
+
+    def suivre_marche(commande, garde=True, **remplace):
+        """(code, sortie) d'une commande de relier.txt, si la garde l'admet ; remplace : ses <mots entre chevrons>."""
+        if commande not in MARCHE:
+            return None, "absente de relier.txt"
+        for mot, valeur in remplace.items():
+            commande = commande.replace(f"<{mot.replace('_', ' ')}>", valeur)
+        lancer = lambda args, entree="": subprocess.run(args, cwd=dossier, input=entree, env={"PATH": "/usr/bin:/bin", "HOME": poste, "LC_ALL": "C.UTF-8"}, capture_output=True, text=True, timeout=60)  # noqa: E731
+        appel = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": commande}, "cwd": dossier}
+        if garde and (refus := lancer([sys.executable, "-I", "-B", ".claude/hooks/garde.py"], json.dumps(appel))).returncode:
+            return "refusée", refus.stderr
+        fait = lancer(["bash", "-c", commande.replace("sleep 60", "sleep 0")])
+        return fait.returncode, fait.stdout.strip()
+
+    suivre_marche(re.search(r"\n\n(   git init .*?)\n\n", MARCHE, re.S)[1], garde=False)
+    verifier("relier.txt, app du socle : reconnue avant de poser ses fichiers", (suivre_marche("git ls-tree --name-only origin/main .squelette", garde=False), os.listdir(dossier)), ((0, ".squelette"), [".git"]))
+    verifier("relier.txt : placé sur une branche neuve", (suivre_marche("git switch main", garde=False)[0], suivre_marche("git switch -c premiere-version")[0]), (0, 0))
+    os.makedirs(f"{dossier}/docs", exist_ok=True)
+    open(f"{dossier}/docs/besoin.md", "w").write("# Besoin\n")
+    verifier("relier.txt : besoin envoyé sur sa branche, puis « c'est prêt »", (suivre_marche('git add <ce fichier> && git commit -m "Besoin" && git push -u origin <ta branche>', ce_fichier="docs/besoin.md", ta_branche="premiere-version")[0],
+             suivre_marche("git push origin HEAD:pret/<sujet>", sujet="premiere-version")[0], git("-C", f"{g}/claude-murgat/mon-app.git", "for-each-ref", "--format=%(refname:short)")),
+             (0, 0, ["main", "premiere-version", "pret/premiere-version"]))
+    verifier("relier.txt : dossier déjà relié, accès redonné ; l'étape 3 y serait refusée, d'où « saute-les »",
+             [suivre_marche(c)[0] for c in ("sleep 60 && git fetch --prune origin", "git branch -r", "git switch main", "git pull", "git init -b main")], [0] * 4 + ["refusée"])
+    for b in ("premiere-version", "pret/premiere-version"):
+        git("-C", f"{g}/claude-murgat/mon-app.git", "branch", "-D", b)
+
+    git("-C", f"{g}/copie", "-c", "user.name=x", "-c", "user.email=x@exemple.fr", "commit", "-q", "--allow-empty", "-m", "Travail")
+    git("-C", f"{g}/copie", "push", "-q", "origin", "main")
+    verifier("socle, main déjà avancée mais GitHub la dit vide : jamais écrasée", avec_socle("main avancée", neuf=False, **DEJA)[:4], (1, [], 2, {"refs/heads/main": 2}))
+    for titre, depot, passer in (("dépôt sans socle, demandé avec", MARQUE, lambda **s: avec_socle("autre choix", **s)), ("dépôt du socle, demandé sans", MARQUE_SOCLE, creer)):
+        code, ecritures, *_, sortie = passer(depot=f"claude-murgat/mon-app {depot}")
+        verifier(f"{titre} : refusé, rien d'écrit, raison dite", (code, ecritures, "J'ai déjà une app" in sortie), (1, [], True))
+    for titre, scenario in (("dépôt fait à la main", {"depot": "claude-murgat/mon-app "}), ("dépôt qui imite la marque", {"depot": f"claude-murgat/mon-app {MARQUE_SOCLE}."}),
+                            ("dépôt renommé", {"depot": f"claude-murgat/nouveau-nom {MARQUE_SOCLE}"}), ("GitHub en panne", {"panne": True})):
+        verifier(f"socle, {titre} : refusé, rien d'écrit", avec_socle(titre, **scenario)[:4], (1, [], 0, {}))
+verifier("marque « (socle) » : la même partout", [f for f in (".github/workflows/nouveau-projet.yml", ".github/workflows/controler.yml", ".github/workflows/deployer.yml", "plateforme/surveiller.py") if f'"{MARQUE_SOCLE}"' not in lire(f)], [])
+verifier("workflow : le socle par défaut", re.search(r"^      socle:\n.*\n        type: choice\n        options: \[oui, non\]\n        default: oui$", WORKFLOWS["nouveau-projet"], re.M) is not None, True)
 verifier("chaque job qui lit le jeton passe par l'environnement « projets »", RESERVE, {"nouveau-projet": (1, 1), "fusionner": (1, 1), "cles": (2, 2)})
 verifier("jeton sans les droits : lequel, et quel droit", ("PROJETS_TOKEN" in creer(refus="user/repos")[2], "Administration" in creer(refus="user/repos")[2]), (True, True))
 
@@ -180,7 +289,7 @@ def demander(corps, email=MOI, lances_ici=(), crees=(), **change):
     """(code, workflows lancés, demandes déposées) de POST /projet."""
     courant.clear(), courant.update({**etat, **change}), deposes.clear(), lances.clear(), notes.clear()
     t.PROJETS_LANCES.clear(), t.PROJETS_LANCES.update(lances_ici), t.PROJETS_CREES.clear(), t.PROJETS_CREES.update(crees), t.LIENS.clear()
-    code, reponse[0] = appeler("POST", "/projet", json.dumps(corps), {"X-Tableau": "1", **({"X-Auth-Request-Email": email} if email else {})})
+    code, reponse[0] = appeler("POST", "/projet", json.dumps({"deja_faite": False, **corps}), {"X-Tableau": "1", **({"X-Auth-Request-Email": email} if email else {})})
     return code, list(lances), list(deposes)
 
 
@@ -188,10 +297,15 @@ reponse = [None]
 for titre, nom, change in (("lancé", "mon-app", {}), ("dépôt fait à la main : au workflow de refuser", "chantier", {}), ("redemandé avant la fin", "neuf", {"lances_ici": {"claude-murgat/neuf": MOI}})):
     code, lancements, demandes = demander({"nom": nom}, **change)
     reference = lancements[0][1].pop("reference") if lancements else ""
-    verifier(f"projet, {titre}", (code, lancements, demandes, "lien" in reponse[0], t.LIENS), (202, [("nouveau-projet.yml", {"nom": nom})], [], False, {}))
+    verifier(f"projet, {titre}", (code, lancements, demandes, "lien" in reponse[0], t.LIENS), (202, [("nouveau-projet.yml", {"nom": nom, "socle": "oui"})], [], False, {}))
     verifier(f"projet, {titre} : suivi par sa référence", (reponse[0].get("suivi"), [n[:3] for n in notes]), (f"{nom} {reference}", [(nom, MOI, reference)]))
 for titre, nom, change in (("son projet", "a-moi", {}), ("une app qu'elle gère", "geree", {}), ("projet créé à l'instant", "neuf", {"lances_ici": {"claude-murgat/neuf": MOI}, "crees": ["claude-murgat/neuf"]})):
     verifier(f"lien, {titre} : donné tout de suite", (demander({"nom": nom}, **change), bool(re.fullmatch(rf"https://tableau\.exemple\.fr/claude/{nom}/[\w-]{{32}}", reponse[0].get("lien", "")))), ((200, [], []), True))
+verifier("app déjà faite : dépôt sans le socle", (demander({"nom": "mon-app", "deja_faite": True})[0], lances[0][1]["socle"]), (202, "non"))
+for faux in (None, "oui", "false", 0, 1, []):
+    verifier(f"app déjà faite, réponse {faux!r} : refusée, ni dépôt ni lien", [(demander({"nom": n, "deja_faite": faux}), t.LIENS) for n in ("mon-app", "a-moi")], [((400, [], []), {})] * 2)
+verifier("sans dire si l'app est déjà faite (page d'avant) : dit de recharger", (appeler("POST", "/projet", '{"nom": "mon-app"}', {"X-Tableau": "1", "X-Auth-Request-Email": MOI}), lances),
+         ((400, {"erreur": "demande incomplète : recharger la page"}), []))
 t.ADMINS.add("admin@exemple.fr")
 verifier("lien, app de quelqu'un, demandé par un administrateur : donné", (demander({"nom": "deployee"}, email="admin@exemple.fr"), "lien" in reponse[0]), ((200, [], []), True))
 for titre, code, corps, change in (
@@ -210,7 +324,7 @@ for titre, code, corps, change in (
 courant.clear(), courant.update(etat), t.PROJETS_LANCES.clear()
 vrai_lancer, t.Tableau.lancer = t.Tableau.lancer, lambda self, workflow, inputs: time.sleep(.3)
 codes = []
-fils = [threading.Thread(target=lambda e=e: codes.append(appeler("POST", "/projet", '{"nom": "test"}', {"X-Tableau": "1", "X-Auth-Request-Email": e})[0])) for e in (MOI, AUTRE)]
+fils = [threading.Thread(target=lambda e=e: codes.append(appeler("POST", "/projet", '{"nom": "test", "deja_faite": false}', {"X-Tableau": "1", "X-Auth-Request-Email": e})[0])) for e in (MOI, AUTRE)]
 [f.start() for f in fils], [f.join() for f in fils]
 verifier("même nom au même instant : une seule personne l'obtient", sorted(codes), [202, 409])
 t.Tableau.lancer = vrai_lancer
@@ -228,12 +342,12 @@ verifier("questions : les mêmes dans la page et le tableau, même longueur", (r
          (list(t.QUESTIONS), [str(t.MAX_REPONSE)]))
 BESOIN = {"but": "Suivre l'aliment\n{{LIEN}} \x1b[31mrouge\r\n\nstock bas", "qui": "", "donnees": "é" * t.MAX_REPONSE}
 code, lancements, _ = demander({"nom": "mon-app", "besoin": BESOIN})
-verifier("besoin, projet à créer : pas envoyé à GitHub", (code, sorted(lancements[0][1])), (202, ["nom", "reference"]))
+verifier("besoin, projet à créer : pas envoyé à GitHub", (code, sorted(lancements[0][1])), (202, ["nom", "reference", "socle"]))
 demander({"nom": "a-moi", "besoin": BESOIN})
 marche = appeler("GET", reponse[0]["lien"].removeprefix("https://tableau.exemple.fr"))[1]
 CITE = "   Ce que doit faire l'app :\n   > Suivre l'aliment\n   > {{LIEN}}  [31mrouge\n   >\n   > stock bas\n   Qui s'en sert, et qui a des droits en plus :\n   > (pas de réponse)\n   Les données :\n   > é"
 verifier("besoin : cité tel quel, sans caractère de contrôle, question sans réponse dite", (CITE in marche, "\x1b" in marche, "\r" in marche), (True, False, False))
-redemander = lambda corps: appeler("GET", appeler("POST", "/projet", json.dumps(corps), {"X-Tableau": "1", "X-Auth-Request-Email": MOI})[1]["lien"].removeprefix("https://tableau.exemple.fr"))[1]  # noqa: E731
+redemander = lambda corps: appeler("GET", appeler("POST", "/projet", json.dumps({"deja_faite": False, **corps}), {"X-Tableau": "1", "X-Auth-Request-Email": MOI})[1]["lien"].removeprefix("https://tableau.exemple.fr"))[1]  # noqa: E731
 verifier("lien redemandé d'un autre appareil, sans les réponses : elles suivent ; d'autres réponses les remplacent ; pas celles d'un autre projet",
          (CITE in redemander({"nom": "a-moi"}), CITE in redemander({"nom": "geree"}), CITE in redemander({"nom": "a-moi", "besoin": {"but": "Autre"}})), (True, False, False))
 for titre, faux in (("trop long", {"but": "a" * (t.MAX_REPONSE + 1)}), ("pas un texte", {"qui": ["x"]}), ("pas un objet", "texte")):
@@ -253,7 +367,7 @@ verifier("lien déjà utilisé : dit, sans rien lancer", [appeler(m, chemin, CLE
 chemin = lien()
 autre_nom, faux = chemin.replace("a-moi", "geree"), chemin[:-4] + "AAAA"
 verifier("lien d'un autre projet, code faux ou absent : refusés", [appeler("POST", c, CLE)[0] for c in (autre_nom, faux, "/claude/a-moi/", "/claude/a-moi", "/claude/")] + [lances], [410] * 5 + [[]])
-ancien, chemin = chemin, (appeler("POST", "/projet", json.dumps({"nom": "a-moi"}), {"X-Tableau": "1", "X-Auth-Request-Email": MOI})[1]["lien"]).removeprefix("https://tableau.exemple.fr")
+ancien, chemin = chemin, (appeler("POST", "/projet", json.dumps({"nom": "a-moi", "deja_faite": False}), {"X-Tableau": "1", "X-Auth-Request-Email": MOI})[1]["lien"]).removeprefix("https://tableau.exemple.fr")
 verifier("nouveau lien : l'ancien ne sert plus", (appeler("GET", ancien)[0], appeler("GET", chemin)[0]), (410, 200))
 next(iter(t.LIENS.values()))["fin"] = time.time() - 1
 verifier("lien d'il y a plus d'une heure : expiré", (appeler("GET", chemin)[0], appeler("POST", chemin, CLE)[0], lances), (410, 410, []))
@@ -307,10 +421,11 @@ verifier("« Déployer » le projet d'un autre : refusé", deployer("claude-murg
 verifier("« Déployer » son projet, ou un dépôt ordinaire", (deployer("claude-murgat/a-moi", MOI), deployer("claude-murgat/Chantier", MOI)), ((202, 1), (202, 1)))
 
 
-def fusionner(depot):
-    """(code, workflows lancés, demandes déposées) d'une PR fusionnée, reçue par le webhook."""
+def fusionner(depot, action="closed"):
+    """(code, workflows lancés, demandes déposées) d'une PR fusionnée (ou ouverte, mise à jour), reçue par le webhook."""
     courant.clear(), courant.update(etat), deposes.clear(), lances.clear()
-    corps = json.dumps({"action": "closed", "pull_request": {"merged": True, "base": {"ref": "main"}}, "repository": {"full_name": depot, "default_branch": "main"}}).encode()
+    pr = {"number": 7, "state": "open", "merged": action == "closed", "base": {"ref": "main"}, "head": {"sha": "f" * 40, "repo": {"full_name": depot}}}
+    corps = json.dumps({"action": action, "pull_request": pr, "repository": {"full_name": depot, "default_branch": "main"}}).encode()
     code, _ = appeler("POST", "/github", corps, {"X-GitHub-Event": "pull_request", "X-Hub-Signature-256": "sha256=" + hmac.new(b"secret", corps, hashlib.sha256).hexdigest()})
     return code, list(lances), list(deposes)
 
@@ -320,6 +435,7 @@ verifier("PR fusionnée d'une app publiée : vérifiée, comme avant", fusionner
 verifier("webhook : branche « pret/… » poussée, autre branche, branche supprimée", [t.depot_a_verifier("push", {"ref": f"refs/heads/{b}", "deleted": d, "repository": {"full_name": "claude-murgat/a-moi"}})
          for b, d in (("pret/budget", False), ("main", False), ("pret/budget", True))], ["claude-murgat/a-moi", None, None])
 verifier("PR fusionnée d'un autre dépôt : rien", fusionner("claude-murgat/Chantier"), (202, [], []))
+verifier("PR ouverte ou mise à jour : rien ne part, ni pour une app ni pour un projet", [fusionner(f"claude-murgat/{d}", a) for d in ("enligne", "a-moi") for a in ("opened", "synchronize", "reopened")], [(202, [], [])] * 6)
 courant.clear(), courant.update(etat)
 verifier("/etat.json : ses propres projets, sans l'e-mail des autres", appeler("GET", "/etat.json", None, {"X-Auth-Request-Email": MOI})[1]["projets"], ["claude-murgat/a-moi"])
 courant["relies"] = {"a-moi": 1, "geree": 2, "a-lea": 3, "enligne": 4}

@@ -22,7 +22,7 @@ PANNE = (
     "et règle le problème, ou explique-le à la personne (un dev doit regarder)."
 )
 PREVENIR = (
-    "Les contrôles de l'app n'ont pas pu tourner ({detail}). La demande de fusion restera rouge "
+    "Les contrôles de l'app n'ont pas pu tourner ({detail}). La mise en ligne peut être refusée "
     "tant que ce n'est pas réglé : demande à Claude de corriger, ou à un dev si cela se répète."
 )
 etat = {"deja_relance": False}
@@ -78,6 +78,7 @@ def lancer() -> int:
         )
     armer_le_delai()
     sys.dont_write_bytecode = True
+    sys.stdin.reconfigure(encoding="utf-8")  # sous Windows, Python lirait en cp1252
     texte = sys.stdin.read()
     entree = json.loads(texte)
     etat["deja_relance"] = isinstance(entree, dict) and entree.get("stop_hook_active") is True

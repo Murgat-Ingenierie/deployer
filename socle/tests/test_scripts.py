@@ -78,7 +78,9 @@ def verrou_fictif(pyproject: Path) -> str:
     for exigence in sorted([*projet["dependencies"], *donnees["dependency-groups"]["tests"]]):
         nom, version = exigence.split("==")
         empreinte = hashlib.sha256(exigence.encode()).hexdigest()
-        roue = f"https://files.pythonhosted.org/packages/00/{nom}-{version}-py3-none-any.whl"
+        chemin = f"{empreinte[:2]}/{empreinte[2:4]}/{empreinte[4:]}"
+        fichier = f"{nom.replace('-', '_')}-{version}-py3-none-any.whl"
+        roue = f"https://files.pythonhosted.org/packages/{chemin}/{fichier}"
         paquets.append(
             f'[[package]]\nname = "{nom}"\nversion = "{version}"\n'
             'source = { registry = "https://pypi.org/simple" }\n'
@@ -440,6 +442,12 @@ class TestEpingles(AvecDossier):
             self.assertEqual(texte.count(avant), 1, (relatif, avant))
             chemin.write_text(texte.replace(avant, apres), encoding="utf-8")
 
+    def refaire_le_verrou(self, app: Path, fini: subprocess.CompletedProcess[str]) -> None:
+        """La pose n'écrase pas uv.lock : elle dit de le refaire (« make verrou »), fait ici."""
+        self.assertIn("À faire : uv.lock à produire", fini.stdout)
+        self.assertIn("make verrou", fini.stdout)
+        (app / "uv.lock").write_text(verrou_fictif(app / "pyproject.toml"), encoding="utf-8")
+
     def test_mise_a_jour_suit_le_socle(self) -> None:
         self.assertEqual(self.poser("--stack", "python").returncode, 0)
         app = self.dossier / "app"
@@ -459,7 +467,7 @@ class TestEpingles(AvecDossier):
         self.assertEqual(fini.returncode, 0, fini.stderr)
         self.assertIn("épingle du socle mise à jour dans pyproject.toml : fastapi==", fini.stdout)
         self.assertIn("groupe « tests »", fini.stdout)
-        self.assertIn("make verrou", fini.stdout)
+        self.refaire_le_verrou(app, fini)
         donnees = tomllib.loads(pyproject.read_text(encoding="utf-8"))
         self.assertIn("openpyxl==3.1.5", donnees["project"]["dependencies"])
         sortie = self.dossier / "referentiel-maj"
@@ -568,6 +576,7 @@ class TestEpingles(AvecDossier):
         self.assertIn("retiré : python-multipart==0.0.34", fini.stdout)
         donnees = tomllib.loads((app / "pyproject.toml").read_text(encoding="utf-8"))
         self.assertNotIn("python-multipart", " ".join(donnees["project"]["dependencies"]))
+        self.refaire_le_verrou(app, fini)
         sortie = self.dossier / "referentiel-maj"
         fini = lancer(socle / "scripts/referentiel.py", "--stack", "python", "--sortie", sortie)
         self.assertEqual(fini.returncode, 0, fini.stderr)
@@ -661,6 +670,7 @@ class TestEpingles(AvecDossier):
                 self.assertEqual(fini.returncode, 0, fini.stderr)
                 donnees = tomllib.loads((app / "pyproject.toml").read_text(encoding="utf-8"))
                 self.assertNotIn("python-multipart", " ".join(donnees["project"]["dependencies"]))
+                self.refaire_le_verrou(app, fini)
                 self.assertEqual(socle_check(sortie, app)["constats"], [])
 
     def test_ecriture_d_un_coup(self) -> None:
@@ -709,11 +719,49 @@ class TestEpingles(AvecDossier):
 
 
 class TestVerrou(AvecDossier):
-    """Uv.lock absent ou périmé est dit tout de suite, avec la commande à lancer."""
+    """Le socle fournit uv.lock ; absent ou périmé, c'est dit tout de suite, avec la commande."""
+
+    def test_verrou_fourni(self) -> None:
+        """Le verrou du socle suit son pyproject.toml ; l'app le reçoit à son nom, et celui du
+        témoin est le même : une épingle relevée d'un seul côté échoue ici."""
+        self.assertEqual(poser_socle.ecarts_verrou(RACINE / "python"), [])
+        self.assertEqual(poser_socle.ecarts_verrou(RACINE / "temoins/python"), [])
+        initial, temoin = (
+            {p["name"]: p for p in tomllib.loads(lu.read_text(encoding="utf-8"))["package"]}
+            for lu in (RACINE / "python/uv.lock", RACINE / "temoins/python/uv.lock")
+        )
+        projet = initial.pop(poser_socle.NOM_INITIAL)
+        self.assertEqual({**projet, "name": "temoin"}, temoin.pop("temoin"))
+        self.assertEqual(initial, temoin)
+        fini = self.poser("--stack", "python")
+        self.assertEqual(fini.returncode, 0, fini.stderr)
+        self.assertNotIn("À faire", fini.stdout)
+        app = self.dossier / "app"
+        self.assertEqual(poser_socle.ecarts_verrou(app), [])
+        nom = tomllib.loads((app / "pyproject.toml").read_text(encoding="utf-8"))["project"]["name"]
+        self.assertEqual(
+            (app / "uv.lock").read_text(encoding="utf-8"),
+            (RACINE / "python/uv.lock").read_text(encoding="utf-8").replace(
+                f'name = "{poser_socle.NOM_INITIAL}"', f'name = "{nom}"', 1
+            ),
+        )
+        self.assertEqual(socle_check(self.referentiel(), app)["constats"], [])
+
+    def test_verrou_de_l_app_jamais_ecrase(self) -> None:
+        """Ni à la première pose, ni ensuite, ni à la mise à jour : périmé, il est seulement dit."""
+        app = self.dossier / "app"
+        app.mkdir()
+        (app / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+        for options in ((), (), ("--mise-a-jour",)):
+            fini = self.poser("--stack", "python", *options)
+            self.assertEqual(fini.returncode, 0, fini.stderr)
+            self.assertEqual((app / "uv.lock").read_text(encoding="utf-8"), "version = 1\n")
+            self.assertIn("À faire : uv.lock à produire", fini.stdout)
 
     def test_ecarts(self) -> None:
         self.assertEqual(self.poser("--stack", "python").returncode, 0)
         app = self.dossier / "app"
+        (app / "uv.lock").unlink()
         self.assertEqual(poser_socle.ecarts_verrou(app), ["uv.lock absent"])
         (app / "uv.lock").write_text(verrou_fictif(app / "pyproject.toml"), encoding="utf-8")
         self.assertEqual(poser_socle.ecarts_verrou(app), [])
@@ -745,11 +793,20 @@ class TestVerrou(AvecDossier):
         )
 
     def test_la_pose_le_dit(self) -> None:
+        self.assertEqual(self.poser("--stack", "python").returncode, 0)
+        app = self.dossier / "app"
+        pyproject = app / "pyproject.toml"
+        texte = pyproject.read_text(encoding="utf-8")
+        pyproject.write_text(
+            texte.replace("dependencies = [\n", 'dependencies = [\n    "openpyxl==3.1.5",\n', 1),
+            encoding="utf-8",
+        )
         fini = self.poser("--stack", "python")
         self.assertEqual(fini.returncode, 0, fini.stderr)
-        self.assertIn("À faire : uv.lock à produire (uv.lock absent)", fini.stdout)
+        self.assertIn(
+            "À faire : uv.lock à produire (openpyxl==3.1.5 absent de uv.lock)", fini.stdout
+        )
         self.assertIn("make verrou", fini.stdout)
-        app = self.dossier / "app"
         (app / "uv.lock").write_text(verrou_fictif(app / "pyproject.toml"), encoding="utf-8")
         self.assertNotIn("À faire", self.poser("--stack", "python").stdout)
         amorce = lancer(
@@ -877,10 +934,18 @@ class TestAssembler(AvecDossier):
         shutil.rmtree(self.dossier / "app")
         fini = self.assembler(surcouche, "--exiger-verrou")
         self.assertEqual(fini.returncode, 0, fini.stderr)
+        # Le socle seul a le sien ; périmé dans le socle, la commande vise le socle.
         shutil.rmtree(self.dossier / "app")
         fini = self.assembler("--exiger-verrou")
+        self.assertEqual(fini.returncode, 0, fini.stderr)
+        socle = copier_socle(self.dossier / "socle")
+        (socle / "python/uv.lock").write_text("version = 1\n", encoding="utf-8")
+        fini = lancer(
+            socle / "scripts/assembler.py", "--sortie", self.dossier / "autre", "--nom", "essai",
+            "--exiger-verrou",
+        )
         self.assertEqual(fini.returncode, 1)
-        self.assertIn("make verrou", fini.stderr)
+        self.assertIn(f"cd {socle / 'python'} && uv lock --no-config --no-build", fini.stderr)
 
 
 class TestPublier(AvecDossier):

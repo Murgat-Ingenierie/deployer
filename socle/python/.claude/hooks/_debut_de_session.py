@@ -41,7 +41,7 @@ POUR_CLAUDE = (
 SOCLE_ABIME = (
     "Fichiers du socle différents de ce que le socle a posé (S03) :\n{fichiers}\nRemets chacun "
     "avec « make remettre fichier=<chemin> » avant toute autre chose : les contrôles de la "
-    "plateforme refusent la demande de fusion tant qu'un fichier du socle diffère."
+    "plateforme refusent la mise en ligne tant qu'un fichier du socle diffère."
 )
 
 

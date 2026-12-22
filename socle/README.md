@@ -6,7 +6,7 @@ son cadre web, ni ses outils, ni ses configurations : elle écrit son code méti
 fermée de fichiers, et le socle fait le reste (identité, portée des données, en-têtes, base).
 
 Les consignes et les hooks de Claude guident. Ce qui garantit : les contrôles que lance le
-deployer, avec le socle de son propre dépôt (dossier `socle/`), sur chaque demande de fusion
+deployer, avec le socle de son propre dépôt (dossier `socle/`), sur chaque branche déclarée prête
 puis sur le commit fusionné (configurations prises dans le socle, jamais dans l'app), et le
 pare-feu. Aucune organisation GitHub, aucun réglage de poste : les dépôts d'app restent sur le
 compte qui les héberge, les personnes travaillent depuis le navigateur, l'application de bureau
@@ -21,14 +21,14 @@ décisions sont dans [ARCHITECTURE.md](ARCHITECTURE.md) : toute dérogation s'y 
 
 | Dossier | Rôle |
 |---|---|
-| `amorce/` | dépôt « sans code » : Claude y cadre le besoin dans `docs/` |
+| `amorce/` | dépôt « sans code » : Claude y cadre le besoin dans `docs/` (en réserve : « Nouveau projet » pose `python/` directement) |
 | `python/` | squelette posé dans chaque app Python (zone socle figée + fichiers métier initiaux) |
 | `outillage/` | `socle_check`, configurations des outils, porte (`cadrage.py --porte`) et séquence des contrôles (`controler.sh`), lancées par le deployer |
 | `.github/` | CI du socle, gardée pour référence (les apps n'ont aucun workflow) |
 | `temoins/python/` | app témoin (demandes de dépense avec justificatif, budgets communs, synthèse, bilans par mois et par budget, export CSV, rôles `valideur` et `compta`) : doit passer tous les contrôles |
 | `pieges/python/` | surcouches piégées : chacune doit échouer pour la raison de son `ATTENDU` |
 | `scripts/` | poser le socle, produire le référentiel, assembler, essayer les pièges, publier |
-| `docs/` | ce que le deployer lance sur chaque PR d'app ; ce qu'une session de Claude a, et n'a pas |
+| `docs/` | ce que le deployer lance sur chaque branche prête d'une app ; ce qu'une session de Claude a, et n'a pas |
 | `tests/` | tests du dépôt (`unittest`, bibliothèque standard) |
 
 Les scripts de `scripts/` et socle_check n'utilisent que la bibliothèque standard de Python 3.13.
@@ -79,7 +79,7 @@ bash outillage/controler.sh execution . /tmp/temoin   # docker : image lancée c
 
 `SOCLE_TRAVAIL=<dossier>` garde gitleaks et les outils d'un lancement à l'autre ;
 `SOCLE_RESUME=<fichier>` y écrit, en Markdown, le résumé des contrôles en échec que le deployer
-poste sur la PR. `assembler.py
+met dans son rapport (branche `controles/<sujet>` de l'app). `assembler.py
 --exiger-verrou` refuse tout de suite une app sans `uv.lock` à jour, avant une étape uv ou docker.
 socle_check seul :
 
@@ -130,10 +130,11 @@ motif, sa catégorie et sa raison (75 sur 186). Un test, une garde, un décideur
 ## Poser le socle dans une app
 
 ```sh
-# Nouveau dépôt « sans code » (amorce)
-python3 -B scripts/poser_socle.py --stack amorce --app ../mon-app --nom mon-app
-# Passage au squelette Python (garde docs/, retire .amorce/)
+# Nouveau dépôt (« Nouveau projet » du tableau de bord le fait), ou passage d'une amorce au
+# squelette Python (garde docs/, retire .amorce/)
 python3 -B scripts/poser_socle.py --stack python --app ../mon-app --nom mon-app
+# Dépôt « sans code » (amorce)
+python3 -B scripts/poser_socle.py --stack amorce --app ../mon-app --nom mon-app
 # Monter une app posée à la version courante du socle (remplace la zone socle)
 python3 -B scripts/poser_socle.py --stack python --app ../mon-app --nom mon-app --mise-a-jour
 ```
@@ -161,21 +162,22 @@ personnel, dépôt socle) et un `deploy.json` dont le nom diffère de `--nom`.
   `.claude/settings.local.json`, n'est ni comparé, ni retiré, ni compté : il est signalé
   « laissé en place ».
 
-Après la pose, `make verrou` (un dev, réseau) produit `uv.lock`, à versionner. Sans lui, `make
-verifier` s'arrête tout de suite et renvoie à `make verrou`.
+La pose fournit aussi `uv.lock`. S'il ne suit plus `pyproject.toml` (paquet ajouté, épingle
+changée), elle le dit : `make verrou` (uv, réseau) le refait, à versionner.
 
 ## Verrous `uv.lock`
 
-Le socle ne fournit pas de verrou au squelette (le nom du projet change à chaque pose). Le
-verrou est exigé par la CI (`uv lock --check --no-build --no-config`) et par l'image Docker
+Le socle fournit celui du squelette, `python/uv.lock` : la pose y met le nom de l'app, comme dans
+`pyproject.toml`, et n'écrase jamais celui que l'app a déjà. Le verrou est exigé par la CI
+(`uv lock --check --no-build --no-config`) et par l'image Docker
 (`uv sync --locked --no-build`). socle_check (S24) n'y admet que l'index public, des fichiers
 avec empreinte sha256 et les dépendances indirectes listées dans `[transitifs]` de
 `outillage/configs/dependances.toml`. Il ne se produit qu'avec uv et le réseau, donc par un dev :
 
 | Où | Commande | Quand |
 |---|---|---|
-| dans le dépôt de l'app | `make verrou` (S05 et S24 sur `pyproject.toml`, puis `uv lock --no-config --no-build`), puis versionner `uv.lock` | après la pose, après chaque `--mise-a-jour` qui change une épingle, après tout changement de `pyproject.toml` |
-| à la racine du socle | `cd temoins/python && uv lock --no-config`, puis versionner `temoins/python/uv.lock` | avant de publier une version, puis à chaque version qui change une épingle |
+| dans le dépôt de l'app | `make verrou` (S05 et S24 sur `pyproject.toml`, puis `uv lock --no-config --no-build`), puis versionner `uv.lock` | après chaque `--mise-a-jour` qui change une épingle, après tout changement de `pyproject.toml` |
+| à la racine du socle | `uv lock --no-config --no-build` dans `python/`, puis dans `temoins/python/` ; versionner les deux `uv.lock` | à chaque version qui change une épingle (`tests/test_scripts.py`, `TestVerrou`, relève un oubli) |
 
 Les scripts qui en ont besoin le disent tout de suite, avec la commande : `poser_socle.py`
 (« uv.lock à produire »), `assembler.py --exiger-verrou`, `publier.py`, `make verifier`. Leur
@@ -217,8 +219,8 @@ qu'un code tenant la connexion brute écrirait avant d'être vu n'est fermé que
 
 ## Publier une version
 
-0. Prérequis : `temoins/python/uv.lock` est versionné et suit `temoins/python/pyproject.toml` ;
-   sinon le script refuse, avec la commande à lancer.
+0. Prérequis : `python/uv.lock` et `temoins/python/uv.lock` suivent leur `pyproject.toml` ; pour
+   le second, le script refuse sinon, avec la commande à lancer.
 1. Décrire les changements sous « Non publié » dans `CHANGELOG.md`.
 2. `python3 -B scripts/publier.py --version X.Y.Z` : écrit `VERSION`, la constante de socle_check,
    et date la section du CHANGELOG. La version suit le motif du cadrage : X.Y.Z sans zéro de
@@ -228,14 +230,14 @@ qu'un code tenant la connexion brute écrirait avant d'être vu n'est fermé que
 3. PR verte, fusion. Dans le dépôt deployer, le socle de `socle/` est celui qui contrôle les
    apps dès la fusion : le cadrage n'admet que sa version.
 4. Les apps posées montent de version par `poser_socle.py --mise-a-jour`, puis `make verrou` ;
-   d'ici là, leurs PR sont rouges (C02). `VERSION_MINIMALE` dans `outillage/cadrage.py` dit les
+   d'ici là, leurs contrôles sont rouges (C02). `VERSION_MINIMALE` dans `outillage/cadrage.py` dit les
    versions retirées (correctif de sécurité).
 
 ## Conditions du pilote
 
 Une première app pilote, écrite par Claude pour des personnes qui ne codent pas, peut partir
-aux conditions ci-dessous : le Claude de l'app fusionne une PR verte quand la personne dit que
-c'est prêt, sans revue humaine avant la fusion. Le détail de ce qui reste ouvert
+aux conditions ci-dessous : quand la personne dit que c'est prêt, la plateforme contrôle la
+branche et la fusionne si tout est vert, sans revue humaine. Le détail de ce qui reste ouvert
 est au §13 d'[ARCHITECTURE.md](ARCHITECTURE.md).
 
 **Rempli par v0.1.**
@@ -297,10 +299,9 @@ est au §13 d'[ARCHITECTURE.md](ARCHITECTURE.md).
 1. **Job `pieges`** : mesurer les 8 tranches au premier passage sur GitHub ; avec 161 mutants
    et 107 pièges, chaque tranche est estimée à près de 54 minutes sur 60 (passer à 10 tranches
    au-delà).
-2. **Verrou du témoin** : produire et versionner `temoins/python/uv.lock` (section « Verrous »).
-   Sans lui, `publier.py` refuse et la CI du socle résout un verrou à chaque passage. Vérifier
-   au passage que `make verrou` (`uv lock --no-config --no-build`) aboutit depuis une session du
-   navigateur ou de l'application de bureau (accès à `pypi.org`).
+2. **`make verrou` depuis un vrai poste** : vérifier que `uv lock --no-config --no-build` aboutit
+   depuis une session du navigateur ou de l'application de bureau (accès à `pypi.org`). Une app
+   neuve n'en a pas besoin (`uv.lock` fourni) ; un paquet ajouté, si.
 3. **Hachages des outils de CI** : `outillage/requirements-outils.txt` n'a pas encore les
    `--hash` (`uv pip compile --generate-hashes`).
 4. **GNU make** : les Makefiles de l'app et de l'amorce n'ont tourné que sous les tests du
@@ -314,12 +315,13 @@ est au §13 d'[ARCHITECTURE.md](ARCHITECTURE.md).
 **À faire par la plateforme, bloquant.**
 
 - **Contrôles du deployer** ([docs/prerequis-plateforme.md](docs/prerequis-plateforme.md)) : sur
-  chaque PR d'une app posée sur le socle, la porte (`cadrage.py --porte --deploy`) puis les
-  quatre étapes de `controler.sh`, avec le socle du dépôt deployer ; statut « socle /
-  contrôles » et commentaire (résumé `SOCLE_RESUME`) ; puis les mêmes contrôles sur le commit
-  fusionné avant toute mise en ligne. Rien dans le dépôt de l'app ne peut les remplacer.
+  chaque branche `pret/<sujet>` d'une app du socle, la porte (`cadrage.py --porte --deploy`) puis
+  les quatre étapes de `controler.sh`, avec le socle du dépôt deployer ; fusion si tout est vert,
+  sinon un rapport (résumé `SOCLE_RESUME`) sur la branche `controles/<sujet>` ; puis les mêmes
+  contrôles sur le commit fusionné avant toute mise en ligne. Rien dans le dépôt de l'app ne peut
+  les remplacer.
 
-**Pendant le pilote.** Un dev peut relire après coup les PR fusionnées : le §13.8
+**Pendant le pilote.** Un dev peut relire après coup ce qui a été fusionné : le §13.8
 d'[ARCHITECTURE.md](ARCHITECTURE.md) dit ce que les contrôles ne voient pas (toute migration retouchée à la main,
 en entier ; colonnes de fichier des objets communs, jamais nourries par un `UploadFile`
 fabriqué ; recopies d'un objet privé vers celui d'une autre personne par un rôle qui voit tout ;

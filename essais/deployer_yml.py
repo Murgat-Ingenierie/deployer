@@ -1,8 +1,8 @@
 # Contrôle des étapes « Vérifier la demande » et « Récupérer l'app » de .github/workflows/deployer.yml,
 # jouées en local comme sur le runner (bash -e), avec un faux catalogue et un faux git :
-# python3 -I essais/deployer_yml.py. Aussi « Reconnaître une app du socle », le choix du chemin (app du socle
-# ou non), « Dire pourquoi sur la PR » (faux gh) et « Publier » (faux git) : une app actuelle garde exactement
-# son chemin. Sortie 1 s'il y a un écart.
+# python3 -I essais/deployer_yml.py. Aussi « Reconnaître une app du socle » (faux gh), le choix du chemin (app du socle
+# ou non) et « Publier » (faux git) : une app actuelle garde exactement son chemin. Le workflow joué en entier :
+# essais/controler_socle.py. Sortie 1 s'il y a un écart.
 import json, os, re, shutil, subprocess, sys, tempfile
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -110,49 +110,34 @@ verifier("catalogue : envoi réessayé", bool(re.search(r"for essai in 1 2 3; do
                                                        WORKFLOW)), True)
 
 
-# 4. App du socle : reconnue à son dossier .squelette/ (dossier, fichier ou lien) ; une app publiée comme
-#    app du socle (« socle » dans sa fiche) qui l'a perdu est refusée, sinon elle sortirait des contrôles.
-def reconnaitre(depot, marqueur, fiches):
-    """(code, ligne SOCLE= écrite pour les étapes suivantes, résumé) de « Reconnaître une app du socle »."""
+# 4. App du socle : reconnue à la description exacte de son dépôt. Illisible : 3 essais, puis arrêt.
+def reconnaitre(description, echecs=0):
+    """(code, lignes écrites pour les étapes suivantes, raison dite, lectures) de « Reconnaître une app du socle »."""
     with tempfile.TemporaryDirectory() as d:
-        for sous in ("ws/catalogue", "ws/plateforme", "app"):
-            os.makedirs(f"{d}/{sous}")
-        shutil.copy(os.path.join(RACINE, "plateforme/fiche_socle.py"), f"{d}/ws/plateforme/")
-        for fichier, contenu in fiches.items():
-            open(f"{d}/ws/catalogue/{fichier}.json", "w").write(json.dumps(contenu))
-        if marqueur == "dossier":
-            os.makedirs(f"{d}/app/.squelette")
-        elif marqueur == "fichier":
-            open(f"{d}/app/.squelette", "w").close()
-        elif marqueur == "lien":
-            os.symlink("/nulle-part", f"{d}/app/.squelette")
-        open(f"{d}/etape.sh", "w").write(etape("Reconnaître une app du socle"))
-        env = {"PATH": "/usr/bin:/bin", "HOME": d, "DEPOT": depot, "APP": f"{d}/app",
-               "GITHUB_STEP_SUMMARY": f"{d}/resume", "GITHUB_ENV": f"{d}/env"}
-        r = subprocess.run(["bash", "--noprofile", "--norc", "-e", f"{d}/etape.sh"], cwd=f"{d}/ws", env=env,
-                           capture_output=True, text=True, timeout=60)
+        os.makedirs(f"{d}/bin")
+        open(f"{d}/bin/sleep", "w").write("#!/bin/sh\n")
+        open(f"{d}/bin/gh", "w").write(f'#!/bin/sh\necho "$@" >>{d}/lectures\n[ "$(wc -l <{d}/lectures)" -gt {echecs} ] || {{ echo "{{}}"; exit 1; }}\ncat {d}/description\n')
+        for nom in ("sleep", "gh"):
+            os.chmod(f"{d}/bin/{nom}", 0o755)
+        open(f"{d}/description", "w").write(description + "\n")
+        env = {"PATH": f"{d}/bin:/usr/bin:/bin", "HOME": d, "DEPOT": "claude-murgat/essai", "GH_TOKEN": "x", "GITHUB_STEP_SUMMARY": f"{d}/resume", "GITHUB_ENV": f"{d}/env"}
+        r = subprocess.run(["bash", "--noprofile", "--norc", "-e", "-c", etape("Reconnaître une app du socle")], env=env, capture_output=True, text=True, timeout=60)
         lu = lambda f: open(f"{d}/{f}").read() if os.path.exists(f"{d}/{f}") else ""  # noqa: E731
-        return r.returncode, lu("env").strip() or None, lu("resume")
+        return r.returncode, lu("env"), "illisible" in lu("resume"), len(lu("lectures").splitlines())
 
 
-SOCLE = {"essai": {"nom": "essai", "depot": "claude-murgat/essai", "socle": True}}
+SOCLE = "Projet créé depuis le tableau de bord (socle)"
 for titre, args, attendu in (
-        ("nouvelle app sans .squelette : chemin actuel", ("claude-murgat/nouvelle", None, {}), (0, "SOCLE=")),
-        ("app actuelle (fiche sans « socle ») : chemin actuel", ("claude-murgat/factures", None, CATALOGUE), (0, "SOCLE=")),
-        ("dossier .squelette : app du socle", ("claude-murgat/nouvelle", "dossier", {}), (0, "SOCLE=1")),
-        ("fichier .squelette : app du socle (la porte refusera)", ("claude-murgat/nouvelle", "fichier", {}), (0, "SOCLE=1")),
-        ("lien .squelette : app du socle (la porte refusera)", ("claude-murgat/nouvelle", "lien", {}), (0, "SOCLE=1")),
-        ("app du socle qui garde son marqueur", ("claude-murgat/essai", "dossier", SOCLE), (0, "SOCLE=1")),
-        ("app du socle qui a perdu son marqueur : refus", ("claude-murgat/essai", None, SOCLE), (1, None)),
-        ("idem, autre casse : refus", ("Claude-Murgat/Essai", None, SOCLE), (1, None)),
-        ("app du socle d'un autre dépôt : sans effet", ("claude-murgat/nouvelle", None, SOCLE), (0, "SOCLE="))):
-    code, socle, resume = reconnaitre(*args)
-    verifier(titre, (code, socle), attendu)
-    if code:
-        verifier(f"{titre} : raison dite", ".squelette/" in resume, True)
+        ("app du socle", (SOCLE,), (0, "SOCLE=1\n", False, 1)),
+        ("projet sans socle : chemin actuel", ("Projet créé depuis le tableau de bord",), (0, "", False, 1)),
+        ("sans description : chemin actuel", ("",), (0, "", False, 1)),
+        ("description qui la cite seulement : chemin actuel", (f"Copie de : {SOCLE}",), (0, "", False, 1)),
+        ("lue au troisième essai", (SOCLE, 2), (0, "SOCLE=1\n", False, 3)),
+        ("illisible : arrêt, jamais « pas du socle »", (SOCLE, 3), (1, "", True, 3))):
+    verifier(titre, reconnaitre(*args), attendu)
 
-# 5. Chemin : préparation seulement hors socle, porte seulement pour le socle, tout le reste pour
-#    toutes ; la porte n'a aucun secret ; la raison d'un échec va sur la PR.
+# 5. Chemin : préparation seulement hors socle, porte et rapport seulement pour le socle, tout le reste pour
+#    toutes ; la porte n'a aucun secret.
 def condition(nom):
     lignes = WORKFLOW.splitlines()
     debut = lignes.index(f"      - name: {nom}")
@@ -165,60 +150,22 @@ verifier("étapes et conditions", [(n, condition(n)[0]) for n in noms], [
     ("Reconnaître une app du socle", None), ("Chercher des secrets dans le code", None),
     ("Préparer l'app", "env.SOCLE != '1'"), ("Installer Python 3.13 (socle)", "env.SOCLE == '1'"),
     ("Contrôles du socle", "env.SOCLE == '1'"),
-    ("Dire pourquoi sur la PR", "failure() && (steps.reconnaitre.outcome == 'failure' || steps.porte.outcome == 'failure')"),
-    ("Vérification indépendante", None), ("Publier", None), ("Attendre la mise en ligne", "env.APP_URL != ''")])
+    ("Vérification indépendante", None), ("Écrire le rapport", "failure() && env.SOCLE == '1'"), ("Publier", None),
+    ("Effacer l'ancien rapport", "env.SOCLE == '1'"), ("Attendre la mise en ligne", "env.APP_URL != ''")])
 porte = condition("Contrôles du socle")[1]
 verifier("porte : aucun secret, script partagé, socle de ce dépôt",
-         ("secrets." in porte, "env:" in porte, './controler_socle.sh porte "$RUNNER_TEMP/porte" "$DEPOT"' in porte), (False, False, True))
+         ("secrets." in porte, "env:" in porte, './controler_socle.sh porte "$porte" "$DEPOT"' in porte), (False, False, True))
 verifier("porte : aucun secret au niveau du job",
          re.search(r"    env:\n((?:      .*\n)+)    steps:", WORKFLOW).group(1).count("secrets."), 0)
 
 
-verifier("porte : code de controler_socle.sh gardé pour dire pourquoi", ("id: porte" in porte, 'echo "code=$code" >>"$GITHUB_OUTPUT"' in porte), (True, True))
-
-
-# 6. « Dire pourquoi sur la PR » (faux gh, faux jq) : la raison écrite sur la PR fusionnée dépend de la cause. Marqueur
-#    .squelette/ perdu : un dev le remet. Code 1 avec rapport : l'app est à corriger. Autre code, ou rien (délai dépassé),
-#    ou rapport absent : les contrôles ne sont pas allés au bout, rien à corriger dans l'app.
-def dire_pourquoi(sans_marqueur, code, rapport):
-    with tempfile.TemporaryDirectory() as d:
-        os.makedirs(f"{d}/bin")
-        os.makedirs(f"{d}/tmp/app.git")
-        open(f"{d}/bin/git", "w").write("#!/bin/sh\necho " + "e" * 40 + "\n")
-        open(f"{d}/bin/gh", "w").write(f'#!/bin/sh\ncase "$*" in *"/pulls"*) echo 12 ;; *) cat >{d}/corps.json ;; esac\n')
-        open(f"{d}/bin/jq", "w").write("#!/usr/bin/env python3\nimport json, sys\nprint(json.dumps({'body': open(sys.argv[sys.argv.index('--rawfile') + 2]).read()}))\n")
-        for nom in ("git", "gh", "jq"):
-            os.chmod(f"{d}/bin/{nom}", 0o755)
-        if rapport is not None:
-            open(f"{d}/tmp/rapport.md", "w").write(rapport)
-        env = {"PATH": f"{d}/bin:/usr/bin:/bin", "HOME": d, "DEPOT": "claude-murgat/essai", "RUNNER_TEMP": f"{d}/tmp", "GH_TOKEN": "x",
-               "SANS_MARQUEUR": sans_marqueur, "CODE": code, "GITHUB_STEP_SUMMARY": f"{d}/resume", "GITHUB_SERVER_URL": "https://github.com",
-               "GITHUB_REPOSITORY": "Murgat-Ingenierie/deployer", "GITHUB_RUN_ID": "42"}
-        r = subprocess.run(["bash", "--noprofile", "--norc", "-e", "-c", etape("Dire pourquoi sur la PR")], env=env, capture_output=True,
-                           text=True, timeout=60)
-        corps = json.load(open(f"{d}/corps.json"))["body"] if os.path.exists(f"{d}/corps.json") else ""
-        return r.returncode, corps
-
-
-for titre, args, attendus, absents in (
-        ("marqueur perdu", ("true", "", None), ["le dossier .squelette/ manque", "un dev doit remettre"], ["Corrige"]),
-        ("app à corriger", ("false", "1", "- **statique** : en échec\n"), ["contrôles du socle en échec", "**statique**", "1. Corrige"], ["pas allés au bout"]),
-        ("délai dépassé (aucun code)", ("false", "", None), ["pas allés au bout", "rien à y corriger", "Rien dans l'app"], ["Corrige"]),
-        ("plateforme (code 3)", ("false", "3", "Les contrôles n'ont pas pu aller au bout\n"), ["pas allés au bout", "Les contrôles n'ont pas pu"], ["Corrige"]),
-        ("code 1 sans rapport", ("false", "1", None), ["pas allés au bout"], ["Corrige"])):
-    code, corps = dire_pourquoi(*args)
-    verifier(f"dire pourquoi, {titre}", (code, corps.startswith("<!-- socle-mise-en-ligne -->"), [a for a in attendus if a not in corps],
-                                         [a for a in absents if a in corps]), (0, True, [], []))
-
-
-def publier(socle, fiches=None):
+# 6. « Publier » : une app actuelle est préparée, une app du socle part telle quelle.
+def publier(socle):
     """(code, appels à git, fiche écrite) de l'étape « Publier », avec un faux git (app et catalogue)."""
     with tempfile.TemporaryDirectory() as d:
         for sous in ("ws/catalogue", "ws/plateforme", "bin", "tmp/app.git", "app"):
             os.makedirs(f"{d}/{sous}")
         shutil.copy(os.path.join(RACINE, "plateforme/config.env"), f"{d}/ws/plateforme/")
-        for fichier, contenu in (fiches or {}).items():
-            open(f"{d}/ws/catalogue/{fichier}.json", "w").write(json.dumps(contenu))
         open(f"{d}/app/deploy.json", "w").write(json.dumps({"nom": "essai", "donnees": False, "variables": [], "base": None}))
         open(f"{d}/bin/git", "w").write(
             f'#!/bin/sh\necho "$@" >>{d}/git.log\n'
@@ -243,14 +190,13 @@ def resume_git(git):  # (préparation enregistrée dans l'app, envoi vers l'app,
 
 code, git, fiche = publier("")
 verifier("app actuelle : préparation enregistrée et envoyée, puis catalogue", (code, resume_git(git)), (0, (True, True, True)))
-verifier("app actuelle : fiche sans « socle »", sorted(fiche), sorted(["nom", "depot", "commit", "voie", "donnees", "proprietaire", "variables",
-                                                                   "memoire", "base", "base_initiale", "recharger_base", "revue_avant"]))
+verifier("app actuelle : fiche", sorted(fiche), sorted(["nom", "depot", "commit", "voie", "donnees", "proprietaire", "variables",
+                                                        "memoire", "base", "base_initiale", "recharger_base", "revue_avant"]))
+cles = sorted(fiche)
 code, git, fiche = publier("1")
 verifier("app du socle : rien écrit dans son dépôt, catalogue envoyé", (code, resume_git(git), any("add -A" in l for l in git)),
          (0, (False, False, True), False))
-verifier("app du socle : fiche marquée, commit contrôlé", (fiche.get("socle"), fiche.get("commit")), (True, "e" * 40))
-code, git, fiche = publier("", {"essai": {"nom": "essai", "depot": "claude-murgat/essai", "socle": True}})
-verifier("fiche « socle » sans le marqueur : refus à la publication", (code, resume_git(git)[1:]), (1, (False, False)))
+verifier("app du socle : même fiche, commit contrôlé", (sorted(fiche), fiche["commit"]), (cles, "e" * 40))
 
 if ecarts:
     print("\n".join(ecarts))

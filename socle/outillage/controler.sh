@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Séquence des contrôles du socle (ARCHITECTURE.md §8), source unique. Le deployer l'appelle, avec
-# le socle de son propre dépôt (dossier socle/), sur chaque demande de fusion d'une app posée sur
-# le socle, puis sur le commit fusionné avant la mise en ligne ; la CI du socle l'appelle sur le
+# le socle de son propre dépôt (dossier socle/), sur chaque branche pret/<sujet> d'une app posée
+# sur le socle, puis sur le commit fusionné avant la mise en ligne ; la CI du socle l'appelle sur le
 # témoin ; un dev peut la lancer à la main. Les apps n'ont aucun workflow.
 #
 # Usage : controler.sh <etape> <dossier-socle> <dossier-app>
@@ -24,7 +24,7 @@
 #   SOCLE_TRAVAIL  dossier de travail gardé d'un lancement à l'autre (défaut : temporaire)
 #   SOCLE_RESUME   fichier (hors de l'app et du socle) où chaque contrôle en échec ajoute une
 #                  section Markdown, la fin de sa sortie dans un bloc de code (outillage/resume.py) :
-#                  le texte que le deployer poste sur la demande de fusion
+#                  le texte que le deployer met dans son rapport (branche controles/<sujet>)
 # Codes : 0 vert ; 1 au moins un contrôle en échec ; 2 erreur d'usage.
 set -euo pipefail
 

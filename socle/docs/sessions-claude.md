@@ -4,8 +4,8 @@ Pour les devs de la plateforme. Les personnes travaillent sur leur app avec Clau
 veulent : dans le navigateur (claude.ai/code), dans l'application de bureau (Mac, Windows) ou dans
 un terminal. Aucune machine n'est préparée par un admin : ni réglages gérés, ni compte dédié, ni
 bac à sable imposé. Le socle pose les protections du dépôt ; elles guident Claude et l'arrêtent
-tôt, sans rien garantir. La garantie est la porte du deployer : ses contrôles sur chaque demande
-de fusion, puis sur le commit fusionné avant la mise en ligne (docs/prerequis-plateforme.md).
+tôt, sans rien garantir. La garantie est la porte du deployer : ses contrôles sur chaque branche
+déclarée prête, puis sur le commit fusionné avant la mise en ligne (docs/prerequis-plateforme.md).
 
 ## 1. Ce que le socle pose dans chaque dépôt
 
@@ -83,21 +83,30 @@ de fusion, puis sur le commit fusionné avant la mise en ligne (docs/prerequis-p
   grossit), la recherche s'arrête et tout est refusé de même, sauf vider `.cache` et `.venv`
   (`rm -rf .cache .venv`), qui se refont seuls.
 
-  Mise en ligne : la garde admet `git push -u origin <branche>` et `git push` seul (jamais vers
+  Mise en ligne : la garde admet `git push -u origin <branche>`, `git push origin
+  HEAD:pret/<sujet>` (« c'est prêt ») et `git push` seul (jamais vers
   `main`, jamais forcé ; seul, seulement hors de `main`, avec `push.default` à `simple` ou
   `current`, et sans réglage que git suit avant lui : `remote.<d>.push`, `remote.<d>.mirror`,
-  `branch.<b>.pushRemote`, `remote.pushDefault`, configuration globale comprise), et, de gh,
-  `gh pr create|view|list|status|checks|diff|comment|ready|merge` (`ready` sort une PR du
-  brouillon, que gh ne fusionne pas ; jamais `--undo`), `gh repo view` et `gh auth status`,
-  options en liste fermée. `gh pr merge` n'est admis
-  qu'avec `--squash` (et `--delete-branch`), jamais `--admin`, `--auto` ni `--merge`. Tout autre
-  gh est refusé : `gh api`, `gh repo delete`, `gh secret`, `gh workflow run`, `gh release`,
-  `gh run`, `gh pr edit`...
+  `branch.<b>.pushRemote`, `remote.pushDefault`, configuration globale comprise). Une fois en
+  ligne, `git push origin --delete <branche>` retire la branche de GitHub : cette forme seule, une
+  branche à la fois, jamais `main`. gh est refusé en entier : Claude n'a pas de compte GitHub, et
+  c'est la plateforme qui fusionne, après ses contrôles.
+
+  Accès au dépôt : Claude a une clé propre à ce dépôt, valable 30 jours, que le tableau de bord
+  redonne (« Redonner accès »). La garde admet pour cela, et seulement ainsi, ce que pose
+  `plateforme/tableau/relier.txt` : le réglage git `core.sshCommand`, à sa valeur exacte (`ssh -i
+  ~/.ssh/murgat-<nom> -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new`), et les lignes
+  exactes qui lisent le lien collé, refont la clé et envoient sa moitié publique au tableau. Une
+  autre adresse, une autre clé, une option de plus (`curl -o`…), une autre commande dans le même
+  bloc : refusé. Changer ces lignes dans `relier.txt`, c'est les changer aussi dans la garde
+  (`RELIER`, `CLE_DU_PROJET`) ; un test le vérifie.
 
   Une panne de la garde (erreur imprévue, Python trop ancien, délai dépassé) laisse passer
   l'action et prévient la personne (`systemMessage`) : une garde absente ne doit pas rendre la
   session inutilisable, et la porte du deployer reste la garantie. Un refus voulu par ses règles
-  reste un refus (code 2). Si `python3` manque, Claude Code affiche l'erreur du hook et continue ;
+  reste un refus (code 2). Si `python3` manque, Claude Code affiche l'erreur du hook et continue.
+  Les hooks lisent leur entrée en UTF-8 : sous Windows, Python la lirait en cp1252, et un simple
+  guillemet courbe suffirait à mettre la garde en panne ;
 - **le contrôle après écriture** (`apres_ecriture.py`) et **le contrôle de fin de tour**
   (`fin_de_tour.py`) : socle_check (et ruff) sur ce que Claude vient d'écrire. Après chaque
   commande, le contrôle après écriture cherche aussi un fichier de consignes de Claude apparu
@@ -136,11 +145,12 @@ commande, elle vérifie `.git` : un `.git` qui n'est pas un dossier, un `commond
 `config.worktree` ou `objects/info/alternates`, un distant à l'ancienne (`.git/remotes/`,
 `.git/branches/` non vide), un crochet actif ou un réglage git qui ferait exécuter un programme
 bloquent toute commande, et Claude ne pousse rien avant qu'un dev ait regardé. Ses options de
-git sont, comme dans l'app, une liste par sous-commande, sans `--output` ni `-o` ; elle admet la
-même mise en ligne (branche, `gh pr create`, `gh pr checks`, `gh pr merge --squash`).
+git sont, comme dans l'app, une liste par sous-commande, sans `--output` ni `-o`. « Nouveau
+projet » ne la pose plus : elle garde la mise en ligne par demande de fusion (branche, `gh pr
+create`, `gh pr checks`, `gh pr merge --squash`), à reprendre avant de la remettre en service.
 
-Ces protections servent la session : ce qu'elle pourrait casser ou exécuter avant toute demande
-de fusion. Ce qui est fusionné, c'est la porte du deployer qui en juge.
+Ces protections servent la session : ce qu'elle pourrait casser ou exécuter avant toute mise en
+ligne. Ce qui est fusionné, c'est la porte du deployer qui en juge.
 
 ## 2. Pourquoi ce n'est pas une garantie
 
@@ -161,10 +171,10 @@ sans elle.
 ## 3. Ce que la personne fait
 
 Rien de technique. Elle parle à Claude ; Claude ne lui demande jamais de taper une commande.
-Quand elle dit que c'est prêt, Claude pousse la branche, ouvre la demande de fusion, attend les
-contrôles de la plateforme, corrige jusqu'au vert, fusionne, et lui dit que l'app sera en ligne
-dans 5 à 10 minutes (skill `mettre-en-ligne`). Si `git push` ou gh échoue faute d'accès à
-GitHub, Claude dit ce qui bloque, sans chercher d'autre voie.
+Quand elle dit que c'est prêt, Claude pousse sa branche sous `pret/<sujet>`, attend les contrôles
+de la plateforme, corrige jusqu'à la fusion, et lui dit que l'app sera en ligne dans 10 à 20
+minutes (skill `mettre-en-ligne`). Quand l'accès de 30 jours est fini, Claude lui demande de
+cliquer « Redonner accès » dans le tableau de bord et de lui coller la ligne affichée.
 
 Un fichier du socle abîmé se remet par `make remettre fichier=<chemin>`, lancé par Claude : la
 commande ne remet que la version dont l'empreinte est celle du manifeste du socle, prise dans
@@ -209,8 +219,10 @@ de même.
   commandes tournent dans zsh. Le sous-langage exclut les formes propres à zsh (`>!`, `=(...)`,
   `${(...)...}`, `=commande`, `^`, `~` et `#` hors guillemets).
 - Sous Windows (application de bureau), les hooks demandent un `python3` 3.11 ou plus et bash
-  (Git for Windows) ; sans eux, la session continue sans garde, et la personne voit l'erreur du
-  hook. La porte du deployer reste la même.
+  (Git for Windows). Sans `python3`, la session continue sans garde, et la personne voit l'erreur
+  du hook. Sans bash, le hook part dans PowerShell, qui ne trouve pas la garde : tout est refusé,
+  lectures comprises, jusqu'à l'installation de Git for Windows (d'après la documentation, pas
+  essayé sur Windows). La porte du deployer reste la même.
 - Les alias et fonctions du shell de la personne (repris par Claude Code dans l'instantané de
   son shell) restent hors de portée de la garde.
 - La configuration git globale (`~/.gitconfig`), les accès GitHub de la personne et ses réglages

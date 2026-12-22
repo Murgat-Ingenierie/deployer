@@ -93,24 +93,19 @@ def appliquer(app: Path, surcouche: Path) -> list[str]:
     return copies
 
 
-def verifier_verrou(app: Path, surcouches: Sequence[Path]) -> None:
+def verifier_verrou(app: Path, surcouches: Sequence[Path], socle: Path) -> None:
     """Refus clair quand uv.lock manque ou ne suit pas pyproject.toml dans l'app assemblée."""
     ecarts = ecarts_verrou(app)
     if not ecarts:
         return
-    source = next((s for s in reversed(surcouches) if (s / "pyproject.toml").is_file()), None)
-    if source is None:
-        consigne = (
-            "le squelette seul n'a pas de verrou (son nom de projet change à chaque pose) : "
-            f"lance « make verrou » dans {app} (uv et réseau nécessaires)"
-        )
-    else:
-        consigne = (
-            f"un dev lance « cd {source} && uv lock --no-config --no-build » (uv de "
-            "outillage/requirements-outils.txt, réseau nécessaire), puis versionne "
-            f"{source / VERROU}"
-        )
-    raise Refus(f"{VERROU} manquant ou périmé ({', '.join(ecarts[:3])}) : {consigne}")
+    # Le verrou se refait là où est son pyproject.toml : dernière surcouche qui en a un, ou socle.
+    surcouches_et_socle = (*reversed(surcouches), socle / "python")
+    source = next(s for s in surcouches_et_socle if (s / "pyproject.toml").is_file())
+    raise Refus(
+        f"{VERROU} manquant ou périmé ({', '.join(ecarts[:3])}) : un dev lance « cd {source} && "
+        "uv lock --no-config --no-build » (uv de outillage/requirements-outils.txt, réseau "
+        f"nécessaire), puis versionne {source / VERROU}"
+    )
 
 
 def assembler(
@@ -128,7 +123,7 @@ def assembler(
     for surcouche in surcouches:
         appliquer(app, surcouche.resolve())
     if exiger_verrou:
-        verifier_verrou(app, surcouches)
+        verifier_verrou(app, surcouches, socle)
     return app
 
 

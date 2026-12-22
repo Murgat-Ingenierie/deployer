@@ -345,6 +345,8 @@ La plateforme refuse une image qui embarque un serveur de base : remplace-le par
   ligne à te coller : un lien qui sert une seule fois, dans l'heure. Ouvre-le avec `curl -sS` et suis ce
   qu'il dit : tu crées une clé sur cet ordinateur, qui n'ouvre que ce dépôt. Ni compte GitHub, ni `gh`,
   ni mot de passe à demander.
+- Le dépôt créé a un dossier `.squelette/` : c'est une app du socle (code de départ commun). Son propre
+  `CLAUDE.md` et ses skills passent avant la suite de ce guide, mise en ligne comprise.
 - La clé reste dans `~/.ssh` : ne l'affiche pas, ne la copie nulle part. L'accès dure 30 jours, pour un
   ordinateur à la fois, et ne sert qu'à modifier l'app : sans lui, elle reste en ligne. Quand GitHub
   répond « Permission denied (publickey) », dis à la personne : « Mon accès au projet s'est arrêté, c'est

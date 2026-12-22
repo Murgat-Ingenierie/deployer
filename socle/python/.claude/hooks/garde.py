@@ -8,7 +8,7 @@ n'importe quel Python 3 (lancé en python3 -I -B -S : ni site-packages, ni fichi
 Un refus des règles est un refus (code 2). Une panne (erreur imprévue, Python trop ancien, délai
 dépassé) laisse passer l'action (code 0) et prévient la personne : la garde aide Claude, elle ne
 garantit rien, et une session ne doit jamais devenir inutilisable parce qu'elle ne peut pas
-tourner. La garantie est la porte du deployer, qui contrôle chaque demande de fusion.
+tourner. La garantie est la porte du deployer, qui contrôle avant toute mise en ligne.
 """
 
 import importlib.util
@@ -24,7 +24,7 @@ DELAI_INTERNE = 50  # secondes ; Claude Code coupe le hook à 60 s (settings.jso
 REGLES = "_garde.py"
 PANNE = (
     "Garde du socle indisponible ({detail}) : action laissée passer sans vérification. Les "
-    "contrôles de la plateforme sur la demande de fusion restent la garantie. "
+    "contrôles de la plateforme avant toute mise en ligne restent la garantie. "
     "Si cela se répète, dis-le à la personne et note-le (make demande-dev)."
 )
 
@@ -75,6 +75,7 @@ def lancer() -> int:
         )
     armer_le_delai()
     sys.dont_write_bytecode = True
+    sys.stdin.reconfigure(encoding="utf-8")  # sous Windows, Python lirait en cp1252
     texte = sys.stdin.read()
     return int(charger_les_regles().principal(texte))
 

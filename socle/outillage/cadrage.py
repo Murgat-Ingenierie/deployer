@@ -12,8 +12,8 @@ sécurité) ; toute autre version différente demande la mise à jour du socle d
 (scripts/poser_socle.py --mise-a-jour), faite par un dev.
 
 Workflows (C05) : une app ne lance aucun workflow GitHub. Les contrôles tournent chez le deployer,
-jamais dans le dépôt de l'app : `.github/workflows` présent dans l'app est refusé (une PR qui en
-ajoute un, ou une app posée avant que l'appelant soit retiré, en attente de sa mise à jour).
+jamais dans le dépôt de l'app : `.github/workflows` présent dans l'app est refusé (une branche qui
+en ajoute un, ou une app posée avant que l'appelant soit retiré, en attente de sa mise à jour).
 
 Porte (`--porte`, deployer, docs/prerequis-plateforme.md) : en plus, la zone socle de l'app est
 comparée au socle donné (S03 de socle_check, avec un référentiel produit depuis ce socle par

@@ -8,8 +8,9 @@
 # base, qui peut l'ouvrir) par son gestionnaire (qui l'a déployée depuis le tableau quand elle était
 # nouvelle, ou désigné par un administrateur) et par les administrateurs.
 # Tout compte Keycloak crée aussi un projet (POST /projet) : le workflow « Nouveau projet » crée son dépôt privé
-# sous claude-murgat, puis la personne donne à son Claude un lien à usage unique (/claude/…, sans Keycloak), par
-# lequel il obtient l'accès à ce seul dépôt. La première PR fusionnée publie l'app sans autre clic (surveiller.py).
+# sous claude-murgat (avec le socle, code de départ commun, sauf pour une app déjà faite), puis la personne donne à son
+# Claude un lien à usage unique (/claude/…, sans Keycloak), par lequel il obtient l'accès à ce seul dépôt. La première
+# PR fusionnée publie l'app sans autre clic (surveiller.py).
 # Pour une app réservée à quelques comptes, Traefik lui demande avant chaque requête si le compte est
 # dans la liste (GET /autoriser) ; aux autres, il montre à qui demander l'accès.
 import datetime, hashlib, hmac, html, json, os, re, secrets, shutil, string, threading, time, urllib.error, urllib.parse, urllib.request, uuid
@@ -126,42 +127,6 @@ def depot_a_verifier(evenement, charge):
             return None
     nom = depot.get("full_name")
     return nom if isinstance(nom, str) and re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", nom) else None
-
-
-def pr_a_controler(evenement, charge):
-    """(dépôt, numéro, commit de tête) d'une PR ouverte, mise à jour ou rouverte vers la branche principale,
-    depuis une branche du dépôt lui-même, d'après un webhook signé ; sinon None. Une PR venue d'un fork (dépôt
-    public : n'importe quel compte peut en ouvrir) ne lance rien : seul qui peut pousser dans le dépôt, donc
-    fusionner, fait tourner les contrôles. Ce n'est qu'un signal : controler.yml revérifie sur GitHub que ce
-    commit est bien la tête de la PR, et ne contrôle qu'une app faite avec le socle."""
-    if evenement != "pull_request" or not isinstance(charge, dict) or charge.get("action") not in ("opened", "synchronize", "reopened"):
-        return None
-    pr, depot = charge.get("pull_request"), charge.get("repository")
-    if not isinstance(pr, dict) or not isinstance(depot, dict) or not isinstance(pr.get("base"), dict) or not isinstance(pr.get("head"), dict):
-        return None
-    if pr.get("state") != "open" or pr["base"].get("ref") != depot.get("default_branch"):
-        return None
-    nom, numero, tete = depot.get("full_name"), pr.get("number"), pr["head"].get("sha")
-    source = pr["head"].get("repo")  # None : fork supprimé
-    if not isinstance(source, dict) or not isinstance(nom, str) or str(source.get("full_name") or "").lower() != nom.lower():
-        return None
-    if not (isinstance(nom, str) and re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*", nom)
-            and type(numero) is int and 0 < numero < 10**7 and isinstance(tete, str) and re.fullmatch(r"[0-9a-f]{40}", tete)):
-        return None
-    return nom, numero, tete
-
-
-def depot_suivi(etat, depot):
-    """Les PR de ce dépôt se contrôlent-elles ? Oui pour une app publiée (comme pour les fusions), et pour un
-    dépôt d'un compte de DEPOTS_OUVERTS que le serveur sait lire (relevé d'etat.py, depots.json) : une
-    nouvelle app, pas encore publiée. Pas pour le dépôt d'une app supprimée (seul un administrateur la
-    republie)."""
-    d = depot.lower()
-    if any(isinstance(a, dict) and str(a.get("depot") or "").lower() == d for a in etat.get("apps") or []):
-        return True
-    if d in {str(x).lower() for x in etat.get("depots_retires") or []}:
-        return False
-    return d.split("/", 1)[0] in DEPOTS_OUVERTS and d in {str(x).lower() for x in etat.get("depots") or []}
 
 
 def refus_version(app, commit, admin, forcer):
@@ -522,10 +487,8 @@ class Tableau(SimpleHTTPRequestHandler):
 
     def github(self):
         """Webhook de la GitHub App : une PR fusionnée dans la branche principale d'une app publiée, ou
-        d'un projet, ou une branche « pret/… » poussée, fait vérifier sa nouvelle version tout de suite
-        (demandes.py lance surveiller.py), qui part alors en ligne si elle est prête ; une PR ouverte ou mise
-        à jour vers elle fait passer les contrôles du socle sur son dernier commit (controler.yml). Rien
-        d'autre n'est cru du message, signé par GitHub."""
+        d'un projet, ou une branche « pret/… » poussée, fait vérifier sa nouvelle version tout de suite (demandes.py lance surveiller.py), qui part alors en
+        ligne si elle est prête. Rien d'autre n'est cru du message, signé par GitHub."""
         try:
             longueur = int(self.headers.get("Content-Length") or 0)
         except ValueError:
@@ -541,12 +504,9 @@ class Tableau(SimpleHTTPRequestHandler):
         if evenement == "ping":
             return self.json(200, {"ok": True})
         try:
-            charge = json.loads(corps)
+            depot = depot_a_verifier(evenement, json.loads(corps))
         except ValueError:
             return self.json(400, {"erreur": "message illisible"})
-        if pr := pr_a_controler(evenement, charge):
-            return self.controler_pr(*pr)
-        depot = depot_a_verifier(evenement, charge)
         if not depot:
             return self.json(202, {"ok": True, "suite": "rien à faire"})
         try:
@@ -565,20 +525,6 @@ class Tableau(SimpleHTTPRequestHandler):
             return self.json(500, {"erreur": "demande non enregistrée"})
         print(f"GitHub : du nouveau sur {depot}, vérification de {app['nom']} demandée", flush=True)
         return self.json(202, {"ok": True, "suite": f"vérification de {app['nom']}"})
-
-    def controler_pr(self, depot, numero, commit):
-        """Contrôles du socle sur le dernier commit d'une PR (controler.yml), pour un dépôt suivi ; le
-        workflow ne fait rien pour une app qui n'est pas faite avec le socle."""
-        try:
-            suivi = depot_suivi(lire_etat(), depot)
-        except (AttributeError, TypeError):
-            return self.json(503, {"erreur": "état des apps indisponible"})
-        if not suivi:
-            return self.json(202, {"ok": True, "suite": "dépôt non suivi"})
-        if erreur := self.lancer("controler.yml", {"depot": depot, "pr": str(numero), "commit": commit}):
-            return erreur
-        print(f"GitHub : PR #{numero} sur {depot} ({commit[:12]}), contrôles du socle demandés", flush=True)
-        return self.json(202, {"ok": True, "suite": f"contrôles de la PR #{numero}"})
 
     def do_POST(self):
         if self.path == "/github":  # GitHub, sans Keycloak : signature vérifiée (github())
@@ -683,11 +629,15 @@ class Tableau(SimpleHTTPRequestHandler):
         return (etat["projets"].get(depot) or cree and PROJETS_LANCES.get(depot)) == self.email()
 
     def projet(self, demande):
-        """Nouveau projet : le workflow crée le dépôt privé claude-murgat/<nom> ; il n'est à la personne qu'une fois
-        créé (noter_projet). Pour un projet créé ou une app qu'elle gère : un lien qui y relie son Claude (relier())."""
+        """Nouveau projet : le workflow crée le dépôt privé claude-murgat/<nom>, sans le socle pour une app déjà faite ; il
+        n'est à la personne qu'une fois créé (noter_projet). Pour un projet créé ou une app qu'elle gère : un lien qui y
+        relie son Claude (relier())."""
         nom = demande.get("nom")
         if not isinstance(nom, str) or not PROJET.fullmatch(nom):
             return self.json(400, {"erreur": "nom invalide : minuscules, chiffres et tirets, une lettre au début, 41 caractères au plus"})
+        deja_faite = demande.get("deja_faite")
+        if not isinstance(deja_faite, bool):
+            return self.json(400, {"erreur": "demande incomplète : recharger la page"})
         besoin = demande.get("besoin") or {}
         if not isinstance(besoin, dict) or not all(isinstance(r := besoin.get(q, ""), str) and len(r) <= MAX_REPONSE for q in QUESTIONS):
             return self.json(400, {"erreur": f"réponses invalides : {MAX_REPONSE} caractères au plus chacune"})
@@ -712,7 +662,7 @@ class Tableau(SimpleHTTPRequestHandler):
         if pris or (etat["projets"].get(depot) or PROJETS_LANCES.setdefault(depot, self.email())) != self.email():
             return self.json(409, {"erreur": f"« {nom} » est déjà pris : choisir un autre nom"})
         reference, depuis = uuid.uuid4().hex[:12], int(time.time())
-        if erreur := self.lancer("nouveau-projet.yml", {"nom": nom, "reference": reference}):
+        if erreur := self.lancer("nouveau-projet.yml", {"nom": nom, "socle": "non" if deja_faite else "oui", "reference": reference}):
             if not deja:
                 PROJETS_LANCES.pop(depot, None)
             return erreur

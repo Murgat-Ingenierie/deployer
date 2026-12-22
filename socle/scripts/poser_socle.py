@@ -7,8 +7,8 @@ Usage :
 - Zone socle : copiée depuis python/ (ou amorce/) ; pour python, s'y ajoutent les outils de la
   session de Claude (.squelette/outils/socle_check/, .squelette/outils/configs/). Puis
   .squelette/version et .squelette/manifeste.json sont écrits.
-- Fichiers métier initiaux : posés seulement s'ils manquent ; « nom » est posé dans deploy.json et
-  pyproject.toml quand ils sont créés. Un fichier métier existant n'est jamais écrasé.
+- Fichiers métier initiaux : posés seulement s'ils manquent ; « nom » est posé dans deploy.json,
+  pyproject.toml et uv.lock quand ils sont créés. Un fichier métier existant n'est jamais écrasé.
 - Une app déjà posée ne voit sa zone socle remplacée qu'avec --mise-a-jour ; sans cette option,
   le script s'arrête si la zone socle diffère (relancé sur une app à jour, il ne change rien).
 - --mise-a-jour réécrit aussi, dans pyproject.toml, les seules épingles du socle
@@ -27,9 +27,9 @@ Usage :
   suivis non ignorés) quand l'app est un dépôt git, comme socle_check ; sinon tout le dossier.
   Un fichier local ignoré (.claude/settings.local.json, permissions accordées par la personne)
   n'est jamais comparé, retiré ni compté dans le manifeste.
-- Le verrou uv.lock n'est pas fourni par le socle : quand il manque ou ne suit plus pyproject.toml,
-  le script le dit et donne la commande (« make verrou » dans l'app, par un dev qui a uv et le
-  réseau). La CI (uv lock --check) et l'image Docker l'exigent.
+- Le verrou uv.lock du socle suit son pyproject.toml. Quand celui de l'app ne suit plus le sien
+  (paquet ajouté, épingle changée), le script le dit et donne la commande (« make verrou » dans
+  l'app, avec uv et le réseau). La CI (uv lock --check) et l'image Docker l'exigent.
 - Refus d'un dossier cible qui n'a pas l'air d'un dépôt d'app : le socle lui-même, un dossier
   parent du socle, la racine, le dossier personnel, ou un dossier qui contient des fichiers
   qu'aucune zone n'admet.
@@ -192,7 +192,7 @@ def contenu(source: Source) -> bytes:
 
 
 def contenu_metier(relatif: str, source: Source, nom: str) -> bytes:
-    """Contenu d'un fichier métier initial, avec le nom de l'app dans deploy.json et pyproject."""
+    """Contenu d'un fichier métier initial, avec le nom de l'app s'il le porte."""
     brut = contenu(source)
     if relatif == "deploy.json":
         donnees = json.loads(brut.decode("utf-8"))
@@ -200,7 +200,7 @@ def contenu_metier(relatif: str, source: Source, nom: str) -> bytes:
             raise Refus("python/deploy.json du socle doit être un objet JSON")
         donnees["nom"] = nom
         return (json.dumps(donnees, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-    if relatif == "pyproject.toml":
+    if relatif in ("pyproject.toml", VERROU):
         texte = brut.decode("utf-8")
         motif = re.compile(rf'^name = "{re.escape(NOM_INITIAL)}"$', re.MULTILINE)
         return motif.sub(f'name = "{nom}"', texte, count=1).encode("utf-8")
