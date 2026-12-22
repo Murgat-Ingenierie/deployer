@@ -10,7 +10,7 @@ Windows : Git Bash).
    rm -f ~/.ssh/murgat-{{NOM}} ~/.ssh/murgat-{{NOM}}.pub
    ssh-keygen -q -t ed25519 -N "" -C claude -f ~/.ssh/murgat-{{NOM}}
 
-2. Envoie sa moitié publique. Ce lien ne sert qu'une fois ; l'accès donné avant à un autre ordinateur s'arrête.
+2. Envoie sa moitié publique. Cet envoi ferme le lien ; l'accès donné avant à un autre ordinateur s'arrête.
 
    curl -sS --data-binary @"$HOME/.ssh/murgat-{{NOM}}.pub" {{LIEN}}
 
@@ -46,7 +46,7 @@ Windows : Git Bash).
 5. Lis CLAUDE.md, à la racine du dépôt, et suis-le : il dit tout le reste. L'essentiel : jamais de push sur main ; quand la
    personne dit « c'est prêt », et pas avant, mets ta branche à jour avec origin/main et pousse-la par
    git push origin HEAD:pret/<sujet>
-   La plateforme ouvre la PR, la fusionne et met l'app en ligne.
+   La plateforme ouvre la PR, la fusionne et met l'app en ligne : ignore le lien « Create a pull request » qu'affiche GitHub.
 
 6. Dis à la personne, en une phrase, que c'est relié, et que l'app partira en ligne quand elle dira « c'est prêt ».
 

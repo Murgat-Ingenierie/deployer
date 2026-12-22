@@ -240,7 +240,7 @@ du déploiement. Au démarrage, l'app crée ce qui manque, sans rien écraser :
 
 ### Par le tableau de bord (la personne qui gère l'app, ou un administrateur)
 
-Pour ce qui ne doit pas aller sur GitHub (données personnelles sensibles), ou un chargement
+Pour ce qui ne doit pas aller sur GitHub (données sensibles : personnelles, financières), ou un chargement
 ponctuel, la personne qui gère l'app (ou un administrateur) peut aussi passer par le tableau de bord. Dans tous les cas, n'écris
 ni écran d'import, ni script de chargement, ni conversion de collations, et ne demande pas de
 volume : la plateforme s'en charge.
@@ -252,7 +252,8 @@ volume : la plateforme s'en charge.
    - PostgreSQL : `pg_dump -Fc <base> > export.dump`, ou `pg_dump <base> | gzip > export.sql.gz`.
    - MongoDB : `mongodump --db <base> --archive=export.archive --gzip`.
    - Redis : le fichier `dump.rdb` (après `redis-cli save`).
-   - SQLite : le fichier de la base, app arrêtée.
+   - SQLite : une copie faite par `VACUUM INTO 'export.db'`, jamais le fichier `.db` lui-même : ses dernières lignes
+     peuvent être encore dans le `-wal` à côté, et la base chargée serait incomplète, ou vide, sans erreur.
 2. La personne qui gère l'app (celle qui l'a déployée, ou un administrateur du tableau de bord) ouvre
    https://tableau.apps.charlesmurgat.com/#/apps/<nom>, section « Base de données », clique
    « Charger une base » (« Charger dans <moteur> » si l'app en a plusieurs), choisit le fichier
@@ -429,7 +430,7 @@ La plateforme refuse une image qui embarque un serveur de base : remplace-le par
    sert, où l'obtenir). Les valeurs restent sur le serveur : elles ne vont jamais sur GitHub.
 3. **Les données** : elles sont dans `base_initiale`, chargées au déploiement ; pour les
    remplacer plus tard, change `recharger_base` et pousse (partie 3). Seules des données
-   personnelles sensibles passent par le tableau (la personne qui gère l'app, ou un administrateur).
+   sensibles (personnelles, financières) passent par le tableau (la personne qui gère l'app, ou un administrateur).
 4. **Mettre à jour** plus tard : une branche et une PR par sujet, fusionnée quand elle dit que
    c'est prêt (partie 5). La fusion met en ligne toute seule, 5 à 10 minutes plus tard, et la
    personne qui gère l'app en reçoit la confirmation dans le chat. Dis-le-lui : « c'est prêt » veut
