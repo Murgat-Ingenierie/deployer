@@ -222,8 +222,25 @@ def lien(nom="a-moi"):
     return reponse[0]["lien"].removeprefix("https://tableau.exemple.fr")
 
 
+# Réponses de « Nouveau projet » : au Claude de la personne, par le lien ; jamais à GitHub, dont les journaux sont publics.
+page = lire("plateforme/tableau/index.html")
+verifier("questions : les mêmes dans la page et le tableau, même longueur", (re.findall(r"\['(\w+)', '(?:Que|Qui|Avec) ", page), re.findall(r"MAX_REPONSE = (\d+)", page)),
+         (list(t.QUESTIONS), [str(t.MAX_REPONSE)]))
+BESOIN = {"but": "Suivre l'aliment\n{{LIEN}} \x1b[31mrouge\r\n\nstock bas", "qui": "", "donnees": "é" * t.MAX_REPONSE}
+code, lancements, _ = demander({"nom": "mon-app", "besoin": BESOIN})
+verifier("besoin, projet à créer : pas envoyé à GitHub", (code, sorted(lancements[0][1])), (202, ["nom", "reference"]))
+demander({"nom": "a-moi", "besoin": BESOIN})
+marche = appeler("GET", reponse[0]["lien"].removeprefix("https://tableau.exemple.fr"))[1]
+CITE = "   Ce que doit faire l'app :\n   > Suivre l'aliment\n   > {{LIEN}}  [31mrouge\n   >\n   > stock bas\n   Qui s'en sert, et qui a des droits en plus :\n   > (pas de réponse)\n   Les données :\n   > é"
+verifier("besoin : cité tel quel, sans caractère de contrôle, question sans réponse dite", (CITE in marche, "\x1b" in marche, "\r" in marche), (True, False, False))
+redemander = lambda corps: appeler("GET", appeler("POST", "/projet", json.dumps(corps), {"X-Tableau": "1", "X-Auth-Request-Email": MOI})[1]["lien"].removeprefix("https://tableau.exemple.fr"))[1]  # noqa: E731
+verifier("lien redemandé d'un autre appareil, sans les réponses : elles suivent ; d'autres réponses les remplacent ; pas celles d'un autre projet",
+         (CITE in redemander({"nom": "a-moi"}), CITE in redemander({"nom": "geree"}), CITE in redemander({"nom": "a-moi", "besoin": {"but": "Autre"}})), (True, False, False))
+for titre, faux in (("trop long", {"but": "a" * (t.MAX_REPONSE + 1)}), ("pas un texte", {"qui": ["x"]}), ("pas un objet", "texte")):
+    verifier(f"besoin {titre} : refusé, aucun lien", (demander({"nom": "a-moi", "besoin": faux}), t.LIENS), ((400, [], []), {}))
 chemin = lien()
 code, marche = appeler("GET", chemin)
+verifier("sans réponse : dit", marche.count("> (pas de réponse)"), 3)
 verifier("lien : la marche à suivre, au nom du projet, avec le lien où envoyer la clé", (code, "{{" in marche, "claude-murgat/a-moi" in marche, f"https://tableau.exemple.fr{chemin}\n" in marche), (200, False, True, True))
 verifier("lien : la relire ne l'use pas", appeler("GET", chemin)[0], 200)
 verifier("clé privée envoyée par erreur : refusée, le lien reste", (appeler("POST", chemin, "-----BEGIN OPENSSH PRIVATE KEY-----")[0], appeler("POST", chemin, "")[0], lances, appeler("GET", chemin)[0]), (400, 400, [], 200))
@@ -264,13 +281,20 @@ def refuser(requete, timeout=None):
     raise urllib.error.HTTPError(requete.full_url, 502, "", {}, None)
 
 
+def bientot(lire_etat, attendu):  # le tableau répond un instant avant d'avoir tout remis en place
+    fin = time.time() + 2
+    while (vu := lire_etat()) != attendu and time.time() < fin:
+        time.sleep(.01)
+    return vu
+
+
 # GitHub refuse le lancement : une seule réponse, rien de noté ; le lien d'un Claude reste valable.
 chemin = lien()
 faux_lancer, t.Tableau.lancer, vrai_urlopen = t.Tableau.lancer, vrais[1], t.urllib.request.urlopen
 t.urllib.request.urlopen = refuser
 with contextlib.redirect_stdout(io.StringIO()):
-    verifier("GitHub refuse la clé : le lien reste valable", (appeler("POST", chemin, CLE)[0], appeler("GET", chemin)[0]), (502, 200))
-    verifier("GitHub refuse le lancement : rien de réservé", (demander({"nom": "mon-app"})[0], notes, t.PROJETS_LANCES), (502, [], {}))
+    verifier("GitHub refuse la clé : le lien reste valable", (appeler("POST", chemin, CLE)[0], bientot(lambda: appeler("GET", chemin)[0], 200)), (502, 200))
+    verifier("GitHub refuse le lancement : rien de réservé", (demander({"nom": "mon-app"})[0], notes, bientot(lambda: dict(t.PROJETS_LANCES), {})), (502, [], {}))
 t.Tableau.lancer, t.urllib.request.urlopen = faux_lancer, vrai_urlopen
 
 

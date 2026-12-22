@@ -37,7 +37,10 @@ PROJET = re.compile(r"(?!(?:auth|relue|tableau)$)[a-z][a-z0-9-]{0,39}[a-z0-9]") 
 PAUSE_PROJET = 5  # secondes entre deux relectures de la création d'un projet
 CLE = re.compile(r"ssh-ed25519 [A-Za-z0-9+/]{68}")
 PROJETS_LANCES, PROJETS_CREES = {}, set()  # dépôt -> e-mail : créations lancées d'ici, et celles réussies, le temps qu'etat.py les relève
-# Liens donnés à un Claude : code -> {nom, fin}. En mémoire : tableau relancé, la personne en redemande un.
+# Questions facultatives de « Nouveau projet » : leurs réponses vont au Claude de la personne avec le lien (relier.txt), et
+# nulle part ailleurs : ni sur le serveur, ni dans un workflow, dont le journal est public.
+QUESTIONS, MAX_REPONSE = {"but": "Ce que doit faire l'app", "qui": "Qui s'en sert, et qui a des droits en plus", "donnees": "Les données"}, 1500
+# Liens donnés à un Claude : code -> {nom, fin, besoin}. En mémoire : tableau relancé, la personne en redemande un.
 LIENS, VERROU_LIENS, DUREE_LIEN = {}, threading.Lock(), 3600
 EMAIL = re.compile(r"[a-z0-9._+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+")  # même règle que demandes.py
 # Étapes du workflow « Déployer une app », dans l'ordre : la page les suit en direct (GET /suivi).
@@ -235,6 +238,14 @@ def suivre(titre, depuis, workflow="deployer.yml"):
             RAISONS[run["id"]] = next((r for j in jobs if (r := raison_exacte(j["id"]))), "")
         reponse["raison"] = RAISONS[run["id"]]
     return reponse
+
+
+def citer(besoin):  # réponses de « Nouveau projet » dans relier.txt, sans caractère qui agirait sur un terminal
+    lignes = []
+    for cle, question in QUESTIONS.items():
+        reponse = besoin.get(cle, "(pas de réponse)").split("\n")
+        lignes += [f"   {question} :", *(f"   > {''.join(c if c.isprintable() else ' ' for c in ligne)}".rstrip() for ligne in reponse)]
+    return "\n".join(lignes)
 
 
 class Tableau(SimpleHTTPRequestHandler):
@@ -528,7 +539,7 @@ class Tableau(SimpleHTTPRequestHandler):
         if self.path.startswith("/importer?"):
             return self.importer()
         try:
-            demande = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 8192)))
+            demande = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 32768)))
             assert isinstance(demande, dict)
         except (ValueError, TypeError, AssertionError):
             return self.json(400, {"erreur": "demande illisible"})
@@ -622,6 +633,10 @@ class Tableau(SimpleHTTPRequestHandler):
         nom = demande.get("nom")
         if not isinstance(nom, str) or not PROJET.fullmatch(nom):
             return self.json(400, {"erreur": "nom invalide : minuscules, chiffres et tirets, une lettre au début, 41 caractères au plus"})
+        besoin = demande.get("besoin") or {}
+        if not isinstance(besoin, dict) or not all(isinstance(r := besoin.get(q, ""), str) and len(r) <= MAX_REPONSE for q in QUESTIONS):
+            return self.json(400, {"erreur": f"réponses invalides : {MAX_REPONSE} caractères au plus chacune"})
+        besoin = {q: besoin[q].strip() for q in QUESTIONS if besoin.get(q, "").strip()}
         etat, depot = lire_etat(), f"claude-murgat/{nom}"
         age = age_etat(etat)
         if age is None or age > 180 or etat.get("projets") is None or etat.get("noms_pris") is None:  # rien à l'aveugle
@@ -630,8 +645,10 @@ class Tableau(SimpleHTTPRequestHandler):
             code, maintenant = secrets.token_urlsafe(24), time.time()
             with VERROU_LIENS:  # un seul lien en cours par projet
                 for vieux in [c for c, l in LIENS.items() if l["nom"] == nom or l["fin"] < maintenant]:
-                    del LIENS[vieux]
-                LIENS[code] = {"nom": nom, "fin": maintenant + DUREE_LIEN}
+                    ancien = LIENS.pop(vieux)
+                    if ancien["nom"] == nom and ancien["fin"] >= maintenant:  # redemandé depuis un autre appareil, qui n'a pas les réponses
+                        besoin = besoin or ancien["besoin"]
+                LIENS[code] = {"nom": nom, "fin": maintenant + DUREE_LIEN, "besoin": besoin}
             print(f"{self.email()} demande un lien pour relier un Claude à {nom}", flush=True)
             return self.json(200, {"ok": True, "nom": nom, "lien": f"https://tableau.{DOMAINE}/claude/{nom}/{code}"})
         # Un dépôt qui existe sans être une app ni un projet : le workflow le voit à l'instant même, et refuse.
@@ -659,7 +676,8 @@ class Tableau(SimpleHTTPRequestHandler):
                                 f"https://tableau.{DOMAINE}/#/projet, de cliquer « Redonner accès » (« Donner accès » la première fois), et de te coller la nouvelle ligne.\n")
         if not envoi:
             with open(os.path.join(self.directory, "relier.txt"), encoding="utf-8") as f:
-                return self.envoyer(200, "text/plain", f.read().replace("{{NOM}}", nom).replace("{{LIEN}}", f"https://tableau.{DOMAINE}{self.path}"))
+                marche = f.read().replace("{{NOM}}", nom).replace("{{LIEN}}", f"https://tableau.{DOMAINE}{self.path}")
+            return self.envoyer(200, "text/plain", marche.replace("{{BESOIN}}", citer(lien["besoin"])))
         longueur = self.headers.get("Content-Length") or ""
         corps = self.rfile.read(min(int(longueur), 1024)) if longueur.isdecimal() else b""
         cle = " ".join(corps.decode("ascii", "replace").split()[:2])
