@@ -1,0 +1,67 @@
+# « C'est prêt » sans compte GitHub : le Claude d'une app pousse sa branche « pret/<sujet> » avec la clé du dépôt
+# (« Nouveau projet »), et claude-murgat en ouvre la PR et la fusionne ici. La fusion met ensuite l'app en ligne,
+# comme celle de toute PR. Lancé par surveiller.py. Si les changements ne se fusionnent
+# pas (conflit), la PR reste ouverte : la même branche, mise à jour et repoussée, la reprend.
+# Le journal est public : ni titre, ni contenu.
+name: Fusionner
+run-name: Fusionner ${{ inputs.depot }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      depot:
+        description: "Dépôt GitHub de l'app (exemple : claude-murgat/heure-beaufort)"
+        required: true
+        type: string
+      branche:
+        description: "Branche déclarée prête : pret/<sujet>"
+        required: true
+        type: string
+      commit:
+        description: "Son dernier commit, vu par la plateforme : SHA complet (40 caractères)"
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency: # par branche : GitHub ne garde qu'un passage en attente par groupe, un groupe par dépôt perdrait des branches
+  group: fusionner-${{ inputs.depot }}-${{ inputs.branche }}
+  cancel-in-progress: false
+
+jobs:
+  fusionner:
+    runs-on: ubuntu-latest
+    environment: { name: projets, deployment: false } # le jeton n'est lisible que depuis main (README)
+    timeout-minutes: 5
+    env:
+      DEPOT: ${{ inputs.depot }}
+      BRANCHE: ${{ inputs.branche }}
+      COMMIT: ${{ inputs.commit }}
+    steps:
+      - name: Ouvrir la PR et la fusionner
+        env:
+          GH_TOKEN: ${{ secrets.PROJETS_TOKEN || secrets.APPS_TOKEN }}
+        run: |
+          refuser() { echo "::error::$1"; echo "## $1" >>"$GITHUB_STEP_SUMMARY"; exit 1; }
+          droit="le jeton PROJETS_TOKEN (dépôt deployer, Settings > Environments > projets) doit avoir « Contents » et « Pull requests » en écriture sur tous les dépôts de claude-murgat"
+          [[ "$DEPOT" =~ ^claude-murgat/[A-Za-z0-9._-]+$ && "$BRANCHE" =~ ^pret/[A-Za-z0-9._/-]{1,100}$ && "$COMMIT" =~ ^[0-9a-f]{40}$ ]] ||
+            refuser "Demande invalide : dépôt de claude-murgat, branche pret/<sujet> et commit complet attendus"
+          principale=$(gh api "repos/$DEPOT" --jq .default_branch) || refuser "Dépôt $DEPOT illisible : $droit"
+          pr=$(gh api "repos/$DEPOT/pulls?state=open&base=$principale&head=claude-murgat:$BRANCHE" --jq '.[0].number // ""') ||
+            refuser "PR de $DEPOT illisibles : $droit"
+          if [ -z "$pr" ]; then # titre : première ligne du dernier commit de Claude, hors commits de fusion
+            titre=$(gh api "repos/$DEPOT/compare/$principale...$COMMIT" --jq '[.commits[] | select(.parents | length == 1) | .commit.message | split("\n")[0][:200]] | last // ""') ||
+              refuser "Changements de $DEPOT illisibles : $droit"
+            pr=$(gh api "repos/$DEPOT/pulls" -f title="${titre:-$BRANCHE}" -f head="$BRANCHE" -f base="$principale" --jq .number) ||
+              refuser "PR impossible à ouvrir : la branche n'apporte rien de plus que $principale, ou $droit"
+          fi
+          # GitHub calcule encore si la PR se fusionne, ou une autre vient de passer : quelques essais.
+          for essai in 1 2 3 4 5 6; do
+            if gh api -X PUT "repos/$DEPOT/pulls/$pr/merge" -f merge_method=squash -f sha="$COMMIT" --silent; then
+              gh api -X DELETE "repos/$DEPOT/git/refs/heads/$BRANCHE" --silent || true # déjà supprimée par GitHub, selon le réglage du dépôt
+              echo "## PR #$pr de $DEPOT fusionnée : la mise en ligne suit" >>"$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep "${PAUSE:-5}"
+          done
+          refuser "La PR #$pr de $DEPOT ne se fusionne pas : mettre $BRANCHE à jour avec $principale (git merge origin/$principale), puis la repousser"

@@ -1,0 +1,51 @@
+Relier Claude au projet {{NOM}}
+
+Ces étapes donnent à cet ordinateur l'accès à un seul dépôt GitHub, claude-murgat/{{NOM}} (privé), pour 30 jours.
+Ni compte GitHub, ni `gh`, ni mot de passe : ne demande pas à la personne de se connecter. Commandes pour bash (sous
+Windows : Git Bash).
+
+1. Crée une clé. Sa moitié privée reste sur cet ordinateur : ne l'affiche pas, ne la copie nulle part.
+
+   mkdir -p ~/.ssh && chmod 700 ~/.ssh
+   rm -f ~/.ssh/murgat-{{NOM}} ~/.ssh/murgat-{{NOM}}.pub
+   ssh-keygen -q -t ed25519 -N "" -C claude -f ~/.ssh/murgat-{{NOM}}
+
+2. Envoie sa moitié publique. Ce lien ne sert qu'une fois ; l'accès donné avant à un autre ordinateur s'arrête.
+
+   curl -sS --data-binary @"$HOME/.ssh/murgat-{{NOM}}.pub" {{LIEN}}
+
+3. Relie le dossier de l'app (rien de commencé : un dossier neuf {{NOM}}). `git init` ne touche pas à un dépôt existant.
+
+   git init -b main
+   git config core.sshCommand "ssh -i ~/.ssh/murgat-{{NOM}} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+   depot=ssh://git@ssh.github.com:443/claude-murgat/{{NOM}}.git; git remote set-url origin $depot 2>/dev/null || git remote add origin $depot
+   for i in $(seq 20); do git fetch -q --prune origin 2>/dev/null && break; sleep 10; done; git fetch --prune origin
+   git config user.email >/dev/null || { git config user.name Claude; git config user.email claude@users.noreply.github.com; }
+
+   La clé s'ouvre en une minute environ, d'où les essais. Encore « Permission denied » après 3 minutes : arrête-toi, et
+   demande à la personne de cliquer « Redonner accès », sur la même page du tableau, et de te coller la nouvelle ligne.
+
+4. Regarde les branches déjà sur GitHub (git branch -r), puis place-toi, selon le cas :
+   - Dossier déjà relié avant (accès expiré, par exemple) : reprends ta branche si son sujet n'est pas encore en ligne ;
+     sinon git switch main, git pull, et une nouvelle branche.
+   - Rien de commencé dans ce dossier, et une branche autre que main et pret/… existe sur GitHub : c'est un travail en cours,
+     fait sur un autre ordinateur. Vois avec la personne si elle veut le continuer (git switch <branche>) ; ne le refais pas.
+   - Rien de commencé dans ce dossier :
+     git switch main
+     git switch -c premiere-version        (ou le nom du sujet, si l'app existe déjà)
+   - App faite dans ce dossier, jamais envoyée : mets dans .gitignore les secrets (.env), les bases et les données réelles,
+     enregistre tout dans un commit, puis, depuis la branche qui le contient :
+     git branch -m main avant-github       (erreur sans gravité s'il n'y a pas de main ; cet historique reste ici, ne le pousse jamais)
+     git switch -c premiere-version
+     git reset -q origin/main              (tes fichiers ne bougent pas)
+     Pas de CLAUDE.md à toi : git checkout origin/main -- CLAUDE.md
+     Tu en as un : garde-le, et ajoute-lui la section « Plateforme Charles Murgat » de git show origin/main:CLAUDE.md
+     git add -A && git ls-files            (relis la liste : ni secret, ni base, ni données réelles)
+     git commit -m "Première version"
+
+5. Lis CLAUDE.md, à la racine du dépôt, et suis-le : il dit tout le reste. L'essentiel : jamais de push sur main ; quand la
+   personne dit « c'est prêt », et pas avant, mets ta branche à jour avec origin/main et pousse-la par
+   git push origin HEAD:pret/<sujet>
+   La plateforme ouvre la PR, la fusionne et met l'app en ligne.
+
+6. Dis à la personne, en une phrase, que c'est relié, et que l'app partira en ligne quand elle dira « c'est prêt ».
