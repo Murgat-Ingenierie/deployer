@@ -1,0 +1,14 @@
+{
+  "nom": "essai-projet",
+  "depot": "claude-murgat/essai-projet",
+  "commit": "19606080eba3b8948a0ab83ef0a68270c3e77964",
+  "voie": "auto",
+  "donnees": true,
+  "proprietaire": "MurgatAdmin",
+  "variables": [],
+  "memoire": 128,
+  "base": null,
+  "base_initiale": [],
+  "recharger_base": null,
+  "revue_avant": "2027-06-22"
+}
