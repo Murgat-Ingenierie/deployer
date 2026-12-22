@@ -56,7 +56,7 @@ PY
 VERT = {"porte": {"code": 0, "sortie": "stack=python\nversion=0.1.0\nnom=essai"}}
 
 
-def jouer(scenario, mode="pr", depot="claude-murgat/essai", github=False, app=True):
+def jouer(scenario, mode="pr", depot="claude-murgat/essai", github=False, app=True, journal=""):
     """(code, sortie, rapport, étapes appelées) de controler_socle.sh sur une fausse app."""
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(f"{d}/racine/socle/outillage")
@@ -69,7 +69,8 @@ def jouer(scenario, mode="pr", depot="claude-murgat/essai", github=False, app=Tr
         open(f"{d}/scenario.json", "w").write(json.dumps({**VERT, **scenario}))
         os.makedirs(f"{d}/tmp")
         env = {"PATH": "/usr/bin:/bin", "HOME": d, "TMPDIR": f"{d}/tmp", "FAUX_SCENARIO": f"{d}/scenario.json",
-               "FAUX_APPELS": f"{d}/appels", **({"GITHUB_ACTIONS": "true"} if github else {})}
+               "FAUX_APPELS": f"{d}/appels", **({"GITHUB_ACTIONS": "true"} if github else {}),
+               **({"SOCLE_JOURNAL": journal} if journal else {})}
         r = subprocess.run(["bash", f"{d}/racine/controler_socle.sh", mode, f"{d}/app" if app else f"{d}/absente", depot,
                             f"{d}/rapport.md"], env=env, capture_output=True, text=True, timeout=60)
         rapport = open(f"{d}/rapport.md").read() if os.path.exists(f"{d}/rapport.md") else None
@@ -147,7 +148,7 @@ piege = "<img src=x onerror=alert(1)> @quelquun [lien](https://exemple.invalid) 
 statique = "\n".join([f"app/pages/a.py:2: S11 [bloquant] {piege} — Pour la personne : {piege}", "=== ruff check ===", "::warning::pirate",
                       piege, "ÉCHEC Étape statique : en échec : ruff check"])
 journal = "\n".join(["::warning::pirate", piege, "````", "### Étape statique : pirate", "</details>", piege])
-code, sortie, rapport, appels = jouer({"statique": {"code": 1, "sortie": statique, "resume": [["ruff check", journal, None]]}}, github=True)
+code, sortie, rapport, appels = jouer({"statique": {"code": 1, "sortie": statique, "resume": [["ruff check", journal, None]]}}, github=True, journal="complet")
 dehors = hors_blocs(rapport)
 verifier("injection : rien de l'app hors des blocs de code",
          ([l for l in dehors if any(m in l for m in ("<img", "@quelquun", "](https", "pirate"))], dehors.count("</details>")),
@@ -160,6 +161,14 @@ arret = max(i for i, l in enumerate(lignes[:pirate]) if l.startswith("::stop-com
 jeton = lignes[arret].split("::")[2]
 verifier("injection : commandes suspendues autour de la sortie du socle", (bool(re.fullmatch(r"[0-9a-f]{32}", jeton)),
          f"::{jeton}::" in lignes[pirate:]), (True, True))
+
+# Journal public (GitHub Actions, sans SOCLE_JOURNAL=complet) : rien de l'app, seulement les étapes, leur verdict et les
+# noms de contrôles ; le rapport (commentaire de la PR) est le même qu'avec la sortie complète.
+code, publique, meme_rapport, _ = jouer({"statique": {"code": 1, "sortie": statique, "resume": [["ruff check", journal, None]]}}, github=True)
+verifier("journal public : rien de l'app", (code, [l for l in publique.splitlines() if l]),
+         (1, ["##### Socle : porte #####", "passé", "##### Socle : cadrage #####", "passé", "##### Socle : statique #####", "en échec (code 1)",
+              "ECHEC : contrôles du socle en échec : contrôles statiques (ruff check)"]))
+verifier("journal public : rapport entier", meme_rapport, rapport)
 
 # 1g. Rapport borné (commentaire GitHub : 65 536 caractères au plus).
 beaucoup = "\n".join(f"app/x{i}.py:{i}: S20 [bloquant] {'message ' * 60} — Pour la personne : phrase" for i in range(2000))
@@ -325,6 +334,10 @@ verifier("socle-ci.yml : lancée depuis socle/, aussi quand controler_socle.sh c
 verifier("socle-ci.yml : témoin contrôlé par controler_socle.sh",
          ('../controler_socle.sh pr "$app" claude-murgat/temoin ' in SOCLE_CI.get("temoin", ""),
           "--preparer-temoin" in SOCLE_CI.get("temoin", ""), "secrets." in WORKFLOWS["socle-ci.yml"]), (True, True, False))
+# Sortie complète pour le témoin seulement ; ni le rapport ni la sortie d'une app dans un journal ou un résumé publics.
+verifier("SOCLE_JOURNAL=complet : socle-ci.yml seulement", [n for n, t in sorted(WORKFLOWS.items()) if "SOCLE_JOURNAL" in t], ["socle-ci.yml"])
+for nom, titre in (("controler.yml", "Contrôles du socle"), ("deployer.yml", "Contrôles du socle")):
+    verifier(f"{nom} : rapport absent du résumé public", re.findall(r"cat [^\n]*rapport\.md", etape(WORKFLOWS[nom], titre)), [])
 
 for nom, texte in WORKFLOWS.items():
     scripts = re.findall(r"run: \|\n((?:(?: {10,}.*)?\n)+)", texte)

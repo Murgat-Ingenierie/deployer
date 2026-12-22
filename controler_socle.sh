@@ -15,6 +15,9 @@
 # est à corriger) ; ERREUR : raison (code 3, les contrôles ne sont pas allés au bout pour une raison de la
 # plateforme : socle invalide, docker absent, outils de CI ou référentiel du socle impossibles à
 # préparer) ; code 2 : erreur d'usage.
+# Sous GitHub Actions, le journal de ce dépôt est public et l'app privée : la sortie des étapes n'y va pas
+# (code et messages de l'app), seulement leur nom et leur verdict ; tout le détail est dans le rapport.
+# SOCLE_JOURNAL=complet la montre quand même : pour le témoin du socle (socle-ci.yml), jamais pour une app.
 set -euo pipefail
 
 racine=$(cd "$(dirname "$0")" && pwd)
@@ -32,6 +35,8 @@ trap 'rm -rf "$travail"' EXIT
 
 # Constats en texte (une ligne chacun), lus plus bas pour le rapport ; deploy.json["nom"] = nom du dépôt.
 export SOCLE_FORMAT=texte SOCLE_DEPOT="$depot"
+discret=""
+[ "${GITHUB_ACTIONS:-}" != true ] || [ "${SOCLE_JOURNAL:-}" = complet ] || discret=1
 jeton=""
 suspendre() {  # sous GitHub Actions, aucune commande de workflow (::…::) venue de l'app n'agit
   [ "${GITHUB_ACTIONS:-}" = true ] || return 0
@@ -41,16 +46,22 @@ suspendre() {  # sous GitHub Actions, aucune commande de workflow (::…::) venu
 reprendre() { [ -z "$jeton" ] || echo "::$jeton::"; jeton=""; }
 
 faites=()  # « nom:code » de chaque étape lancée, dans l'ordre
-# etape <nom> <commande…> : sortie montrée et gardée dans $travail/<nom>.log ; résumé du socle (une section
+# etape <nom> <commande…> : sortie gardée dans $travail/<nom>.log, et montrée sauf journal public ($discret,
+# où seuls le nom de l'étape et son verdict s'affichent) ; résumé du socle (une section
 # par contrôle en échec, SOCLE_RESUME) dans $travail/<nom>.md, vide au départ.
 etape() {
   local nom=$1 code=0
   shift
   printf '\n##### Socle : %s #####\n' "$nom"
   : >"$travail/$nom.md"
-  suspendre
-  SOCLE_RESUME="$travail/$nom.md" "$@" 2>&1 | tee "$travail/$nom.log" || code=$?
-  reprendre
+  if [ -n "$discret" ]; then
+    SOCLE_RESUME="$travail/$nom.md" "$@" >"$travail/$nom.log" 2>&1 || code=$?
+    if [ "$code" = 0 ]; then echo "passé"; else echo "en échec (code $code)"; fi
+  else
+    suspendre
+    SOCLE_RESUME="$travail/$nom.md" "$@" 2>&1 | tee "$travail/$nom.log" || code=$?
+    reprendre
+  fi
   faites+=("$nom:$code")
   return "$code"
 }
@@ -186,7 +197,7 @@ else:
             taille += sum(len(l) + 1 for l in entree) + 1
         texte += ("\n#### Ce qui a bloqué\n\n" if pas_au_bout else "\n#### À corriger\n\n") + bloc(lignes[:-1])
         if restants:
-            texte += f"\n… et {restants} autre(s) : la liste complète est dans le journal de la vérification.\n"
+            texte += f"\n… et {restants} autre(s) : « make verifier » dans l'app donne la liste complète.\n"
     coupees = 0
     for titre, parties in details:
         entete, corps = f"\n<details><summary>Détail : {html.escape(titre)}</summary>\n\n", ""
@@ -198,7 +209,7 @@ else:
         if corps:
             texte += entete + corps + "</details>\n"
     if coupees:
-        texte += f"\n({coupees} section(s) du détail coupée(s) : elles sont dans le journal de la vérification.)\n"
+        texte += f"\n({coupees} section(s) du détail coupée(s) : « make verifier » dans l'app les montre.)\n"
 with open(rapport, "w", encoding="utf-8") as f:
     f.write(texte)
 print(("ERREUR" if pas_au_bout else "ECHEC") + f" : {raison}" if raison else "OK")

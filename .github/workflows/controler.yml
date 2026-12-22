@@ -8,7 +8,8 @@
 # Un seul job, comme deployer.yml : APPS_TOKEN n'est que dans l'environnement des étapes qui lisent l'app
 # et écrivent sur la PR ; l'étape qui contrôle n'en a aucun (le code de l'app y tourne, dans des
 # conteneurs). Ce dépôt est public, ses journaux et ses artefacts aussi : l'app ne passe par aucun
-# artefact, et rien de secret par une sortie de job (elle s'afficherait en clair dans le journal).
+# artefact, et rien de secret par une sortie de job (elle s'afficherait en clair dans le journal). Le
+# détail des contrôles (extraits de l'app) ne va que dans le commentaire de la PR, sur le dépôt privé.
 # La run n'échoue que pour un souci de la plateforme (dépôt illisible, contrôles pas allés au bout, statut
 # ou commentaire non écrit) : alertes.py le dit dans support-dev. Une app à corriger n'en est pas un : son
 # statut en échec est sur la PR.
@@ -120,7 +121,9 @@ jobs:
           case "$code" in 0) verdict=vert ;; 1) verdict=rouge ;; *) verdict=erreur ;; esac
           [ -s "$RUNNER_TEMP/rapport.md" ] || verdict=erreur
           echo "verdict=$verdict" >>"$GITHUB_OUTPUT"
-          { echo "## Contrôles du socle : $verdict"; echo; cat "$RUNNER_TEMP/rapport.md" 2>/dev/null || true; } >>"$GITHUB_STEP_SUMMARY"
+          # Dernière ligne du script : noms de contrôles seulement, rien de l'app (résumé public).
+          { echo "## Contrôles du socle : $verdict"; echo; tail -n 1 "$RUNNER_TEMP/controles.txt"; echo
+            echo "Le détail n'est pas ici (journal public) : il est dans le commentaire de la PR."; } >>"$GITHUB_STEP_SUMMARY"
 
       # Run annulée (commit plus récent sur la PR) : rien à dire, les contrôles suivants s'en chargent. Des
       # contrôles qui n'ont pas pu tourner (délai, étape en échec) laissent « erreur », jamais « en cours ».
@@ -145,7 +148,7 @@ jobs:
             echo "<!-- socle-controles -->"
             echo "## $titre"
             echo
-            echo "Commit \`${COMMIT:0:12}\` · [détail de la vérification]($run)"
+            echo "Commit \`${COMMIT:0:12}\` · [déroulé de la vérification]($run)"
             echo
             if [ "$VERDICT" = manque ]; then
               echo "Cette app est publiée comme app faite avec le socle : son dépôt doit garder le dossier \`.squelette/\` à sa racine, tel que le socle l'a posé (il est intact sur \`main\`). Ce commit ne l'a plus, et la mise en ligne le refuserait."

@@ -153,7 +153,7 @@ sinon des contrôles). Les autres apps suivent le chemin décrit plus haut, sans
 - **À la mise en ligne** (fusion d'une PR, ou bouton) : pas de préparation par Claude ni de commit
   « Préparation pour la plateforme » (le socle fournit déjà `Dockerfile`, `deploy.json` et
   `CLAUDE.md`). À la place, la porte refait les mêmes contrôles sur le commit à publier ; en échec,
-  rien n'est publié, et la raison va dans le résumé de la run et en commentaire sur la PR fusionnée :
+  rien n'est publié, et la raison va en commentaire sur la PR fusionnée :
   ce qu'il faut corriger dans l'app, le dossier `.squelette/` qui manque, ou des contrôles pas allés
   au bout (délai, souci de la plateforme), sans rien à corriger dans l'app.
   La recherche de secrets et `verifier.sh` passent ensuite, comme pour toutes les apps.
@@ -165,8 +165,9 @@ corriger, code 3 : pas allés au bout pour une raison de la plateforme (socle in
 de CI). Le code de l'app ne tourne que dans des conteneurs, dans une étape sans secret ; les deux
 workflows n'ont qu'un job, et `APPS_TOKEN` n'est que dans l'environnement des étapes qui lisent l'app
 ou écrivent sur la PR. Rien ne passe par un artefact ni par une sortie de job, que ce dépôt public
-rendrait lisibles par tous. Les journaux de ces runs sont publics aussi : ils citent des chemins et
-des extraits de code de l'app en échec. Le commentaire de la PR reprend les
+rendrait lisibles par tous. Les journaux de ces runs sont publics aussi : ils ne montrent que le nom et
+le verdict de chaque étape, et le nom des contrôles en échec. Le détail (chemins, extraits de code de
+l'app) ne va que dans le commentaire de la PR, sur le dépôt privé de l'app. Ce commentaire reprend les
 constats du socle (avec la phrase pour la personne), puis le résumé que `controler.sh` écrit pour chaque
 contrôle en échec (`SOCLE_RESUME`). Essais : `python3 -I essais/controler_socle.py`. CI du socle sur
 toute PR qui touche `socle/` ou `controler_socle.sh` : [CI du socle](.github/workflows/socle-ci.yml),

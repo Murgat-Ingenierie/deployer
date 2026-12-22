@@ -82,6 +82,8 @@ jobs:
         with:
           python-version: "3.13"
       - name: Témoin contrôlé par controler_socle.sh, comme une PR d'app
+        env:
+          SOCLE_JOURNAL: complet # le témoin est public : sa sortie peut s'afficher, celle d'une app jamais
         run: |
           set -euo pipefail
           version="$(tr -d '[:space:]' < VERSION)"

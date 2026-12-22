@@ -164,11 +164,12 @@ jobs:
           echo "code=$code" >>"$GITHUB_OUTPUT"
           if [ "$code" != 0 ]; then
             raison=$(tail -n 1 "$RUNNER_TEMP/porte.txt")
-            echo "::error::${raison//%/%25} ; rien n'est publié (détail dans le résumé et sur la PR fusionnée)"
-            { echo "## Contrôles du socle en échec : rien n'est publié"; echo; cat "$RUNNER_TEMP/rapport.md" 2>/dev/null; } >>"$GITHUB_STEP_SUMMARY"
+            echo "::error::${raison//%/%25} ; rien n'est publié (détail sur la PR fusionnée)"
+            # Résumé public : noms de contrôles seulement ; les extraits de l'app vont sur la PR (dépôt privé).
+            { echo "## Contrôles du socle en échec : rien n'est publié"; echo; echo "$raison"; } >>"$GITHUB_STEP_SUMMARY"
             exit 1
           fi
-          { echo "## Contrôles du socle"; echo; cat "$RUNNER_TEMP/rapport.md"; } >>"$GITHUB_STEP_SUMMARY"
+          echo "## Contrôles du socle : tout est passé" >>"$GITHUB_STEP_SUMMARY"
 
       - name: Dire pourquoi sur la PR
         if: failure() && (steps.reconnaitre.outcome == 'failure' || steps.porte.outcome == 'failure')
@@ -181,7 +182,7 @@ jobs:
           commit=$(git --git-dir="$RUNNER_TEMP/app.git" rev-parse HEAD)
           pr=$(gh api "repos/$DEPOT/commits/$commit/pulls" --jq '[.[] | select(.merged_at != null)][0].number // empty' 2>/dev/null || true)
           if ! [[ "$pr" =~ ^[0-9]+$ ]]; then
-            echo "## Aucune PR fusionnée ne correspond à ce commit : la raison reste dans ce résumé." >>"$GITHUB_STEP_SUMMARY"
+            echo "## Aucune PR fusionnée ne correspond à ce commit : pas de commentaire. « make verifier » dans l'app montre le détail." >>"$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
@@ -199,7 +200,7 @@ jobs:
             echo "<!-- socle-mise-en-ligne -->"
             echo "## Mise en ligne refusée : $titre"
             echo
-            echo "Commit \`${commit:0:12}\`, fusionné par cette PR : il n'est pas mis en ligne (une version déjà en ligne y reste). [Détail de la vérification]($run)"
+            echo "Commit \`${commit:0:12}\`, fusionné par cette PR : il n'est pas mis en ligne (une version déjà en ligne y reste). [Déroulé de la vérification]($run)"
             echo
             case "$cause" in
               marqueur)
