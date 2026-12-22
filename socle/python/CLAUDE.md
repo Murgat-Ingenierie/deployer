@@ -13,14 +13,12 @@ personne. Il dit, avec ses mots :
 - à quoi sert l'app, pour qui, combien de personnes ; ses écrans, ses règles, ses calculs ;
 - ce qu'on saisit et garde, données personnelles comprises (d'un Excel : seulement la structure) ;
 - les rôles : qui voit quoi, qui décide (sans rien dire, chacun ne voit que ses fiches) ;
-- oui ou non : calculs au-delà de totaux et de moyennes ? fichiers à importer, documents à
-  produire ? action sans clic (rappel, envoi planifié) ? lien avec un autre logiciel, une machine,
-  l'annuaire ? plus de 100 000 fiches par an, ou 30 personnes qui saisissent en même temps ?
 - ce qui reste à décider. Un point hors du cadre (action sans clic, autre logiciel) : skill
   `hors-cadre` avant de coder.
 
 Envoie-le tout de suite (`git add docs/besoin.md`, commit, push de ta branche : rien ne part en
-ligne), et tiens-le à jour quand la demande change.
+ligne), et tiens-le à jour quand la demande change. `docs/cadrage.toml` garde les cinq réponses qui
+ont décidé de la technique : ne les redemande pas ; corrige-en une si le besoin change.
 
 ## Où va chaque chose
 

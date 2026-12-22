@@ -2,18 +2,15 @@
 """Produit le référentiel de socle_check depuis ce dépôt socle (ARCHITECTURE.md §7.1 et §10).
 
 Usage :
-    python3 scripts/referentiel.py --stack python|amorce --sortie DIR
+    python3 scripts/referentiel.py --stack python --sortie DIR
 
 DIR (absent ou vide) reçoit : structure.toml, seuils.toml, stack.toml, variables_reservees.toml
 (source unique des noms de variables refusés dans deploy.json, règle S22 : copie exacte de
 python/.squelette/variables_reservees.toml, pour toutes les stacks), configs/ (copie de
 outillage/configs/) et manifeste.json ({"version", "stack", "fichiers": {chemin: sha256}}). Le
-manifeste couvre la zone socle telle que poser_socle.py la pose dans une app (python/ ou amorce/,
+manifeste couvre la zone socle telle que poser_socle.py la pose dans une app (python/,
 .squelette/outils/**, .squelette/version), calculée par socle_check.manifeste sur une pose réelle
 dans un dossier temporaire : ce que la CI attend est exactement ce que la pose écrit.
-
-L'amorce n'a pas de seuils propres : son référentiel reprend ceux de python (ses règles S01, S03
-et S05 ne les lisent pas).
 
 Codes de sortie : 0 référentiel écrit ; 1 refus ; 2 erreur d'usage ou interne.
 """

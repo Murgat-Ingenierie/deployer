@@ -27,12 +27,15 @@ Windows : Git Bash).
    La clé s'ouvre en une minute environ, d'où les essais. Encore « Permission denied » après 3 minutes : arrête-toi, et
    demande à la personne de cliquer « Redonner accès », sur la même page du tableau, et de te coller la nouvelle ligne.
 
-   Regarde ensuite si c'est une « app du socle » (code de départ commun, en Python) : cette ligne affiche alors .squelette.
+   Regarde ensuite si c'est une « app du socle » (code de départ commun, choisi d'après le besoin) : cette ligne affiche alors
+   au moins un nom.
 
-   git ls-tree --name-only origin/main .squelette
+   git ls-tree --name-only origin/main docs/cadrage.toml .squelette
 
-   App du socle : il faut sur cet ordinateur python3 (3.11 ou plus), make et uv. Vérifie-les (python3 --version, make --version,
-   uv --version) et installe maintenant ce qui manque, avec l'accord de la personne : dès l'étape 4, le dossier te l'interdit.
+   App du socle déjà commencée : git show origin/<branche>:.squelette/stack.toml dit la technique de la branche que tu vas
+   prendre (une erreur : pas encore choisie, rien à vérifier). Il faut alors sur cet ordinateur python3 (3.11 ou plus), avec
+   make et uv pour python, node et npm pour nextjs. Vérifie-les (--version) et installe maintenant ce qui manque, avec l'accord
+   de la personne : dès l'étape 4, le dossier te l'interdit.
 
 4. Regarde les branches déjà sur GitHub (git branch -r), puis place-toi, selon le cas :
    - Dossier déjà relié avant (accès expiré, par exemple) : reprends ta branche si son sujet n'est pas encore en ligne ;
@@ -43,10 +46,12 @@ Windows : Git Bash).
    - Rien de commencé dans ce dossier :
      git switch main
      git switch -c premiere-version        (ou le nom du sujet, si l'app existe déjà)
+   - La personne dit que l'app change de technique : dans ce dossier neuf, reprends le besoin, pas le code, puis suis CLAUDE.md.
+     git switch main && git switch -c <autre sujet> && git checkout origin/<ancienne branche> -- docs
    - App faite dans ce dossier, jamais envoyée, mais le dépôt est celui d'une app du socle : arrête-toi, ne mélange pas les deux.
      La personne choisit : garder son app telle quelle (elle crée un autre projet en cochant « J'ai déjà une app », et te colle
-     la nouvelle ligne), ou la refaire sur le socle (étape 3 dans un dossier neuf, puis son code, morceau par morceau, aux
-     places que dit CLAUDE.md).
+     la nouvelle ligne), ou la refaire sur le socle (étape 3 dans un dossier neuf et code de départ posé, puis son code, morceau
+     par morceau, aux places que dit alors CLAUDE.md).
    - App faite dans ce dossier, jamais envoyée : mets dans .gitignore les secrets (.env), les bases et les données réelles,
      enregistre tout dans un commit, puis, depuis la branche qui le contient :
      git for-each-ref --format='%(refname:short)' refs/heads | while read -r b; do git branch -m "$b" "avant-github/$b"; done
@@ -67,14 +72,17 @@ Windows : Git Bash).
 
 7. App à faire : il te faut son besoin avant de coder (ce que fait l'app, qui s'en sert et qui a des droits en plus, les données).
    Pars de ses réponses, ci-dessous, et pose seulement les questions qui manquent, en français simple, deux ou trois à la fois.
-   Un fichier existant (Excel…) reste hors de ce dossier : n'en reprends que la structure. Résume en quelques lignes, attends son
-   accord, puis écris ce résumé dans docs/besoin.md pour une app du socle, sinon dans CLAUDE.md, nouvelle section « Besoin »,
+   Un fichier existant (Excel…) reste hors de ce dossier : n'en reprends que la structure.
+   App du socle : suis CLAUDE.md, qui mène du besoin au code de départ. La technique se déduit du besoin par une commande : ne la
+   demande pas à la personne, ne la choisis pas toi-même.
+   Autre app : résume en quelques lignes, attends son accord, puis écris ce résumé dans CLAUDE.md, nouvelle section « Besoin »,
    et envoie-le tout de suite :
-   git add <ce fichier> && git commit -m "Besoin" && git push -u origin <ta branche>      (rien ne part en ligne)
+   git add CLAUDE.md && git commit -m "Besoin" && git push -u origin HEAD      (rien ne part en ligne)
    App déjà faite : ne la recommence pas. Si elle ne correspond pas aux réponses ci-dessous, dis-le.
 
-8. App du socle, dossier relié pour la première fois : ses règles ne se chargent bien qu'au démarrage d'une session. Donne à la
-   personne le chemin du dossier ; elle y ouvre une nouvelle session Claude Code et écrit « Lis docs/besoin.md et continue ».
+8. App du socle, dès que son code de départ est dans ce dossier : ses règles ne se chargent bien qu'au démarrage d'une session.
+   Donne à la personne le chemin du dossier ; elle y ouvre une nouvelle session Claude Code et écrit « Lis docs/besoin.md et
+   continue ».
 
 Ce que la personne a répondu en créant le projet :
 

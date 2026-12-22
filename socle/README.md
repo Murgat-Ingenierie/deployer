@@ -21,13 +21,13 @@ décisions sont dans [ARCHITECTURE.md](ARCHITECTURE.md) : toute dérogation s'y 
 
 | Dossier | Rôle |
 |---|---|
-| `amorce/` | dépôt « sans code » : Claude y cadre le besoin dans `docs/` (en réserve : « Nouveau projet » pose `python/` directement) |
+| `amorce/` | premier commit d'un projet : de quoi recueillir le besoin dans `docs/`, sans code ni technique |
 | `python/` | squelette posé dans chaque app Python (zone socle figée + fichiers métier initiaux) |
 | `outillage/` | `socle_check`, configurations des outils, porte (`cadrage.py --porte`) et séquence des contrôles (`controler.sh`), lancées par le deployer |
 | `.github/` | CI du socle, gardée pour référence (les apps n'ont aucun workflow) |
 | `temoins/python/` | app témoin (demandes de dépense avec justificatif, budgets communs, synthèse, bilans par mois et par budget, export CSV, rôles `valideur` et `compta`) : doit passer tous les contrôles |
 | `pieges/python/` | surcouches piégées : chacune doit échouer pour la raison de son `ATTENDU` |
-| `scripts/` | poser le socle, produire le référentiel, assembler, essayer les pièges, publier |
+| `scripts/` | choisir la technique d'après le besoin, poser le socle, produire le référentiel, assembler, essayer les pièges, publier |
 | `docs/` | ce que le deployer lance sur chaque branche prête d'une app ; ce qu'une session de Claude a, et n'a pas |
 | `tests/` | tests du dépôt (`unittest`, bibliothèque standard) |
 
@@ -130,11 +130,11 @@ motif, sa catégorie et sa raison (75 sur 186). Un test, une garde, un décideur
 ## Poser le socle dans une app
 
 ```sh
-# Nouveau dépôt (« Nouveau projet » du tableau de bord le fait), ou passage d'une amorce au
-# squelette Python (garde docs/, retire .amorce/)
+# Nouveau projet, besoin recueilli : choisit la technique d'après docs/cadrage.toml et la pose
+# (la commande que donne amorce/CLAUDE.md)
+python3 -B scripts/choisir.py --app ../mon-app --nom mon-app
+# Poser une technique précise
 python3 -B scripts/poser_socle.py --stack python --app ../mon-app --nom mon-app
-# Dépôt « sans code » (amorce)
-python3 -B scripts/poser_socle.py --stack amorce --app ../mon-app --nom mon-app
 # Monter une app posée à la version courante du socle (remplace la zone socle)
 python3 -B scripts/poser_socle.py --stack python --app ../mon-app --nom mon-app --mise-a-jour
 ```
@@ -304,10 +304,9 @@ est au §13 d'[ARCHITECTURE.md](ARCHITECTURE.md).
    neuve n'en a pas besoin (`uv.lock` fourni) ; un paquet ajouté, si.
 3. **Hachages des outils de CI** : `outillage/requirements-outils.txt` n'a pas encore les
    `--hash` (`uv pip compile --generate-hashes`).
-4. **GNU make** : les Makefiles de l'app et de l'amorce n'ont tourné que sous les tests du
-   dépôt, qui extraient leurs recettes. Lancer une fois `make verifier`, `make verrou`, `make
-   page`, `make migration`, `make essayer` et `make remettre` sous GNU make 4.x, et sous make
-   3.81 si des sessions tournent sur macOS.
+4. **GNU make** : `make verifier`, `verrou`, `page`, `migration`, `essayer` et `remettre` ont
+   tourné sous GNU make 4.4.1 (Linux). Les lancer une fois sous make 3.81 si des sessions tournent
+   sur macOS.
 5. **Premier passage complet** : faire tourner une fois la CI du socle en vert sur GitHub, mode
    complet compris (docker : image, boîte noire, pièges et mutants avec leur contrôle). Ici,
    seul l'équivalent local a tourné.
@@ -336,9 +335,9 @@ avant une app qui en a besoin. La personne ne lance qu'un `make page` à la fois
 
 ## Ce qui manque en v0.1
 
-- **Next.js, reporté après le pilote** : l'amorce propose Python pour tous
-  (`DISPONIBLES = ("python",)`), avec la raison affichée.
-- Le bouton « Valider » du tableau de la plateforme : un dev pose le socle à la main.
+- **Next.js, reporté après le pilote** : d'ici là, Python est posé même quand Next.js suffirait, et
+  la phrase dite à la personne l'explique. L'ajouter : un dossier `nextjs/`, son nom dans `STACKS`
+  (`scripts/poser_socle.py`), et ses contrôles (`outillage/`). Le parcours ne change pas.
 - Les sorties réseau, les bases autres que SQLite et les tâches sans clic : refusées, elles
   passent par un dev (`make demande-dev`).
 - Ce qui viendra après est listé au §12 d'[ARCHITECTURE.md](ARCHITECTURE.md). Les limites

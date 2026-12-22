@@ -134,20 +134,9 @@ déclarée prête, puis sur le commit fusionné avant la mise en ligne (docs/pre
   `main`, `--no-verify`, `git -c`, `pip install` refusés par Claude Code lui-même, avant la
   garde ; `disableBypassPermissionsMode` interdit le mode qui accepte tout sans demander.
 
-Une amorce (dépôt de cadrage, sans code) n'a que la garde : écriture dans `docs/`
-seulement (`.md` et `cadrage.toml`), même sous-langage que dans une app (même lecteur, au
-caractère près), sans heredoc, git sans forcer ni viser `main` avec ses options en liste fermée.
-Avant chaque action, sa garde cherche aussi un fichier de consignes hors de sa place
-(`docs/sous/CLAUDE.md`...) ou un lien vers un dossier hors de l'amorce, et refuse tout, lectures
-comprises, tant qu'il est là ; ses lectures
-(`Read`, `Glob`, `Grep`, que son `matcher` lui envoie) suivent les règles de l'app. Avant chaque
-commande, elle vérifie `.git` : un `.git` qui n'est pas un dossier, un `commondir`, `gitdir`,
-`config.worktree` ou `objects/info/alternates`, un distant à l'ancienne (`.git/remotes/`,
-`.git/branches/` non vide), un crochet actif ou un réglage git qui ferait exécuter un programme
-bloquent toute commande, et Claude ne pousse rien avant qu'un dev ait regardé. Ses options de
-git sont, comme dans l'app, une liste par sous-commande, sans `--output` ni `-o`. « Nouveau
-projet » ne la pose plus : elle garde la mise en ligne par demande de fusion (branche, `gh pr
-create`, `gh pr checks`, `gh pr merge --squash`), à reprendre avant de la remettre en service.
+Avant le code de départ (recueil du besoin), le dépôt n'a ni garde ni réglages : il n'y a encore rien à
+protéger, et Claude doit pouvoir installer les outils de la technique choisie. La première
+session s'arrête une fois le code posé ; la suivante démarre avec tout ce qui précède.
 
 Ces protections servent la session : ce qu'elle pourrait casser ou exécuter avant toute mise en
 ligne. Ce qui est fusionné, c'est la porte du deployer qui en juge.

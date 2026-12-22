@@ -154,7 +154,7 @@ verifier("étapes et conditions", [(n, condition(n)[0]) for n in noms], [
     ("Effacer l'ancien rapport", "env.SOCLE == '1'"), ("Attendre la mise en ligne", "env.APP_URL != ''")])
 porte = condition("Contrôles du socle")[1]
 verifier("porte : aucun secret, script partagé, socle de ce dépôt",
-         ("secrets." in porte, "env:" in porte, './controler_socle.sh porte "$porte" "$DEPOT"' in porte), (False, False, True))
+         ("secrets." in porte, "env:" in porte, './controler_socle.sh "$porte" "$DEPOT"' in porte), (False, False, True))
 verifier("porte : aucun secret au niveau du job",
          re.search(r"    env:\n((?:      .*\n)+)    steps:", WORKFLOW).group(1).count("secrets."), 0)
 

@@ -6,8 +6,9 @@
 # et statique ; tests et execution ensuite, seulement si tout cela passe (comme dans la CI du socle).
 # Le code de l'app ne s'exécute que dans des conteneurs (docker, étapes tests et execution) : aucun
 # secret ne doit se trouver dans l'environnement.
-# Usage : controler_socle.sh porte|pr <dossier-de-l-app> <dépôt propriétaire/nom> <rapport.md>
-#   porte : mise en ligne (un dépôt encore à l'état d'amorce, sans code, est refusé) ; pr : avant la fusion.
+# Usage : controler_socle.sh <dossier-de-l-app> <dépôt propriétaire/nom> <rapport.md>
+#   Mêmes contrôles avant la fusion et à la mise en ligne. Un dépôt qui n'a encore que son besoin, sans code de
+#   départ, est refusé, comme une technique que ses réponses ne donnent pas (C03).
 # Le rapport (Markdown) dit ce qui ne va pas et où : les constats du socle (format texte, une ligne
 # chacun, avec la phrase pour la personne), puis le résumé que controler.sh écrit pour chaque contrôle
 # en échec (SOCLE_RESUME, un fichier par étape, fait par socle/outillage/resume.py). Ce qui vient de
@@ -22,19 +23,25 @@ set -euo pipefail
 
 racine=$(cd "$(dirname "$0")" && pwd)
 socle="$racine/socle"
-usage() { echo "usage : controler_socle.sh porte|pr <dossier-de-l-app> <propriétaire/nom> <rapport.md>" >&2; exit 2; }
-[ $# -eq 4 ] || usage
-mode=$1 depot=$3 rapport=$4
-[[ "$mode" =~ ^(porte|pr)$ ]] || usage
+usage() { echo "usage : controler_socle.sh <dossier-de-l-app> <propriétaire/nom> <rapport.md>" >&2; exit 2; }
+[ $# -eq 3 ] || usage
+depot=$2 rapport=$3
 [[ "$depot" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]] || usage
-[ -d "$2" ] && [ ! -L "$2" ] || usage
-app=$(cd "$2" && pwd -P)
+[ -d "$1" ] && [ ! -L "$1" ] || usage
+app=$(cd "$1" && pwd -P)
 case "$rapport" in /*) ;; *) rapport="$PWD/$rapport" ;; esac  # écrit après le passage dans un dossier vide
 travail=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/socle-porte.XXXXXX")
 trap 'rm -rf "$travail"' EXIT
 
 # Constats en texte (une ligne chacun), lus plus bas pour le rapport ; deploy.json["nom"] = nom du dépôt.
 export SOCLE_FORMAT=texte SOCLE_DEPOT="$depot"
+# App déjà en ligne : sa technique, lue dans le commit publié, ne change plus, même si ses réponses changent.
+en_ligne=() fiche="$racine/catalogue/${depot#*/}.json"
+if [ -f "$fiche" ]; then
+  publie=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["commit"])' "$fiche")
+  technique=$(git -C "$app" show "$publie:.squelette/stack.toml" 2>/dev/null | sed -n 's/^stack = "\(.*\)"$/\1/p') || true # illisible : vide
+  en_ligne=(--en-ligne "$technique")
+fi
 discret=""
 [ "${GITHUB_ACTIONS:-}" != true ] || [ "${SOCLE_JOURNAL:-}" = complet ] || discret=1
 jeton=""
@@ -69,13 +76,8 @@ etape() {
 # Socle du dépôt deployer : python3 -I -B, depuis un dossier vide (rien de l'app ne masque un module).
 mkdir "$travail/vide"
 cd "$travail/vide"
-if etape porte python3 -I -B "$socle/outillage/cadrage.py" --socle "$socle" --app "$app" --porte --deploy --format texte; then
-  stack=$(sed -n 's/^stack=//p' "$travail/porte.log" | head -n 1)
-  if [ "$mode" = porte ] && [ "$stack" != python ]; then
-    echo "ÉCHEC Amorce : ce dépôt n'a encore que le cadrage du besoin (amorce), sans code : rien à mettre en ligne." |
-      tee -a "$travail/porte.log"
-    faites[-1]="porte:1"
-  elif etape cadrage bash "$socle/outillage/controler.sh" cadrage "$socle" "$app" &&
+if etape porte python3 -I -B "$socle/outillage/cadrage.py" --socle "$socle" --app "$app" --porte --deploy --format texte "${en_ligne[@]}"; then
+  if etape cadrage bash "$socle/outillage/controler.sh" cadrage "$socle" "$app" &&
     etape statique bash "$socle/outillage/controler.sh" statique "$socle" "$app"; then
     etape tests bash "$socle/outillage/controler.sh" tests "$socle" "$app" || true
     etape execution bash "$socle/outillage/controler.sh" execution "$socle" "$app" || true

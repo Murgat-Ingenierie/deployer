@@ -42,7 +42,7 @@ import junit  # noqa: E402
 NOM = "temoin"
 ORIGINE = f"https://{NOM}.exemple.invalid"
 VERSION = (RACINE / "VERSION").read_text(encoding="utf-8").strip()
-STACKS = ("python", "amorce")
+STACKS = cadrage.STACKS
 # Source unique des noms de variables (motif, noms et préfixes réservés) : socle_check, cadrage.py
 # et le Makefile de l'app la lisent.
 VARIABLES_RESERVEES = RACINE / "python/.squelette/variables_reservees.toml"
@@ -104,13 +104,6 @@ class TestCadrage(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(sortie.splitlines(), ["stack=python", "version=0.1.0"])
 
-    def test_amorce_conforme(self) -> None:
-        self.poser("amorce")
-        (self.app / "docs").mkdir()
-        code, sortie = self.cadrer()
-        self.assertEqual(code, 0)
-        self.assertIn("stack=amorce", sortie)
-
     def test_version_differente(self) -> None:
         self.poser(version="0.2.0")
         code, sortie = self.cadrer()
@@ -142,13 +135,17 @@ class TestCadrage(unittest.TestCase):
         code, sortie = self.cadrer()
         self.assertEqual((code, codes(sortie)), (1, {"C01"}))
 
-    def test_amorce_avec_du_code(self) -> None:
-        self.poser("amorce")
-        (self.app / "app").mkdir()
-        (self.app / "Dockerfile").write_text("FROM scratch\n", encoding="utf-8")
-        code, sortie = self.cadrer()
-        self.assertEqual((code, codes(sortie)), (1, {"C03"}))
-        self.assertIn("Dockerfile", sortie)
+    def test_sans_code_de_depart(self) -> None:
+        """Le besoin seul, avec ou sans code écrit à la main : une raison, et quoi faire."""
+        (self.app / ".squelette").rmdir()
+        (self.app / "docs").mkdir()
+        for options in ((), ("--porte", "--deploy")):
+            for fichier in ("CLAUDE.md", "app.py"):
+                with self.subTest(options=options, fichier=fichier):
+                    (self.app / fichier).write_text("x\n", encoding="utf-8")
+                    code, sortie = self.cadrer(*options)
+                    self.assertEqual((code, codes(sortie), sortie.count("\n")), (1, {"C03"}, 1))
+                    self.assertIn("suis CLAUDE.md", sortie)
 
     def test_deploy_conforme(self) -> None:
         self.poser()
@@ -157,12 +154,6 @@ class TestCadrage(unittest.TestCase):
         code, sortie = self.cadrer("--deploy")
         self.assertEqual(code, 0)
         self.assertEqual(sortie.splitlines()[2:], [f"nom={NOM}", "variable=CLE_API"])
-
-    def test_deploy_ignore_pour_l_amorce(self) -> None:
-        self.poser("amorce")
-        code, sortie = self.cadrer("--deploy")
-        self.assertEqual(code, 0)
-        self.assertNotIn("nom=", sortie)
 
     def test_deploy_fautifs(self) -> None:
         self.poser()
@@ -1620,7 +1611,7 @@ class TestWorkflows(unittest.TestCase):
                 self.assertNotIn("--frozen", options)
 
     def test_aucun_workflow_dans_les_apps(self) -> None:
-        """Les apps et les amorces n'ont aucun fichier sous .github/ ; .github/ reste en zone
+        """Les apps n'ont aucun fichier sous .github/ ; .github/ reste en zone
         socle (un fichier ajouté y est refusé par S03) et la session ne peut pas y écrire."""
         for stack in STACKS:
             with self.subTest(stack=stack):
@@ -1728,7 +1719,6 @@ class TestDocumentation(unittest.TestCase):
             "docs/prerequis-plateforme.md",
             "python/CLAUDE.md",
             "python/.claude/skills/mettre-en-ligne/SKILL.md",
-            "amorce/CLAUDE.md",
         ):
             with self.subTest(chemin=chemin):
                 self.assertIn("« socle / contrôles »", (RACINE / chemin).read_text("utf-8"))
@@ -1743,7 +1733,7 @@ class TestDocumentation(unittest.TestCase):
         )
         fichiers = [
             chemin
-            for dossier in ("python", "amorce", "docs")
+            for dossier in (*STACKS, "amorce", "docs")
             for chemin in (RACINE / dossier).rglob("*")
             if chemin.is_file() and chemin.suffix in (".md", ".py", ".json", ".toml", "")
             and "__pycache__" not in chemin.parts
@@ -1990,14 +1980,6 @@ class TestScripts(unittest.TestCase):
         resultat = self.controler("cadrage", str(RACINE), str(app), TMPDIR=str(app.parent))
         self.assertEqual(resultat.returncode, 1)
         self.assertIn("C02", resultat.stdout)
-
-    def test_etapes_d_execution_sans_objet_pour_l_amorce(self) -> None:
-        app = self.app("amorce")
-        for etape in ("tests", "execution"):
-            with self.subTest(etape):
-                resultat = self.controler(etape, str(RACINE), str(app), TMPDIR=str(app.parent))
-                self.assertEqual(resultat.returncode, 0, resultat.stdout + resultat.stderr)
-                self.assertIn("sans objet", resultat.stdout)
 
     def test_resume_pour_la_demande_de_fusion(self) -> None:
         """SOCLE_RESUME : chaque contrôle en échec y ajoute sa section (étape, contrôle, fin de

@@ -87,7 +87,7 @@ VERSION                         version du socle (0.1.0)
 README.md  CHANGELOG.md  ARCHITECTURE.md
 docs/prerequis-plateforme.md    ce que le deployer lance sur chaque branche prête, et quand (§8)
 docs/sessions-claude.md         ce que le socle pose dans une session, ce qui reste hors d'atteinte
-amorce/                         modèle de départ : dépôt créé sans code (§9)
+amorce/                         premier commit d'un projet : recueil du besoin, sans code (§9)
 python/                         squelette Python posé dans chaque app (§3 à §6, §11)
 outillage/
   socle_check/                  contrôleur maison, bibliothèque standard seulement (§7)
@@ -100,8 +100,8 @@ outillage/
 temoins/python/                 app témoin : surcouche métier qui doit passer partout (§10)
 pieges/python/<nnn-nom>/        surcouches piégées : chacune échoue pour sa raison (§10)
 pieges/python/INVENTAIRE.toml   ce qui prouve que tests imposés, gardes et asserts voient un défaut
-scripts/                        referentiel.py, poser_socle.py, assembler.py, essayer_pieges.py,
-                                publier.py (§10)
+scripts/                        choisir.py, poser_socle.py, referentiel.py, assembler.py,
+                                essayer_pieges.py, publier.py (§10)
 tests/                          tests du dépôt (unittest, bibliothèque standard), lancés par ci-socle
 .gitignore                      caches d'outils seulement (un piège peut contenir un fichier caché)
 ```
@@ -1288,8 +1288,7 @@ Sémantique : `**` = n'importe quelle profondeur, `*` = un segment, `{x}` = rege
 `socle` l'emporte sur `metier`. Hors zone socle, un joker ne couvre jamais un nom qui commence par
 un point (un fichier caché n'est admis que s'il est écrit en toutes lettres) et un nom de
 `[noms].reserves` est toujours refusé. `.squelette/manifeste.json` est en zone socle mais exclu du
-calcul du manifeste. Ce qui n'est dans aucune zone est **refusé** (S01). L'amorce a son propre
-`structure.toml` (§9).
+calcul du manifeste. Ce qui n'est dans aucune zone est **refusé** (S01).
 
 ### 7.3 `seuils.toml` (python/.squelette/seuils.toml)
 
@@ -1333,8 +1332,8 @@ part = 0.8          # au-delà de 80 % d'un seuil : avertissement (hooks)
 
 ### 7.4 Règles (code, cible, bloquant)
 
-Les règles lisent le code (AST, gabarits analysés), jamais ne l'exécutent. Pour l'amorce, seules
-S01, S03 et S05 s'appliquent. Les refus qui relèvent d'une règle plus précise gardent son code.
+Les règles lisent le code (AST, gabarits analysés), jamais ne l'exécutent. Les refus qui relèvent
+d'une règle plus précise gardent son code.
 
 | Code | Règle |
 |---|---|
@@ -1586,7 +1585,7 @@ ou sortie illisible : code 2, jamais un vert.
 
 Puis `outillage/controler.sh <etape> <socle> <copie>`, source unique des contrôles (la CI du
 socle et un dev la lancent de même), pour chaque étape dans l'ordre ; toutes doivent finir en
-code 0 (`tests` et `execution` sont « sans objet » pour une amorce, en code 0). Variables :
+code 0. Variables :
 `SOCLE_DEPOT` (dépôt de l'app, `deploy.json["nom"]` doit valoir son nom), `SOCLE_FORMAT`
 (`texte` pour le deployer), `SOCLE_TRAVAIL` (outils gardés d'un lancement à l'autre),
 `SOCLE_RESUME` (résumé Markdown des échecs, §8.4). Étapes :
@@ -1594,9 +1593,10 @@ code 0 (`tests` et `execution` sont « sans objet » pour une amorce, en code 0)
 1. `cadrage` : `outillage/cadrage.py` lit `.squelette/stack.toml` et `.squelette/version` ; sorties
    `stack`, `version`. Codes : C01 stack illisible (trop imbriqué compris : un constat, jamais
    une trace `RecursionError`) ; C02 version mal formée (X.Y.Z sans zéro de tête), antérieure à
-   `VERSION_MINIMALE` (retirée) ou différente du socle qui contrôle ; C03 amorce qui contient
-   du code ; C04 (avec `--deploy`, aux étapes `tests` et `execution` et à la porte)
-   `deploy.json` illisible (trop imbriqué compris), nom invalide, ou variable dont le nom sort du
+   `VERSION_MINIMALE` (retirée) ou différente du socle qui contrôle ; C03 pas de
+   code de départ (`.squelette/` absent) ou, à la porte, stack qui n'est ni celle des réponses de
+   `docs/cadrage.toml`, ni celle déjà en ligne (`--en-ligne`, §9) ; C04 (avec `--deploy`, aux
+   étapes `tests` et `execution` et à la porte) `deploy.json` illisible (trop imbriqué compris), nom invalide, ou variable dont le nom sort du
    motif, est réservé, commence par un préfixe réservé ou contient une sous-chaîne réservée, jugé
    contre la source unique du socle (§4) ; C05 `.github/workflows/` présent (une app ne lance aucun
    workflow). Une `VERSION` du socle non canonique, ou une source des variables absente, mal
@@ -1610,8 +1610,7 @@ code 0 (`tests` et `execution` sont « sans objet » pour une amorce, en code 0)
    vide, l'app ajoutée en fin de `sys.path` (aucun `sitecustomize.py` ni module de l'app ne
    masque ceux des outils) ; djlint lit une copie des seuls `.html` de `app/templates`, avec la
    configuration du socle et une liste de règles vide (aucune règle Python de l'app). Raison :
-   l'hôte des contrôles n'exécute jamais de code de l'app. Amorce : gitleaks et socle_check
-   seulement.
+   l'hôte des contrôles n'exécute jamais de code de l'app.
 3. `tests` (python) : image cible `tests` du Dockerfile du socle (installée depuis `uv.lock`),
    puis, chacun dans un conteneur `--network none`, `--read-only`, `/tmp` en tmpfs, utilisateur
    10001, sans capacité, configurations du socle montées en lecture seule et
@@ -1707,48 +1706,20 @@ personne pour les fusionner (les paquets suivent le socle, S24) ; voir §13.5. U
 un ancien socle perd ces fichiers à sa mise à jour (`poser_socle.py --mise-a-jour` retire les
 fichiers de zone socle absents du nouveau plan) ; d'ici là, C05 la refuse.
 
-## 9. Amorce (amorce/) : le dépôt « sans code »
+## 9. Du besoin au code de départ (amorce/, scripts/choisir.py)
+
+« Nouveau projet » crée le dépôt avec un seul commit, copie de `amorce/` au nom de l'app :
 
 ```
-CLAUDE.md                consigne de cadrage (5 questions, mots de la personne, docs/ seulement)
-README.md                ce qu'est ce dépôt et la suite
+CLAUDE.md                marche à suivre, du besoin au code de départ
 docs/besoin.md           gabarit : à quoi sert l'app, pour qui, données, rôles, écrans
 docs/cadrage.toml        réponses aux 5 questions (format ci-dessous)
-.amorce/choisir.py       règle de choix (bibliothèque standard)
-.claude/settings.json    garde (PreToolUse), permissions, env CLAUDE_CODE_SHELL=/bin/bash
-.claude/hooks/garde.py   lanceur ; règles dans _garde.py : écriture dans docs/ seulement
-.squelette/stack.toml    stack = "amorce"
-.squelette/structure.toml        zones : tout est socle sauf des documents sous docs/
-.squelette/version       version du socle
-Makefile                 make proposer
-.gitignore
 ```
 
-La garde de l'amorce refuse toute écriture hors `docs/` (`.md` et `cadrage.toml`). Ses commandes
-appartiennent au même sous-langage de bash que dans une app (§11, même lecteur au caractère
-près), sans heredoc (le message de commit tient sur une ligne) ; programmes en liste fermée :
-lecture, `rm` dans `docs/`, git sans forcer ni viser `main`, `make proposer`,
-`python3 .amorce/choisir.py`, `gh pr` (création, lecture, contrôles, `merge --squash`). git a une
-spec d'options par sous-commande (`status`,
-`log`, `show`, `diff`, `shortlog`, `blame`, `rev-parse`, `ls-files`, `describe`…) : une option
-n'y prend une valeur séparée que si git l'exige (sinon collée seulement : `--pretty=…`, `-U3`),
-et ni `--output` ni `-o` ne passent (un `-o` groupé, `git ls-files -co`, reçoit le même message,
-qui donne `git ls-files --others`). Avant toute action, lectures comprises (le matcher de
-`.claude/settings.json` inclut `Read|Glob|Grep`), un fichier de consignes de Claude hors de sa
-place (`docs/sous/CLAUDE.md`…) ou un lien symbolique vers un dossier hors de l'amorce bloque
-tout, sauf sa suppression par Claude (`rm <chemin>`, un lien sans « / » final). `Read`, `Glob`
-et `Grep` ne visent ni `.git/`, ni un fichier de consignes hors de sa place, ni un chemin qui
-passe par un
-lien symbolique (le refus donne le vrai chemin). Avant chaque commande, elle
-vérifie `.git` : un `.git` qui n'est pas un dossier ordinaire, un `commondir`, `gitdir`,
-`config.worktree` ou `objects/info/alternates`, un distant à l'ancienne (`.git/remotes/`,
-`.git/branches/` non vide), un crochet actif ou un réglage git hors d'une liste sûre (qui admet
-les annotations de `gh`, de VS Code et de GitLens, jamais `remote.<d>.uploadpack`, `receivepack`
-ou `vcs`) bloquent toute commande, et Claude ne pousse rien avant qu'un dev ait regardé.
-Raison : l'amorce n'a ni `make verifier` ni contrôle de début de session. Le Makefile coupe les
-règles et variables implicites de make, comme celui de l'app. Une demande de fusion de l'amorce
-passe la porte et l'étape `statique` du deployer (C03 si elle contient du code) ; verte, Claude
-la fusionne si la personne a dit que c'est prêt, puis un dev pose le socle.
+Ni code, ni technique, ni garde. Claude part des réponses au formulaire, demande ce qui manque, remplit
+`docs/`, fait valider son résumé, puis lance la commande de `CLAUDE.md` : elle copie le dépôt public
+deployer dans un dossier temporaire et y lance `scripts/choisir.py` (§10). Le code de départ apporte
+son propre `CLAUDE.md` et sa garde ; une nouvelle session les charge.
 
 `docs/cadrage.toml` :
 ```toml
@@ -1761,23 +1732,31 @@ mots = ""               # les mots de la personne
 [questions.volume]      # 5. Plus de ~100 000 fiches par an ou 30 saisies simultanées ?
 ```
 
-`python3 .amorce/choisir.py [--json | --proposer]` : Python dès un « oui », un « doute » ou une
-question non posée ; Next.js seulement si 5 « non » nets **et** si Next.js est disponible (liste
-`DISPONIBLES = ("python",)` en v0.1, donc Python pour tous, raison affichée). `make proposer`
-écrit `docs/proposition.toml` (stack, raisons, date) et dit à la personne la suite (aujourd'hui :
-demander à un dev de poser le socle ; plus tard : bouton « Valider » du tableau).
+Règle : Python dès un « oui » ou un doute ; Next.js si les 5 réponses sont « non » **et** si le socle sait
+le poser. `STACKS` de `scripts/poser_socle.py` est la seule liste des techniques disponibles
+(`("python",)` en v0.1 : Python est pris, et la phrase dite à la personne l'explique).
+
+La porte refait ce choix (C03, §8.2) : une technique que les réponses ne donnent pas est refusée. Pour
+elle, une réponse ou un fichier absent compte comme un doute. Une app en ligne garde sa technique, même si
+ses réponses changent : la porte compare alors à celle du commit publié. Changer avant la première
+mise en ligne : dossier neuf, `docs/` repris de l'ancienne branche, puis la même commande (`relier.txt`,
+étape 4).
 
 ## 10. Témoin, pièges, scripts
 
 Scripts du dépôt : bibliothèque standard de Python 3.13 seulement (plus socle_check).
 
-- `scripts/referentiel.py --stack python|amorce --sortie DIR` : copie `structure.toml`,
+- `scripts/choisir.py --app DIR --nom NOM [--sans-outils]` : choisit la stack d'après
+  `docs/cadrage.toml` (§9), vérifie que les 5 réponses et les outils de cette stack sont là (`OUTILS`),
+  la pose, et rend la phrase à dire à la personne. Code 1 : rien n'est posé, et le message dit quoi
+  régler. `--sans-outils` : pose même s'il manque un outil.
+- `scripts/referentiel.py --stack python --sortie DIR` : copie `structure.toml`,
   `seuils.toml`, `stack.toml`, `outillage/configs/`, `variables_reservees.toml` (copie exacte de
-  `python/.squelette/variables_reservees.toml` pour les deux stacks, relue et validée : un
+  `python/.squelette/variables_reservees.toml`, quelle que soit la stack, relue et validée : un
   fichier mal formé est une erreur à la production, pas en CI) et écrit `manifeste.json`
   (`{"version", "stack", "fichiers": {chemin: sha256}}`), calculé sur une pose réelle dans un
   dossier temporaire : ce que la CI attend est exactement ce que la pose écrit.
-- `scripts/poser_socle.py --stack python|amorce --app DIR --nom NOM [--mise-a-jour]` : copie la
+- `scripts/poser_socle.py --stack python --app DIR --nom NOM [--mise-a-jour]` : copie la
   zone socle, `.squelette/outils/` (socle_check + configs), le manifeste et la version ; pose les
   fichiers métier initiaux s'ils manquent (`nom` dans `deploy.json` et `pyproject.toml` créés).
   Une app dont la zone socle diffère n'est remplacée qu'avec `--mise-a-jour`, qui réécrit aussi
@@ -1794,8 +1773,8 @@ Scripts du dépôt : bibliothèque standard de Python 3.13 seulement (plus socle
   un fichier local ignoré (`.claude/settings.local.json`) n'est ni comparé, ni retiré, ni compté.
   Pose `uv.lock` au nom de l'app s'il manque ; ne l'écrase jamais, et signale celui qui ne suit
   plus `pyproject.toml` (« make verrou »). Refuse un
-  dossier qui n'a pas l'air d'une app. De l'amorce vers python : retire `.amorce/` et les fichiers
-  socle de l'amorce, garde `docs/`.
+  dossier qui n'a pas l'air d'une app, et celui où une autre stack est posée. Première pose : garde
+  `docs/`, remplace le `CLAUDE.md` du recueil du besoin.
 - `scripts/assembler.py --sortie DIR --nom NOM [--surcouche DIR ...] [--exiger-verrou]` :
   `poser_socle` python puis surcouches dans l'ordre (un fichier `A_SUPPRIMER` liste des chemins à
   retirer ; `A_SUPPRIMER` et `ATTENDU` ne sont jamais copiés). `--exiger-verrou` refuse (code 1)
@@ -2112,14 +2091,12 @@ d'atteinte : `docs/sessions-claude.md`.
     `remote.<d>.uploadpack`, `receivepack` ou `vcs`, et `core.sshCommand` à la seule valeur que
     pose `relier.txt` (`CLE_DU_PROJET`) ; toute autre clé bloque, avec la commande
     qui la retire (`git config --unset <clé>`). Un test lance le vrai git sur un dépôt jetable
-    pour chaque option à valeur séparée admise, dans l'app et dans l'amorce, et vérifie qu'il
-    n'écrit aucun fichier.
+    pour chaque option à valeur séparée admise, et vérifie qu'il n'écrit aucun fichier.
     « - » donné comme fichier à `tee` ou à `touch` est refusé (c'est un fichier nommé « - »,
     pas l'écran). `curl` est refusé : ses motifs d'URL (`{…}`, `[…]`) se développent dans le nom
     du fichier de sortie ; une page se vérifie par un test de `tests/pages` ou se regarde par
     `make essayer`.
-  Les zones viennent de socle_check. Le lecteur des commandes est commun avec l'amorce, au
-  caractère près. Un refus de ses règles est un refus (code 2). **Une panne laisse passer** : le
+  Les zones viennent de socle_check. Un refus de ses règles est un refus (code 2). **Une panne laisse passer** : le
   lanceur pose sa sortie avant tout ; erreur imprévue, Python trop ancien ou délai interne (50 s)
   dépassé = code 0 et un `systemMessage` qui prévient la personne. Raison : une garde absente ne
   doit pas rendre la session inutilisable, et la porte du deployer reste la garantie. Si
@@ -2192,15 +2169,13 @@ d'atteinte : `docs/sessions-claude.md`.
     retiré ; si l'écriture est refusée (droits du poste), ou si git n'a pas la bonne version, la
     commande demande un dev (`make demande-dev`), jamais une commande à taper.
 
-Ces Makefiles n'ont tourné que sous les tests du dépôt, qui extraient leurs recettes : GNU make
-était absent du poste de développement (§13).
+Le Makefile a tourné sous GNU make 4.4.1 (Linux), garde comprise ; pas encore sous make 3.81 (§13).
 
 ## 12. Hors v0.1 (prévu)
 
-Next.js (l'amorce propose Python pour tous) ; jscpd, stylelint et ESLint (outillage Node
+Next.js (d'ici là, Python pour tous, §9) ; jscpd, stylelint et ESLint (outillage Node
 verrouillé) ; Playwright, temps, mémoire et rafale sur 10 000 à 50 000 lignes ; mesures dans le
-conteneur ; image N-1 sur base migrée ; osv-scanner ; captures ; bouton « Valider » du tableau
-(un dev pose le socle à la main) ; tâches planifiées (`@tache`) ; brouillon de formulaire ; SSE ;
+conteneur ; image N-1 sur base migrée ; osv-scanner ; captures ; tâches planifiées (`@tache`) ; brouillon de formulaire ; SSE ;
 hachages des outils de CI ; empreintes du verrou comparées à celles de PyPI ; montée automatique
 des apps posées à chaque publication du socle. Les fermetures prévues des limites connues sont
 dites avec chacune, au §13.
@@ -2397,9 +2372,8 @@ CHECK dans une migration, `usefixtures`, cellules Excel. Restent les impasses du
   peuvent ne rien dire du métier. Une page complète crée toujours un `ModeleProprietaire` (pas
   d'option pour un modèle commun : décision reportée). *Maladresse* ; l'état reste récupérable
   en relançant la même commande. Consigne à la personne : un seul `make page` à la fois.
-- **GNU make.** Les Makefiles de l'app et de l'amorce n'ont jamais tourné sous un vrai GNU make
-  (ni sous make 3.81 de macOS) : seulement par extraction de leurs recettes dans les tests du
-  dépôt.
+- **GNU make.** Le Makefile de l'app a tourné sous GNU make 4.4.1 (Linux), jamais sous make 3.81 de
+  macOS.
 
 ### 13.5 CI et pièges (§8, §10)
 

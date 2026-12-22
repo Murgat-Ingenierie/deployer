@@ -98,7 +98,7 @@ jobs:
           app="$RUNNER_TEMP/app" rapport="$RUNNER_TEMP/rapport.md" code=0
           principale=$(git -C "$app" symbolic-ref --short refs/remotes/origin/HEAD)
           if git -C "$app" -c user.name=plateforme -c user.email=plateforme@exemple.invalid merge -q --no-edit "$principale" >"$RUNNER_TEMP/fusion.txt" 2>&1; then
-            ./controler_socle.sh pr "$app" "$DEPOT" "$rapport" | tee "$RUNNER_TEMP/controles.txt" || code=$?
+            ./controler_socle.sh "$app" "$DEPOT" "$rapport" | tee "$RUNNER_TEMP/controles.txt" || code=$?
           else
             code=1
             echo "ECHEC : conflit avec la branche principale" | tee "$RUNNER_TEMP/controles.txt"

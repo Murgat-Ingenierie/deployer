@@ -2,11 +2,11 @@
 # 1. controler_socle.sh joué avec un faux socle (cadrage.py et controler.sh qui répondent ce qu'on leur
 #    dit ; le faux controler.sh écrit son résumé SOCLE_RESUME avec le vrai socle/outillage/resume.py) :
 #    ordre des étapes, verdict, rapport (texte de l'app seulement dans des blocs de code, taille bornée),
-#    commandes de workflow suspendues, refus d'une amorce à la mise en ligne, échecs de la plateforme (code 3).
+#    commandes de workflow suspendues, technique de l'app en ligne, échecs de la plateforme (code 3).
 # 2. .github/workflows/controler.yml et deployer.yml joués en entier, étape par étape, telles qu'elles sont dans le
 #    YAML (conditions, « env: », sorties), sur de vrais dépôts git locaux à la place de GitHub, avec un faux gh : vert,
-#    rouge, conflit, panne, délai, push pendant les contrôles, .squelette/ retiré (vrai socle), rapport effacé, app hors
-#    du socle. Le journal public (« env: » affichés, sorties, résumé) ne montre rien de l'app.
+#    rouge, conflit, panne, délai, push pendant les contrôles, app sans code de départ ou à la technique forcée (vrai
+#    socle), rapport effacé, app hors du socle. Le journal public (« env: » affichés, sorties, résumé) ne montre rien de l'app.
 #    Puis leurs règles fixes : secrets, actions épinglées, socle-ci.yml, titres suivis par alertes.py.
 # 3. APP_URL de verifier.sh : l'hôte commence par le nom de l'app (règle du socle, reglages.py). Avec
 #    SOCLE_PYTHON_ESSAIS=<interpréteur qui a les dépendances du socle>, aussi par socle.reglages lui-même.
@@ -67,24 +67,25 @@ def poser_faux_socle(racine):  # à côté d'un vrai controler_socle.sh
     shutil.copy(os.path.join(RACINE, "socle/outillage/resume.py"), f"{racine}/socle/outillage/")
 
 
-def jouer(scenario, mode="pr", depot="claude-murgat/essai", github=False, app=True, journal=""):
-    """(code, sortie, rapport, étapes appelées) de controler_socle.sh sur une fausse app."""
+def jouer(scenario, depot="claude-murgat/essai", github=False, app=True, journal="", avant=""):
+    """(code, sortie, rapport, étapes appelées) de controler_socle.sh sur une fausse app ; avant : commandes jouées d'abord."""
     with tempfile.TemporaryDirectory() as d:
         poser_faux_socle(f"{d}/racine")
         shutil.copy(os.path.join(RACINE, "controler_socle.sh"), f"{d}/racine/")
         os.makedirs(f"{d}/app/.squelette")
         open(f"{d}/scenario.json", "w").write(json.dumps({**VERT, **scenario}))
         os.makedirs(f"{d}/tmp")
+        subprocess.run(["bash", "-ec", avant], cwd=d, env={"PATH": "/usr/bin:/bin", "HOME": d}, check=True, capture_output=True, timeout=60)
         env = {"PATH": "/usr/bin:/bin", "HOME": d, "TMPDIR": f"{d}/tmp", "FAUX_SCENARIO": f"{d}/scenario.json",
                "FAUX_APPELS": f"{d}/appels", **({"GITHUB_ACTIONS": "true"} if github else {}),
                **({"SOCLE_JOURNAL": journal} if journal else {})}
-        r = subprocess.run(["bash", f"{d}/racine/controler_socle.sh", mode, f"{d}/app" if app else f"{d}/absente", depot,
+        r = subprocess.run(["bash", f"{d}/racine/controler_socle.sh", f"{d}/app" if app else f"{d}/absente", depot,
                             f"{d}/rapport.md"], env=env, capture_output=True, text=True, timeout=60)
         rapport = open(f"{d}/rapport.md").read() if os.path.exists(f"{d}/rapport.md") else None
         appels = [json.loads(l) for l in open(f"{d}/appels")] if os.path.exists(f"{d}/appels") else []
-        verifier(f"{mode} : dossier de travail effacé", os.listdir(f"{d}/tmp"), [])
+        verifier("dossier de travail effacé", os.listdir(f"{d}/tmp"), [])
         resumes = [a["resume"] for a in appels if a["etape"] != "porte"]
-        verifier(f"{mode} : SOCLE_RESUME vide au départ, un par étape, hors de l'app et du socle",
+        verifier("SOCLE_RESUME vide au départ, un par étape, hors de l'app et du socle",
                  ([a["resume_vide"] for a in appels if a["etape"] != "porte"], len(set(resumes)),
                   [r for r in resumes if r.startswith((f"{d}/app/", f"{d}/racine/"))]),
                  ([True] * len(resumes), len(resumes), []))
@@ -143,12 +144,15 @@ verifier("tests rouges : exécution lancée", (code, [a["etape"] for a in appels
 verifier("tests rouges : raison", sortie.strip().splitlines()[-1], "ECHEC : contrôles du socle en échec : tests (mypy)")
 verifier("tests rouges : détail de mypy", ("<summary>Détail : tests</summary>" in rapport, "app/x.py:1: error" in rapport), (True, True))
 
-# 1e. Amorce : refusée à la mise en ligne (rien à publier), contrôlée avant la fusion.
-amorce = {"porte": {"code": 0, "sortie": "stack=amorce\nversion=0.1.0"}}
-code, sortie, rapport, appels = jouer(amorce, mode="porte")
-verifier("amorce à la mise en ligne : refus", (code, [a["etape"] for a in appels], "amorce" in rapport), (1, ["porte"], True))
-code, _, _, appels = jouer(amorce, mode="pr")
-verifier("amorce avant la fusion : contrôlée", (code, len(appels)), (0, 5))
+# 1e. App en ligne (fiche du catalogue) : sa technique, lue dans le commit publié et non dans celui à contrôler, va à la porte ;
+#     vide si ce commit est illisible (la porte n'a alors rien à comparer). Pas en ligne : rien.
+PUBLIER = """git init -q app; cd app; git config user.name x; git config user.email x; echo 'stack = "python"' > .squelette/stack.toml
+git add -A; git commit -qm Publié; mkdir ../racine/catalogue; printf '{"commit": "%s"}' "$(git rev-parse HEAD)" > ../racine/catalogue/essai.json
+echo 'stack = "nextjs"' > .squelette/stack.toml; git commit -qam Changé"""
+for titre, avant, attendu in (("en ligne", PUBLIER, ["--en-ligne", "python"]), ("commit publié illisible", PUBLIER + "; rm -rf .git", ["--en-ligne", ""]),
+                              ("une autre app en ligne", PUBLIER + "; mv ../racine/catalogue/essai.json ../racine/catalogue/autre.json", [])):
+    code, _, _, appels = jouer({}, avant=avant)
+    verifier(f"technique, {titre}", (code, appels[0]["args"][8:]), (0, attendu))
 
 # 1f. Texte de l'app : seulement dans des blocs de code ; commandes de workflow suspendues sous GitHub.
 piege = "<img src=x onerror=alert(1)> @quelquun [lien](https://exemple.invalid) ```` fin"
@@ -212,8 +216,7 @@ for titre, scenario, attendu in (
     verifier(f"{titre} : code, dernière ligne, rapport", (code, derniere.split(" : ")[0], rapport.startswith("Les contrôles n'ont pas pu aller au bout"),
              attendu == 3 and "#### À corriger" in rapport), (attendu, "ERREUR" if attendu == 3 else "ECHEC", attendu == 3, False))
 
-# 1h. Usage : mode, dépôt et dossier vérifiés avant tout.
-verifier("usage : mode inconnu", jouer({}, mode="tout")[0], 2)
+# 1h. Usage : dépôt et dossier vérifiés avant tout.
 verifier("usage : dépôt invalide", jouer({}, depot="a b/c")[0], 2)
 verifier("usage : app absente", jouer({}, app=False)[0], 2)
 
@@ -530,16 +533,24 @@ for quand in ("avant", "FAUX_PENDANT", "FAUX_AVANT_ENVOI"):
                      (reussi, bool(appels_socle), m.branches(), m.lances(), "La branche a changé" in journal, fuites(journal)),
                      (True, quand != "avant", {"main": m.git("rev-parse", "main"), PRET: suivant}, [], True, []))
 
-# 2e. .squelette/ retiré : le vrai socle refuse, avant la fusion comme à la mise en ligne (rien ne tourne : ni docker, ni réseau).
-with monde(vrai_socle=True) as m:
-    m.git("rm", "-rq", ".squelette")
-    commit = m.pousser({}, PRET, base="main")
-    reussi, _, journal, _ = m.lancer("controler.yml", branche=PRET, commit=commit)
-    verifier("sans .squelette/, avant la fusion : rapport", (reussi, sorted(m.branches()), "C01" in m.rapport(RAPPORT), m.lances(), fuites(journal)), (True, [RAPPORT, "main"], True, [], []))
-    m.git("push", "-q", "origin", f"{commit}:main")
-    reussi, jouees, journal, _ = m.lancer("deployer.yml", commit=commit)
-    verifier("sans .squelette/, à la mise en ligne : la porte refuse, rien de publié",
-             (reussi, jouees[-2:], "C01" in m.rapport("controles/_mise-en-ligne"), m.catalogue(), fuites(journal)), (False, ["Contrôles du socle", "Écrire le rapport"], True, None, []))
+# 2e. Vrai socle : besoin seul, code de départ retiré, technique forcée à la main. Refusés avant la fusion comme à la mise en
+#     ligne, et le rapport dit quoi faire (rien ne tourne : ni docker, ni réseau).
+POSER = f'"{sys.executable}" -I -B "{RACINE}/socle/scripts/poser_socle.py" --stack python --app . --nom essai'
+for titre, gestes, code_constat, dit in (
+        ("besoin seul", f'git rm -rq .; cp -r "{RACINE}/socle/amorce/." .', "C03", "suis CLAUDE.md"),
+        ("code de départ retiré", "git rm -rq .squelette", "C03", "suis CLAUDE.md"),
+        ("technique forcée", f"git rm -rq .; {POSER}; sed -i s/python/nextjs/ .squelette/stack.toml", "C01", ".squelette/stack.toml")):
+    with monde(vrai_socle=True) as m:
+        subprocess.run(["bash", "-ec", gestes], cwd=f"{m.d}/claude", env=m.env_git, check=True, capture_output=True, timeout=60)
+        commit = m.pousser({}, PRET, base="main")
+        reussi, _, journal, _ = m.lancer("controler.yml", branche=PRET, commit=commit)
+        rapport = m.rapport(RAPPORT)
+        verifier(f"{titre}, avant la fusion : rapport", (reussi, sorted(m.branches()), code_constat in rapport, dit in rapport, m.lances(), fuites(journal)),
+                 (True, [RAPPORT, "main"], True, True, [], []))
+        m.git("push", "-q", "origin", f"{commit}:main")
+        reussi, jouees, journal, _ = m.lancer("deployer.yml", commit=commit)
+        verifier(f"{titre}, à la mise en ligne : la porte refuse, rien de publié",
+                 (reussi, jouees[-2:], code_constat in m.rapport("controles/_mise-en-ligne"), m.catalogue(), fuites(journal)), (False, ["Contrôles du socle", "Écrire le rapport"], True, None, []))
 
 # 2f. deployer.yml, app du socle. Refus : la raison sur controles/_mise-en-ligne, rien de retiré ni publié, journal muet.
 #     Puis tout passe : le commit contrôlé est publié tel quel, l'ancien rapport effacé.
@@ -629,7 +640,7 @@ verifier("socle-ci.yml : lancée depuis socle/, aussi quand controler_socle.sh c
          ("defaults:\n  run:\n    shell: bash\n    working-directory: socle\n" in WORKFLOWS["socle-ci.yml"],
           '      - "controler_socle.sh"\n' in WORKFLOWS["socle-ci.yml"]), (True, True))
 verifier("socle-ci.yml : témoin contrôlé par controler_socle.sh",
-         ('../controler_socle.sh pr "$app" claude-murgat/temoin ' in SOCLE_CI.get("temoin", ""),
+         ('../controler_socle.sh "$app" claude-murgat/temoin ' in SOCLE_CI.get("temoin", ""),
           "--preparer-temoin" in SOCLE_CI.get("temoin", ""), "secrets." in WORKFLOWS["socle-ci.yml"]), (True, True, False))
 verifier("SOCLE_JOURNAL=complet : socle-ci.yml seulement", [n for n, x in sorted(WORKFLOWS.items()) if "SOCLE_JOURNAL" in x], ["socle-ci.yml"])
 

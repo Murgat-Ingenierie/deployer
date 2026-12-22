@@ -167,7 +167,7 @@ class TestPoserSocle(AvecDossier):
     def test_mise_a_jour_retire_l_ancien_appelant(self) -> None:
         """Une app posée avec un socle qui avait un appelant de workflow et dependabot : la mise
         à jour les retire (zone socle hors du nouveau plan), et le cadrage ne dit plus C05."""
-        for stack in ("python", "amorce"):
+        for stack in poser_socle.STACKS:
             with self.subTest(stack=stack):
                 shutil.rmtree(self.dossier / "app", ignore_errors=True)
                 self.assertEqual(self.poser("--stack", stack).returncode, 0)
@@ -209,19 +209,6 @@ class TestPoserSocle(AvecDossier):
         fini = self.poser("--stack", "python", "--mise-a-jour")
         self.assertEqual(fini.returncode, 0, fini.stderr)
         self.assertEqual(dockerfile.read_text(encoding="utf-8"), origine)
-
-    def test_amorce_puis_python(self) -> None:
-        self.assertEqual(self.poser("--stack", "amorce").returncode, 0)
-        app = self.dossier / "app"
-        self.assertTrue((app / ".amorce").is_dir())
-        (app / "docs/notes.md").write_text("Besoin noté.\n", encoding="utf-8")
-        fini = self.poser("--stack", "python")
-        self.assertEqual(fini.returncode, 0, fini.stderr)
-        self.assertFalse((app / ".amorce").exists())
-        self.assertEqual((app / "docs/notes.md").read_text(encoding="utf-8"), "Besoin noté.\n")
-        self.assertTrue((app / "app/principal.py").is_file())
-        self.assertEqual(socle_check(self.referentiel(), app)["constats"], [])
-        self.assertEqual(self.poser("--stack", "amorce").returncode, 1)
 
     def test_dossier_peu_plausible_refuse(self) -> None:
         app = self.dossier / "app"
@@ -355,19 +342,20 @@ class TestFichiersLocaux(AvecDossier):
         self.assertEqual(fini.returncode, 0, fini.stderr)
         self.assertIn("retiré : .claude/perime.md", fini.stdout)
 
-    def test_amorce_puis_python_garde_le_local(self) -> None:
-        self.assertEqual(self.poser("--stack", "amorce").returncode, 0)
+    def test_premiere_pose_garde_le_local(self) -> None:
         app = self.dossier / "app"
+        shutil.copytree(RACINE / "amorce", app)
+        (app / LOCAL).parent.mkdir()
         (app / LOCAL).write_text("{}\n", encoding="utf-8")
         fini = self.poser("--stack", "python")
         self.assertEqual(fini.returncode, 0, fini.stderr)
         self.assertEqual((app / LOCAL).read_text(encoding="utf-8"), "{}\n")
 
     def test_locaux_ignores_par_le_socle(self) -> None:
-        for gitignore in (RACINE / "python/.gitignore", RACINE / "amorce/.gitignore"):
-            lignes = gitignore.read_text(encoding="utf-8").splitlines()
+        for stack in poser_socle.STACKS:
+            lignes = (RACINE / stack / ".gitignore").read_text(encoding="utf-8").splitlines()
             for local in poser_socle.LOCAUX:
-                with self.subTest(gitignore=gitignore, local=local):
+                with self.subTest(stack=stack, local=local):
                     self.assertIn(local, lignes)
 
 
@@ -809,12 +797,6 @@ class TestVerrou(AvecDossier):
         self.assertIn("make verrou", fini.stdout)
         (app / "uv.lock").write_text(verrou_fictif(app / "pyproject.toml"), encoding="utf-8")
         self.assertNotIn("À faire", self.poser("--stack", "python").stdout)
-        amorce = lancer(
-            SCRIPTS / "poser_socle.py", "--stack", "amorce", "--app", self.dossier / "amorce",
-            "--nom", "autre",
-        )
-        self.assertEqual(amorce.returncode, 0, amorce.stderr)
-        self.assertNotIn("uv.lock", amorce.stdout)
 
 
 class TestReferentiel(AvecDossier):
@@ -831,13 +813,6 @@ class TestReferentiel(AvecDossier):
         empreintes = manifeste["fichiers"].values()
         self.assertTrue(all(re.fullmatch(r"[0-9a-f]{64}", h) for h in empreintes))
 
-    def test_amorce(self) -> None:
-        manifeste = json.loads(
-            (self.referentiel("amorce") / "manifeste.json").read_text(encoding="utf-8")
-        )
-        self.assertEqual(manifeste["stack"], "amorce")
-        self.assertIn(".squelette/version", manifeste["fichiers"])
-
     def test_variables_reservees(self) -> None:
         """Le référentiel porte la copie exacte de la source unique
         (python/.squelette/variables_reservees.toml), pour chaque stack, et S22 lit cette copie
@@ -845,7 +820,7 @@ class TestReferentiel(AvecDossier):
         from socle_check.referentiel import charger_referentiel, lire_variables_reservees
 
         source = RACINE / "python/.squelette/variables_reservees.toml"
-        for stack in ("python", "amorce"):
+        for stack in poser_socle.STACKS:
             with self.subTest(stack=stack):
                 copie = self.referentiel(stack) / "variables_reservees.toml"
                 self.assertEqual(copie.read_bytes(), source.read_bytes())
@@ -1100,7 +1075,7 @@ class TestPublier(AvecDossier):
         """La constante de socle_check suit VERSION ; aucun workflow d'app ni appel distant."""
         constante = (RACINE / publier.CONSTANTE).read_text(encoding="utf-8")
         self.assertIn(f'VERSION = "{VERSION}"', constante)
-        for stack in ("python", "amorce"):
+        for stack in poser_socle.STACKS:
             with self.subTest(stack=stack):
                 self.assertFalse((RACINE / stack / ".github").exists())
 
@@ -2970,12 +2945,12 @@ class TestEcritureDePage(AvecDossier):
     (RACINE / ".git").exists() and shutil.which("git"), "dépôt socle sans git (copie)"
 )
 class TestGitignore(unittest.TestCase):
-    """Le .gitignore racine (et ceux de python/ et amorce/, qui valent
-    aussi dans le dépôt) n'ignore que des produits d'outils, jamais un fichier voulu."""
+    """Le .gitignore racine (et celui de python/, qui vaut aussi dans
+    le dépôt) n'ignore que des produits d'outils, jamais un fichier voulu."""
 
     CACHE = re.compile(
         r"(.*/)?(__pycache__/.*|[^/]*\.py[cod]|\.(pytest|mypy|ruff)_cache/.*|\.coverage(\..*)?)"
-        r"|(python/|amorce/)?(\.cache/.*|\.venv/.*|coverage\.json|htmlcov/.*)"
+        r"|(python/)?(\.cache/.*|\.venv/.*|coverage\.json|htmlcov/.*)"
     )
 
     def git(self, *arguments: str) -> subprocess.CompletedProcess[str]:

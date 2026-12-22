@@ -4,12 +4,19 @@ Lit `.squelette/stack.toml` et `.squelette/version` de l'app et les compare au s
 (celui du dépôt deployer, dossier socle/ : les apps n'appellent aucun workflow).
 
 Usage :
-    python3 cadrage.py --socle DIR --app DIR [--deploy] [--porte] [--format texte|github|json]
+    python3 cadrage.py --socle DIR --app DIR [--deploy] [--porte [--en-ligne STACK]]
+                       [--format texte|github|json]
 
 Version (C02) : une app annonce la version du socle posée chez elle ; elle doit être celle du
 socle qui contrôle. Une version antérieure à VERSION_MINIMALE est dite retirée (correctif de
 sécurité) ; toute autre version différente demande la mise à jour du socle de l'app
 (scripts/poser_socle.py --mise-a-jour), faite par un dev.
+
+Technique (C03) : une app sans .squelette/ n'a pas encore son code de départ. À la porte, celui qui
+est posé doit être celui que donnent les réponses de docs/cadrage.toml, par la règle de
+scripts/choisir.py ; une réponse qui manque compte comme un doute. App déjà en ligne (`--en-ligne`,
+la stack du commit en ligne ; vide : illisible, rien à comparer) : elle garde sa technique, quoi que
+disent ses réponses.
 
 Workflows (C05) : une app ne lance aucun workflow GitHub. Les contrôles tournent chez le deployer,
 jamais dans le dépôt de l'app : `.github/workflows` présent dans l'app est refusé (une branche qui
@@ -29,8 +36,9 @@ de l'app et socle.reglages lisent aussi : ce script n'a aucune liste à lui. Fic
 formé ou d'une autre version : erreur interne (code 2), jamais une liste vide.
 Échec : constats au format du §7.1, code 1 (chaque ligne : message pour Claude, puis « Pour la
 personne : » et une phrase sans jargon) ; erreur d'usage ou interne : code 2.
-Bibliothèque standard seulement : ce script ne lit l'app que comme des données (la porte lance
-scripts/referentiel.py et socle_check du socle donné, qui ne l'exécutent pas non plus).
+Bibliothèque standard, plus la règle de choix du socle (scripts/) : ce script ne lit l'app que comme
+des données (la porte lance scripts/referentiel.py et socle_check du socle donné, qui ne l'exécutent
+pas non plus).
 """
 
 from __future__ import annotations
@@ -46,7 +54,12 @@ import tomllib
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-STACKS = ("amorce", "python")
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+from choisir import CADRAGE, NOMS, autre_technique, choisir, lire_cadrage  # noqa: E402
+from poser_socle import STACK_APP, STACKS  # noqa: E402
+
 # Forme publiée seulement (publier.py, tags vX.Y.Z) : pas de zéro de tête, « 00.1.00 » n'est pas
 # « 0.1.0 ».
 MOTIF_VERSION = re.compile(r"(?:0|[1-9][0-9]{0,3})\.(?:0|[1-9][0-9]{0,3})\.(?:0|[1-9][0-9]{0,3})")
@@ -64,19 +77,6 @@ SOURCE_VARIABLES = "python/.squelette/variables_reservees.toml"
 # jamais un format lu à moitié.
 VERSION_VARIABLES = 1
 MOTIF_MORCEAU = re.compile(r"[A-Z][A-Z0-9_]*")
-# Ce qu'une amorce ne contient jamais : sa présence trahit une app qui se dirait « amorce »
-# pour échapper aux tests et à la boîte noire.
-INTERDITS_AMORCE = (
-    "Dockerfile",
-    "pyproject.toml",
-    "uv.lock",
-    "deploy.json",
-    "alembic.ini",
-    "app",
-    "socle",
-    "tests",
-    "migrations",
-)
 TAILLE_MAX = 64 * 1024
 
 
@@ -88,6 +88,15 @@ class Constat:
     ligne: int
     message: str
     phrase: str
+
+
+SANS_CODE = Constat(
+    "C03", "bloquant", ".squelette", 1,
+    "Pas de code de départ (.squelette/ absent), donc rien à mettre en ligne. Jamais posé : suis "
+    "CLAUDE.md (besoin, cinq réponses, puis la commande qui le pose). Retiré par erreur : reprends "
+    "le dossier .squelette/ de la branche principale.",
+    "L'app n'a pas encore son code de départ ; Claude finit de recueillir le besoin, puis le pose.",
+)  # fmt: skip
 
 
 class Refus(Exception):
@@ -192,7 +201,7 @@ def raison_illisible(exc: BaseException) -> str:
 
 
 def lire_stack(app: Path) -> tuple[str | None, list[Constat]]:
-    relatif = ".squelette/stack.toml"
+    relatif = STACK_APP
     phrase = "Le fichier qui dit de quel type est l'app manque ou est abîmé ; un dev le répare."
     try:
         donnees = tomllib.loads(lire_texte(app, relatif))
@@ -312,17 +321,29 @@ def verifier_zone_socle(socle: Path, app: Path, stack: str) -> list[Constat]:
     return constats
 
 
-def verifier_amorce(app: Path) -> list[Constat]:
-    presents = [nom for nom in INTERDITS_AMORCE if (app / nom).exists() or (app / nom).is_symlink()]
-    if not presents:
+def verifier_technique(app: Path, stack: str, en_ligne: str | None) -> list[Constat]:
+    """Porte : la stack posée est celle de la version en ligne, sinon celle des réponses."""
+    if en_ligne in ("", stack):
         return []
-    message = (
-        "Une amorce ne contient que docs/ et les fichiers du socle ; présents ici : "
-        f"{', '.join(presents)}. Si l'app a du code, .squelette/stack.toml doit dire « python » "
-        "(socle posé par un dev)."
-    )
-    phrase = "Le dépôt se présente comme vide de code alors qu'il en contient ; un dev vérifie."
-    return [Constat("C03", "bloquant", ".squelette/stack.toml", 1, message, phrase)]
+    if en_ligne is not None:
+        message = (
+            f"L'app est en ligne en {NOMS.get(en_ligne, nettoyer(en_ligne))} : sa technique ne "
+            "change plus. Repars de la branche principale et refais-y ton changement."
+        )
+        phrase = "L'app est déjà en ligne : elle garde sa technique ; Claude reprend sa version."
+        return [Constat("C03", "bloquant", STACK_APP, 1, message, phrase)]
+    try:
+        texte = lire_texte(app, CADRAGE) if os.path.lexists(app / CADRAGE) else ""
+        choix = choisir(lire_cadrage(texte))
+    except ILLISIBLE as exc:
+        message = f"{CADRAGE} illisible : {raison_illisible(exc)}. Corrige-le."
+        phrase = "Le fichier des cinq réponses sur le besoin est abîmé ; Claude le répare."
+        return [Constat("C03", "bloquant", CADRAGE, 1, message, phrase)]
+    if stack == choix.stack:
+        return []
+    message = autre_technique(stack, choix)
+    phrase = "La technique de l'app ne correspond pas au besoin ; Claude revoit tes réponses."
+    return [Constat("C03", "bloquant", CADRAGE, 1, message[0].upper() + message[1:], phrase)]
 
 
 def lire_deploy(
@@ -410,6 +431,7 @@ def analyser_arguments(arguments: list[str] | None) -> argparse.Namespace:
         action="store_true",
         help="porte du deployer : vérifie aussi la zone socle de l'app contre ce socle (S03)",
     )
+    analyseur.add_argument("--en-ligne", metavar="STACK", help="stack de la version déjà en ligne")
     analyseur.add_argument("--format", choices=("texte", "github", "json"), default="texte")
     return analyseur.parse_args(arguments)
 
@@ -432,6 +454,9 @@ def principal(arguments: list[str] | None = None) -> int:
         print("App introuvable : vérifie le chemin passé.", file=sys.stderr)
         return 2
 
+    if not os.path.lexists(options.app / ".squelette"):
+        print(formater([SANS_CODE], options.format))
+        return 1
     stack, constats = lire_stack(options.app)
     version, constats_version = lire_version(options.app, version_socle)
     constats += constats_version
@@ -442,10 +467,9 @@ def principal(arguments: list[str] | None = None) -> int:
         except SocleInvalide as exc:
             print(f"Socle invalide : {exc}", file=sys.stderr)
             return 2
+        constats += verifier_technique(options.app, stack, options.en_ligne)
     deploy: tuple[str, list[str]] | None = None
-    if stack == "amorce":
-        constats += verifier_amorce(options.app)
-    elif stack == "python" and options.deploy:
+    if stack is not None and options.deploy:
         try:
             regle = lire_variables(options.socle)
         except SocleInvalide as exc:

@@ -45,7 +45,6 @@ from socle_check.structure import (  # noqa: E402
 FIXTURES = RACINE / "tests" / "fixtures" / "socle_check"
 APP_PROPRE = FIXTURES / "app_propre"
 SQUELETTE_PYTHON = RACINE / "python" / ".squelette"
-SQUELETTE_AMORCE = RACINE / "amorce" / ".squelette"
 CONFIGS = OUTILLAGE / "configs"
 
 
@@ -197,19 +196,17 @@ class TestStructure(unittest.TestCase):
     def test_noms_reserves_hors_zone_socle(self) -> None:
         # Consignes et réglages de Claude Code refusés partout hors de la zone socle,
         # en toute casse ; docs/ n'admet ni script ni fichier sans extension.
-        for squelette in (SQUELETTE_PYTHON, SQUELETTE_AMORCE):
-            structure = charger_structure(squelette)
-            for chemin in ("docs/CLAUDE.md", "docs/claude.md", "docs/sous/AGENTS.md",
-                           "docs/a/CLAUDE.local.md", "app/pages/CLAUDE.md",
-                           "docs/.claude/settings.json", "docs/outil.py", "docs/outil.sh",
-                           "docs/outil", "docs/.mcp.json"):
-                with self.subTest(squelette=squelette.parent.name, chemin=chemin):
-                    self.assertEqual(classer(chemin, structure), "refuse")
-            for chemin in ("CLAUDE.md", ".claude/settings.json", ".claude/skills/a/SKILL.md"):
-                self.assertEqual(classer(chemin, structure), "socle")
-            for chemin in ("docs/besoin.md", "docs/cadrage.toml", "docs/a/b/notes.md",
-                           "docs/img/ecran.png"):
-                self.assertEqual(classer(chemin, structure), "metier")
+        for chemin in ("docs/CLAUDE.md", "docs/claude.md", "docs/sous/AGENTS.md",
+                       "docs/a/CLAUDE.local.md", "app/pages/CLAUDE.md",
+                       "docs/.claude/settings.json", "docs/outil.py", "docs/outil.sh",
+                       "docs/outil", "docs/.mcp.json"):
+            with self.subTest(chemin=chemin):
+                self.assertEqual(classer(chemin, self.structure), "refuse")
+        for chemin in ("CLAUDE.md", ".claude/settings.json", ".claude/skills/a/SKILL.md"):
+            self.assertEqual(classer(chemin, self.structure), "socle")
+        for chemin in ("docs/besoin.md", "docs/cadrage.toml", "docs/a/b/notes.md",
+                       "docs/img/ecran.png"):
+            self.assertEqual(classer(chemin, self.structure), "metier")
 
     def test_sensibles(self) -> None:
         self.assertTrue(est_sensible("uv.lock", self.structure))
@@ -227,13 +224,6 @@ class TestStructure(unittest.TestCase):
         ):
             with self.subTest(donnees=donnees), self.assertRaises(ErreurSocleCheck):
                 lire_structure(donnees)
-
-    def test_structure_amorce(self) -> None:
-        structure = charger_structure(SQUELETTE_AMORCE / "structure.toml")
-        self.assertEqual(classer("docs/besoin.md", structure), "metier")
-        self.assertEqual(classer(".amorce/choisir.py", structure), "socle")
-        self.assertEqual(classer("README.md", structure), "socle")
-        self.assertEqual(classer("app/principal.py", structure), "refuse")
 
 
 class TestManifeste(unittest.TestCase):
@@ -1984,9 +1974,13 @@ class TestCodesDeSortie(AppEssai):
         self.assertIn("seuils.toml", erreur)
 
     def test_stack_incoherente(self) -> None:
-        (self.ref / "stack.toml").write_text('stack = "amorce"\n', encoding="utf-8")
+        (self.ref / "stack.toml").write_text('stack = "autre"\n', encoding="utf-8")
         code, _, _ = self.lancer()
         self.assertEqual(code, 2)
+
+    def test_regle_hors_stack(self) -> None:
+        code, _, erreur = self.lancer("--regles", "S25")  # se lance par « couverture »
+        self.assertEqual(code, 2, erreur)
 
     def test_erreur_github(self) -> None:
         code, sortie, _ = self.lancer("--regles", "S99", "--format", "github")
@@ -2028,52 +2022,6 @@ class TestZone(unittest.TestCase):
         self.assertEqual(self.zone("--app", str(app), "--chemin", str(app / "socle/x.py")), "socle")
         self.assertEqual(self.zone("--app", str(app), "--chemin", "/etc/passwd"), "refuse")
         self.assertEqual(self.zone("--chemin", str(app / "app/pages/x.py")), "refuse")
-
-
-class TestAmorce(AppEssai):
-    FICHIERS = {
-        "CLAUDE.md": "# Cadrage\n",
-        "README.md": "# Dépôt sans code\n",
-        "Makefile": "proposer:\n\tpython3 .amorce/choisir.py\n",
-        ".gitignore": "__pycache__/\n",
-        ".amorce/choisir.py": "DISPONIBLES = ('python',)\n",
-        ".claude/settings.json": "{}\n",
-        ".github/workflows/controles.yml": "name: Contrôles\n",
-        ".squelette/stack.toml": 'stack = "amorce"\n',
-        ".squelette/version": "0.1.0\n",
-        "docs/besoin.md": "# Besoin\n",
-        "docs/cadrage.toml": '[questions.calcul]\nreponse = "a-poser"\n',
-    }
-
-    def preparer_app(self) -> None:
-        for chemin, contenu in self.FICHIERS.items():
-            self.ecrire(chemin, contenu)
-
-    def preparer_referentiel(self) -> None:
-        self.ref.mkdir()
-        for nom in ("structure.toml", "stack.toml"):
-            shutil.copy(SQUELETTE_AMORCE / nom, self.ref / nom)
-        self.ecrire_manifeste("amorce")
-
-    def test_propre(self) -> None:
-        self.ecrire("docs/notes.md", "Pas de noqa ici : S04 ne s'applique pas à l'amorce.\n")
-        code, sortie, erreur = self.lancer()
-        self.assertEqual((code, sortie), (0, ""), erreur)
-
-    def test_regles_de_l_amorce(self) -> None:
-        self.ecrire("app/principal.py", "X = 1\n")
-        self.ecrire("ruff.toml", "\n")
-        self.ecrire("README.md", "# Modifié\n")
-        codes = self.codes()
-        self.assertEqual(
-            codes,
-            {("S01", "app/principal.py"), ("S01", "ruff.toml"), ("S05", "ruff.toml"),
-             ("S03", "README.md")},
-        )
-
-    def test_regle_hors_stack(self) -> None:
-        code, _, erreur = self.lancer("--regles", "S10")
-        self.assertEqual(code, 2, erreur)
 
 
 class TestDepotGit(AppEssai):

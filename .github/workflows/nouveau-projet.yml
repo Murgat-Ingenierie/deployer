@@ -1,6 +1,8 @@
-# Crée le dépôt privé d'une nouvelle app sous claude-murgat, avec son premier commit : le socle Python complet, ou, pour
-# une app déjà faite (« J'ai déjà une app »), un CLAUDE.md qui dit à Claude tout ce qu'il doit savoir. La description du
-# dépôt dit laquelle : la plateforme reconnaît une app du socle à « (socle) », que la clé d'un Claude ne peut pas changer.
+# Crée le dépôt privé d'une nouvelle app sous claude-murgat, avec son premier commit : de quoi recueillir le besoin
+# (socle/amorce, sans code ni technique : le Claude de la personne pose ensuite le code de départ que ce besoin demande,
+# socle/scripts/choisir.py), ou, pour une app déjà faite (« J'ai déjà une app »), un CLAUDE.md qui dit à Claude tout ce
+# qu'il doit savoir. La description du dépôt dit laquelle : la plateforme reconnaît une app du socle à « (socle) », que la
+# clé d'un Claude ne peut pas changer.
 # Lancé par le tableau de bord (« Nouveau projet », tout compte Keycloak). Le Claude de la personne s'y relie ensuite par
 # un lien à usage unique (tableau.py, cles.yml), puis pousse des branches « pret/… », que claude-murgat fait passer par
 # une PR (fusionner.yml). Un dépôt fait autrement est refusé. Relancé après une panne, il termine.
@@ -16,7 +18,7 @@ on:
         required: true
         type: string
       socle:
-        description: "Poser le code de départ commun (socle Python) ; non : l'app est déjà faite"
+        description: "App à faire avec le code de départ commun (socle) ; non : l'app est déjà faite"
         type: choice
         options: [oui, non]
         default: oui
@@ -85,10 +87,11 @@ jobs:
                 refuser "$echec"
             else
               app="$RUNNER_TEMP/app"
-              python3 -I socle/scripts/poser_socle.py --stack python --app "$app" --nom "$NOM" || refuser "Le code de départ n'a pas pu être posé : prévenir un dev"
+              cp -r socle/amorce "$app"
+              sed -i "s/{{NOM}}/$NOM/g" "$app/CLAUDE.md"
               git init -q -b main "$app"
               git -C "$app" add -A
-              git -C "$app" -c user.name=claude-murgat -c user.email=claude-murgat@users.noreply.github.com commit -q -m "Code de départ de la plateforme"
+              git -C "$app" -c user.name=claude-murgat -c user.email=claude-murgat@users.noreply.github.com commit -q -m "Recueil du besoin"
               pousser() { # jeton par l'environnement de git : ni sur le disque, ni dans la ligne de commande
                 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
                   GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \

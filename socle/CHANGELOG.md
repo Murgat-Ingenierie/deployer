@@ -5,12 +5,18 @@ Une section par version publiée. Les changements à venir s'écrivent sous « N
 
 ## Non publié
 
+- Nouveau projet : le dépôt part sans code, avec de quoi recueillir le besoin (`amorce/` : `CLAUDE.md`,
+  `docs/besoin.md`, `docs/cadrage.toml`). Ensuite `scripts/choisir.py` choisit la technique d'après
+  les cinq réponses, vérifie ses outils, pose son code de départ et dit pourquoi en une phrase. La
+  porte refait ce choix (C03) et refuse un dépôt sans code de départ ; une app en ligne garde sa
+  technique (`cadrage.py --en-ligne`). Techniques disponibles : `STACKS` de `scripts/poser_socle.py`,
+  seule liste. Retirés de l'amorce : garde, réglages, Makefile, `.amorce/`, `.squelette/`, gh.
+- `make verifier` passe sur un vrai poste : ruff ne lit plus `.cache/` (le cache de uv, propre à l'app).
 - Mise en ligne sans compte GitHub ni gh : quand la personne dit que c'est prêt, le Claude de
   l'app pousse `git push origin HEAD:pret/<sujet>` ; la plateforme contrôle, puis fusionne, ou
   écrit un rapport sur la branche `controles/<sujet>`, qu'il lit et corrige (skill
   `mettre-en-ligne`). Échec après la fusion : rapport sur `controles/_mise-en-ligne`. Plus de
-  clic du gestionnaire, plus de commande « ! » à faire taper. L'amorce, que « Nouveau projet » ne
-  pose plus, garde ses consignes par demande de fusion ; sa garde admet `sleep <durée>`.
+  clic du gestionnaire, plus de commande « ! » à faire taper.
 - App « du socle » : reconnue à la description de son dépôt GitHub, plus à `.squelette/`.
 - Consignes de l'app : besoin écrit dans `docs/besoin.md`, et accepté par la personne, avant de
   coder ; accès de 30 jours fini, la phrase à dire et la ligne à suivre.
@@ -18,7 +24,7 @@ Une section par version publiée. Les changements à venir s'écrivent sous « N
   app), et versionné pour le témoin : une app neuve n'a plus à lancer `make verrou`.
 - Contrôles lancés par le deployer, avec le socle de son dépôt (dossier `socle/`), sur chaque
   branche prête puis sur le commit fusionné : les apps n'ont plus aucun workflow. Retirés : le workflow
-  réutilisable, la porte d'organisation, l'action `outils`, l'appelant des apps et de l'amorce,
+  réutilisable, la porte d'organisation, l'action `outils`, l'appelant des apps,
   dependabot, et l'option `--organisation` de `publier.py`. `cadrage.py --porte` compare
   maintenant la zone socle de l'app au socle donné (S03) ; C05 refuse tout
   `.github/workflows` ; C02 n'admet que la version du socle qui contrôle. `controler.sh` écrit,
@@ -36,9 +42,9 @@ Une section par version publiée. Les changements à venir s'écrivent sous « N
   `remote.pushDefault`, configuration globale comprise) ; un chemin signalé avec une espace se supprime entre apostrophes ou
   guillemets ; une app trop grosse pour être parcourue (plus de 200 000 entrées) laisse Claude
   vider `.cache` et `.venv`, comme le message le dit. Le gabarit `docs/besoin.md`
-  de l'amorce note les rôles par fonction, sans nom ni e-mail (demandés pour `app/acces.py`).
-- Aucun réglage de poste supposé : bloc `sandbox` et `onFailure` retirés des réglages de l'app
-  et de l'amorce ; `docs/sessions-claude.md` ne demande plus de réglages gérés ni de compte
+  note les rôles par fonction, sans nom ni e-mail.
+- Aucun réglage de poste supposé : bloc `sandbox` et `onFailure` retirés des réglages de
+  l'app ; `docs/sessions-claude.md` ne demande plus de réglages gérés ni de compte
   dédié ; `make remettre` demande un dev si le poste refuse l'écriture.
 - Rôles tenus dans l'app : `app/acces.py` liste, par e-mail, les personnes de chaque rôle
   (`Role("…", personnes=("paul@…",))`) et les admins de l'app (`roles(admins=(…), …)`) ; un

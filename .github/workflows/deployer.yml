@@ -149,7 +149,7 @@ jobs:
           cp -a "$APP" "$porte"
           cp -a "$RUNNER_TEMP/app.git" "$porte/.git"
           git -C "$porte" for-each-ref --format='delete %(refname)' refs/remotes refs/tags | git -C "$porte" update-ref --no-deref --stdin
-          ./controler_socle.sh porte "$porte" "$DEPOT" "$RUNNER_TEMP/rapport.md" | tee "$RUNNER_TEMP/porte.txt" || code=$?
+          ./controler_socle.sh "$porte" "$DEPOT" "$RUNNER_TEMP/rapport.md" | tee "$RUNNER_TEMP/porte.txt" || code=$?
           echo "code=$code" >>"$GITHUB_OUTPUT"
           raison=$(tail -n 1 "$RUNNER_TEMP/porte.txt") # noms de contrôles seulement, rien de l'app
           [ "$code" = 0 ] || { echo "::error::${raison//%/%25} ; rien n'est publié (détail : branche controles/_mise-en-ligne de l'app)"; exit 1; }

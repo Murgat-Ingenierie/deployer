@@ -207,7 +207,7 @@ cadrer() {  # cadrer [--deploy] : remplit STACK, VERSION_APP et, avec --deploy, 
       variable) VARIABLES+=("$valeur") ;;
     esac
   done <<<"$sortie"
-  if [[ ! "$STACK" =~ ^(amorce|python)$ || ! "$VERSION_APP" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  if [[ "$STACK" != "python" || ! "$VERSION_APP" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     signaler "Cadrage" "réponse inattendue de cadrage.py."
     return 1
   fi
@@ -217,11 +217,6 @@ cadrer() {  # cadrer [--deploy] : remplit STACK, VERSION_APP et, avec --deploy, 
     return 1
   fi
   printf 'Stack : %s ; socle %s\n' "$STACK" "$VERSION_APP"
-}
-
-sans_objet_pour_amorce() {
-  [[ "$STACK" == "amorce" ]] || return 1
-  printf 'Étape %s sans objet pour une amorce : elle ne contient pas de code.\n' "$ETAPE"
 }
 
 preparer_referentiel() {  # preparer_referentiel <dossier>
@@ -422,7 +417,6 @@ verifier_junit() {  # verifier_junit <titre> <rapport> <options de junit.py…>
 
 etape_tests() {
   cadrer --deploy || return 1
-  if sans_objet_pour_amorce; then return 0; fi
   exiger_verrou || return 1
   exiger_docker || return 1
   IMAGE_TESTS="socle-ci-${NOM_APP}:tests-${SUFFIXE}"
@@ -520,7 +514,6 @@ journal_conteneur() {
 
 etape_execution() {
   cadrer --deploy || return 1
-  if sans_objet_pour_amorce; then return 0; fi
   exiger_verrou || return 1
   exiger_docker || return 1
   local image="socle-ci-${NOM_APP}:app-${SUFFIXE}"

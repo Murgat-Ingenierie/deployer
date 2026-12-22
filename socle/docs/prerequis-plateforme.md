@@ -37,8 +37,9 @@ Pour un commit d'app (SHA exact, jamais un nom de branche), le deployer :
    `<socle>` (dossier `socle/` du dépôt deployer, au commit du workflow) ;
 2. lance la porte, depuis un dossier vide, sans réseau ni docker, en moins d'une seconde :
    `python3 -I -B <socle>/outillage/cadrage.py --socle <socle> --app <copie> --porte --deploy`.
-   Elle vérifie :
-   - la stack (`.squelette/stack.toml` : `python` ou `amorce`) ;
+   Pour une app en ligne, avec `--en-ligne <stack>` : celle du commit publié. Elle vérifie :
+   - la stack (`.squelette/stack.toml`) : elle est là (sinon le besoin seul a été envoyé), et c'est
+     celle que donnent les réponses de `docs/cadrage.toml`, ou celle déjà en ligne (C03) ;
    - la version (`.squelette/version`) : exactement celle du socle `<socle>` (C02) ; plus ancienne
      que `VERSION_MINIMALE`, elle est dite retirée ; entre les deux, un dev met l'app à jour
      (`scripts/poser_socle.py --mise-a-jour`, puis `make verrou`) ;
@@ -50,11 +51,11 @@ Pour un commit d'app (SHA exact, jamais un nom de branche), le deployer :
      `<socle>/python/.squelette/variables_reservees.toml` (version 1 : motif, noms, préfixes et
      sous-chaînes réservés, `*CLIENT_SECRET*` compris), comme S22.
 
-   Code 0 : vert, lignes `stack=…`, `version=…`, et pour python `nom=…` et `variable=…`. Code 1 :
+   Code 0 : vert, lignes `stack=…`, `version=…`, `nom=…` et `variable=…`. Code 1 :
    constats, un par ligne. Code 2 : socle invalide ou erreur d'usage (rouge, et un dev regarde) ;
 3. lance les quatre étapes de `<socle>/outillage/controler.sh`, dans cet ordre, chacune avec
    `<socle>` et `<copie>` : `cadrage`, `statique`, `tests`, `execution`. Toutes doivent finir en
-   code 0 ; pour une amorce, `tests` et `execution` répondent « sans objet » en code 0 ;
+   code 0 ;
 4. rend son verdict : vert si tout est en code 0, rouge sinon, avec le rapport (§2). Une panne de
    la plateforme n'est ni l'un ni l'autre : rien n'est écrit, `pret/<sujet>` reste, et le contrôle
    est relancé.

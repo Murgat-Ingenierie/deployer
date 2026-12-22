@@ -98,7 +98,7 @@ jobs:
           app="$RUNNER_TEMP/temoin"
           python3 scripts/essayer_pieges.py --preparer-temoin "$app"
           code=0
-          ../controler_socle.sh pr "$app" claude-murgat/temoin "$RUNNER_TEMP/rapport.md" || code=$?
+          ../controler_socle.sh "$app" claude-murgat/temoin "$RUNNER_TEMP/rapport.md" || code=$?
           { echo "## Témoin : rapport de controler_socle.sh"; echo; cat "$RUNNER_TEMP/rapport.md"; } >>"$GITHUB_STEP_SUMMARY"
           exit "$code"
 

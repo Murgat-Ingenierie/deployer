@@ -15,12 +15,14 @@ Stratégie : [document partagé](https://claude.ai/artifact/5SdrWhAVJyC9ZmNaBusm
 
 Dans le [tableau de bord](https://tableau.apps.charlesmurgat.com/#/projet), **Nouveau projet** (tout
 compte Keycloak) : il suffit d'un nom. Trois questions facultatives (ce que fait l'app, pour qui, quelles
-données) : les réponses restent dans le navigateur, puis passent à Claude par le lien ci-dessous, qui les
-résume dans le dépôt (`docs/besoin.md`) ; jamais par un workflow, dont le journal est public. Le workflow
+données) : les réponses restent dans le navigateur, puis passent à Claude par le lien ci-dessous ; jamais
+par un workflow, dont le journal est public. Le workflow
 [Nouveau projet](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/nouveau-projet.yml) crée
-le dépôt privé `claude-murgat/<nom>`, avec le code de départ commun, en Python (voir « Apps faites avec le
-socle »). Case « J'ai déjà une app » cochée : le dépôt n'a qu'un `CLAUDE.md` qui dit à Claude tout ce qu'il
-doit savoir (`plateforme/CLAUDE-projet.md`, le besoin y va aussi), et l'app garde son code. La page donne alors une ligne à coller au Claude de la personne : un lien
+le dépôt privé `claude-murgat/<nom>`, avec seulement de quoi recueillir le besoin (`socle/amorce/`) : la
+technique, Python ou Next.js, se choisit ensuite d'après ce besoin (voir « Apps faites avec le socle »).
+Case « J'ai déjà une app » cochée : le dépôt n'a qu'un `CLAUDE.md` qui dit à Claude tout ce qu'il
+doit savoir (`plateforme/CLAUDE-projet.md`, le besoin y va aussi), et l'app garde son code. La page donne
+alors une ligne à coller au Claude de la personne : un lien
 du tableau, `/claude/<nom>/<code>`, sans Keycloak, valable une heure et une seule fois. Claude y lit la
 marche à suivre (`plateforme/tableau/relier.txt`), crée une clé sur l'ordinateur de la personne et en envoie
 la moitié publique ; le workflow
@@ -190,11 +192,17 @@ répond 503 et seule la synchro (5 minutes) repère les fusions.
 ## Apps faites avec le socle
 
 Le socle (`socle/`) est le squelette imposé aux nouvelles apps que Claude écrit : cadre, règles et
-contrôles. « Nouveau projet » le pose, et l'écrit dans la description du dépôt GitHub : « Projet créé depuis
+contrôles. « Nouveau projet » l'écrit dans la description du dépôt GitHub : « Projet créé depuis
 le tableau de bord (socle) ». C'est à elle seule que la plateforme reconnaît une app du socle ; la clé du
 Claude de la personne ne peut pas la changer. Les autres apps suivent le chemin décrit plus haut, sans
 changement.
 
+- **Au départ** : Claude part des réponses au formulaire, pose les questions qui manquent, écrit
+  `docs/besoin.md`, répond aux cinq questions de `docs/cadrage.toml` et fait valider le tout par la personne.
+  Une commande (`socle/scripts/choisir.py`, lancée depuis une copie de ce dépôt) en tire la technique, pose
+  le code de départ et donne la raison, en une phrase : Python dès un « oui » ou un doute, Next.js si les
+  cinq réponses sont « non ». Next.js n'existe pas encore : Python est pris, et la phrase le dit. La
+  plateforme refait ce choix à chaque contrôle ; une app en ligne garde sa technique.
 - **Avant la fusion** (« c'est prêt », branche `pret/<sujet>`) : `surveiller.py` lance
   [Contrôler une app du socle](.github/workflows/controler.yml), qui fusionne la branche principale dans la
   branche, en local seulement, et passe les contrôles. Vert : le workflow « Fusionner » prend la suite. Rouge,
@@ -395,7 +403,7 @@ Actions en écriture).
 
 - `CONSIGNE.md` : ce que le Claude d'une app écrit pour qu'elle s'installe (`Dockerfile`, `deploy.json`…).
 - `verifier.sh <dossier>` : construit l'app et la lance avec les contraintes du serveur.
-- `controler_socle.sh porte|pr <dossier> <dépôt> <rapport.md>` : contrôles du socle sur une app faite
+- `controler_socle.sh <dossier> <dépôt> <rapport.md>` : contrôles du socle sur une app faite
   avec le socle (voir « Apps faites avec le socle ») ; `socle/` : le socle de référence ;
   `ecrire_rapport.sh` : leur rapport, dans le dépôt privé de l'app.
 - `catalogue/<app>.json` : une fiche par app publiée.

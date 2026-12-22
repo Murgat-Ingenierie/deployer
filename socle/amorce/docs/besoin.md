@@ -19,8 +19,8 @@ de la conversation ; la personne le relit et le corrige.
 ## Rôles
 
 <!-- Qui peut faire quoi, et qui aura chaque rôle, par sa fonction : ni nom ni e-mail ici (les
-     e-mails seront demandés quand l'app sera écrite, pour app/acces.py). Par défaut, chacun voit
-     et modifie seulement ses propres fiches.
+     e-mails seront demandés quand l'app sera écrite). Par défaut, chacun voit et modifie seulement
+     ses propres fiches.
      Exemple : « valideur » voit toutes les demandes et les valide (les deux chefs d'équipe). -->
 
 ## Écrans

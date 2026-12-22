@@ -8,7 +8,7 @@
 # base, qui peut l'ouvrir) par son gestionnaire (qui l'a déployée depuis le tableau quand elle était
 # nouvelle, ou désigné par un administrateur) et par les administrateurs.
 # Tout compte Keycloak crée aussi un projet (POST /projet) : le workflow « Nouveau projet » crée son dépôt privé
-# sous claude-murgat (avec le socle, code de départ commun, sauf pour une app déjà faite), puis la personne donne à son
+# sous claude-murgat (celui d'une app du socle, sauf pour une app déjà faite), puis la personne donne à son
 # Claude un lien à usage unique (/claude/…, sans Keycloak), par lequel il obtient l'accès à ce seul dépôt. La première
 # PR fusionnée publie l'app sans autre clic (surveiller.py).
 # Pour une app réservée à quelques comptes, Traefik lui demande avant chaque requête si le compte est

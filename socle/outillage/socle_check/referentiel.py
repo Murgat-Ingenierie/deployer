@@ -14,7 +14,7 @@ from .constats import ErreurSocleCheck
 from .liste_blanche import ListeBlanche, lire_liste_blanche
 from .structure import Structure, charger_structure
 
-STACKS = ("python", "amorce")
+STACKS = ("python",)
 _EMPREINTE = re.compile(r"[0-9a-f]{64}")
 VARIABLES_RESERVEES = "variables_reservees.toml"
 # Copie de référence dans le dépôt socle (outillage/socle_check → python/.squelette) : lue quand

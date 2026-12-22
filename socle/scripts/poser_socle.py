@@ -2,10 +2,11 @@
 """Pose le socle dans le dépôt d'une app (ARCHITECTURE.md §3 et §10).
 
 Usage :
-    python3 scripts/poser_socle.py --stack python|amorce --app DIR --nom NOM [--mise-a-jour]
+    python3 scripts/poser_socle.py --stack python --app DIR --nom NOM [--mise-a-jour]
 
-- Zone socle : copiée depuis python/ (ou amorce/) ; pour python, s'y ajoutent les outils de la
-  session de Claude (.squelette/outils/socle_check/, .squelette/outils/configs/). Puis
+- Une app neuve passe par scripts/choisir.py, qui déduit la stack du besoin et appelle ce script.
+- Zone socle : copiée depuis le dossier de la stack (python/) ; pour python, s'y ajoutent les outils
+  de la session de Claude (.squelette/outils/socle_check/, .squelette/outils/configs/). Puis
   .squelette/version et .squelette/manifeste.json sont écrits.
 - Fichiers métier initiaux : posés seulement s'ils manquent ; « nom » est posé dans deploy.json,
   pyproject.toml et uv.lock quand ils sont créés. Un fichier métier existant n'est jamais écrasé.
@@ -22,7 +23,6 @@ Usage :
   Interrompue (disque plein, arrêt), la pose relancée termine le travail : elle relit l'ancienne
   copie (pyproject.toml déjà nettoyé) ou la nouvelle (plus rien à retirer). Chaque chemin à écrire
   ou à retirer est vérifié (lien symbolique, dossier) avant la première écriture.
-- De l'amorce vers python : .amorce/ et les fichiers socle de l'amorce sont retirés, docs/ reste.
 - Fichiers de l'app vus par le script : ceux que git verrait (« git ls-files », suivis et non
   suivis non ignorés) quand l'app est un dépôt git, comme socle_check ; sinon tout le dossier.
   Un fichier local ignoré (.claude/settings.local.json, permissions accordées par la personne)
@@ -32,7 +32,7 @@ Usage :
   l'app, avec uv et le réseau). La CI (uv lock --check) et l'image Docker l'exigent.
 - Refus d'un dossier cible qui n'a pas l'air d'un dépôt d'app : le socle lui-même, un dossier
   parent du socle, la racine, le dossier personnel, ou un dossier qui contient des fichiers
-  qu'aucune zone n'admet.
+  qu'aucune zone n'admet. Un dépôt neuf (amorce/ : CLAUDE.md et docs/) passe, docs/ reste.
 
 Codes de sortie : 0 posé ou déjà à jour ; 1 refus ; 2 erreur d'usage ou interne.
 Bibliothèque standard seulement, plus socle_check (outillage/) pour les zones.
@@ -68,7 +68,9 @@ from socle_check.structure import (  # noqa: E402
     classer,
 )
 
-STACKS = ("python", "amorce")
+# Techniques que le socle sait poser, chacune dans son dossier : la seule liste. choisir.py,
+# referentiel.py et outillage/cadrage.py la lisent ; « nextjs » s'y ajoutera, avec nextjs/.
+STACKS = ("python",)
 MOTIF_NOM = re.compile(r"[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?")
 # Version X.Y.Z canonique : quatre chiffres au plus par partie, sans zéro de tête. Même motif que
 # outillage/cadrage.py : une VERSION que la CI refuserait n'est ni posée ni publiée (publier.py).
@@ -80,8 +82,8 @@ ECARTES_APP = frozenset(
     {".git", ".venv", "__pycache__", ".mypy_cache", ".ruff_cache", ".pytest_cache"}
 )
 ECARTES_SOCLE = frozenset({".git", "__pycache__"})
-# Fichiers locaux de la session, ignorés par le .gitignore du socle (python/ et amorce/) : jamais
-# comparés ni retirés, même sans git (ils n'atteignent ni le dépôt ni la CI).
+# Fichiers locaux de la session, ignorés par le .gitignore du socle : jamais comparés ni retirés,
+# même sans git (ils n'atteignent ni le dépôt ni la CI).
 LOCAUX = frozenset({".claude/settings.local.json"})
 NOM_INITIAL = "nouvelle-app"
 DEPENDANCES = Path("outillage") / "configs" / "dependances.toml"
@@ -367,7 +369,7 @@ def lire_epingles_posees(app: Path) -> Epingles | None:
     """Épingles du socle tel qu'il était posé dans l'app (copie de .squelette/outils/configs/).
 
     Lues avant toute écriture : elles disent quels paquets venaient du socle. None si l'app n'a
-    pas encore cette copie (première pose, amorce) ; Refus si elle est illisible.
+    pas encore cette copie (première pose) ; Refus si elle est illisible.
     """
     relatif = f"{COPIE_CONFIGS}/dependances.toml"
     chemin = sans_lien(app, relatif)
@@ -837,23 +839,18 @@ def lister_app(app: Path) -> tuple[str, ...]:
     return tuple(rel for rel in chemins if rel not in LOCAUX)
 
 
-def verifier_plausible(cible: Cible, plan: Plan, structure_amorce: Structure) -> None:
-    """Dossier neuf ou amorce : chaque fichier présent doit avoir sa place."""
+def verifier_plausible(cible: Cible, plan: Plan) -> None:
+    """Première pose : chaque fichier présent doit avoir sa place."""
     if cible.stack_posee == plan.stack:
         return
-    if cible.stack_posee == "python":
-        raise Refus("l'app est déjà en python : impossible de revenir à l'amorce")
-    inconnus = [
-        rel
-        for rel in cible.existants
-        if classer(rel, plan.structure) == REFUSE
-        and not (cible.stack_posee == "amorce" and classer(rel, structure_amorce) == ZONE_SOCLE)
-    ]
+    if cible.stack_posee is not None:
+        raise Refus(f"l'app est déjà en {cible.stack_posee} : la pose ne change pas de stack")
+    inconnus = [rel for rel in cible.existants if classer(rel, plan.structure) == REFUSE]
     if inconnus:
         liste = ", ".join(inconnus[:10])
         raise Refus(
             f"{cible.app} ne ressemble pas au dépôt d'une app : fichiers hors zones ({liste}). "
-            "Choisis un dossier vide, un dépôt d'app ou une amorce."
+            "Sors-les du dossier, ou choisis un dossier vide."
         )
 
 
@@ -884,21 +881,15 @@ def ecarts_socle(cible: Cible, plan: Plan) -> list[str]:
     return ecarts
 
 
-def a_retirer(cible: Cible, plan: Plan, structure_amorce: Structure) -> list[str]:
-    """Fichiers socle périmés, et restes de l'amorce que la stack python n'admet pas."""
-    retires: list[str] = []
-    for relatif in cible.existants:
-        zone = classer(relatif, plan.structure)
-        perime = zone == ZONE_SOCLE and relatif not in plan.socle
-        reste_amorce = (
-            cible.stack_posee == "amorce"
-            and plan.stack == "python"
-            and zone == REFUSE
-            and classer(relatif, structure_amorce) == ZONE_SOCLE
-        )
-        if (perime and relatif != EXCLU_DU_MANIFESTE) or reste_amorce:
-            retires.append(relatif)
-    return retires
+def a_retirer(cible: Cible, plan: Plan) -> list[str]:
+    """Fichiers socle périmés : en zone socle, mais absents du plan."""
+    return [
+        relatif
+        for relatif in cible.existants
+        if classer(relatif, plan.structure) == ZONE_SOCLE
+        and relatif not in plan.socle
+        and relatif != EXCLU_DU_MANIFESTE
+    ]
 
 
 def verifier_chemins(app: Path, plan: Plan, retires: Sequence[str]) -> None:
@@ -922,11 +913,9 @@ def poser(
     if not MOTIF_NOM.fullmatch(nom):
         raise Refus(f"nom d'app invalide : « {nom} » (minuscules, chiffres, tirets)")
     plan = planifier(stack, socle)
-    structure_amorce = charger_structure(socle / "amorce" / ".squelette" / "structure.toml")
     cible = examiner(app, socle)
-    verifier_plausible(cible, plan, structure_amorce)
-    if stack == "python":
-        verifier_nom(cible, nom)
+    verifier_plausible(cible, plan)
+    verifier_nom(cible, nom)
     # Une app posée dont stack.toml manque reste une app posée : pas d'écrasement sans l'option.
     deja_pose = cible.stack_posee == stack or (
         cible.stack_posee is None and VERSION_APP in cible.existants
@@ -959,7 +948,7 @@ def poser(
             )
         texte = sans_lien(cible.app, "pyproject.toml").read_text(encoding="utf-8")
         pyproject, epingles = mettre_a_jour_epingles(texte, nouvelles, abandonnes)
-    retires = a_retirer(cible, plan, structure_amorce)
+    retires = a_retirer(cible, plan)
     verifier_chemins(cible.app, plan, retires)
     cible.app.mkdir(exist_ok=True)
     bilan = Bilan(epingles=epingles, a_faire=a_faire)
@@ -973,11 +962,9 @@ def poser(
         retirer(cible.app, relatif)
         bilan.retires.append(relatif)
     bilan.socle_ecrits = ecrire_sources(plan.socle, cible.app)
-    # README.md de l'amorce appartenait au socle de l'amorce : la stack python pose le sien.
-    remplaces = {"README.md"} if cible.stack_posee == "amorce" and stack == "python" else set()
     for relatif, source in plan.metier.items():
         # Existence réelle, pas la liste vue par git : un fichier métier ignoré reste intact.
-        if os.path.lexists(sans_lien(cible.app, relatif)) and relatif not in remplaces:
+        if os.path.lexists(sans_lien(cible.app, relatif)):
             bilan.metier_gardes.append(relatif)
         else:
             ecrire(cible.app, relatif, contenu_metier(relatif, source, nom))

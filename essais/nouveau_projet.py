@@ -1,8 +1,9 @@
 # « Nouveau projet », sans GitHub ni serveur : python3 -I essais/nouveau_projet.py.
 # 1. Les scripts des workflows, joués avec un faux gh : nouveau-projet.yml (dépôt absent, déjà créé, déjà pris, renommé,
-#    jeton sans les droits ; avec le socle, poussé par le vrai git vers un dépôt local, ou sans), cles.yml (clé posée,
+#    jeton sans les droits ; app du socle, poussée par le vrai git vers un dépôt local, ou non), cles.yml (clé posée,
 #    remplacée, expirée) et fusionner.yml (PR ouverte, reprise, pas prête à fusionner, conflit) ; aucun ${{ }} dedans,
-#    actions épinglées. relier.txt, suivi à la lettre dans le dossier d'une app du socle, sous sa garde.
+#    actions épinglées. Puis le parcours d'une app du socle, commandes de relier.txt et de socle/amorce/CLAUDE.md suivies
+#    à la lettre : liaison, besoin, choix de la technique, code de départ, « c'est prêt », porte, version suivante.
 # 2. tableau.py : POST /projet (nom, app déjà faite ou non, noms pris, lien pour un projet à soi), projet noté une fois le
 #    dépôt créé, lien d'un Claude (/claude/… : marche à suivre, clé posée une seule fois), PR fusionnée d'un projet à
 #    vérifier, PR ouverte sans effet, « Déployer » réservé à son créateur, /etat.json ne montre que ses propres projets.
@@ -38,7 +39,7 @@ for w in WORKFLOWS.values():
             SCRIPTS[re.match(r"name: (.+)", etape)[1]] = "\n".join(l[10:] for l in itertools.takewhile(lambda l: not l or l.startswith(" " * 10), corps))
 verifier("les scripts, sans ${{ }}", (list(SCRIPTS), any("${{" in x for x in SCRIPTS.values())), (["Créer le dépôt", "Ouvrir la PR et la fusionner", "Poser la clé", "Retirer les clés expirées"], False))
 verifier("durée d'un accès : la même partout", {*re.findall(r"DUREE_CLE = (\d+)", lire("plateforme/tableau/index.html")), *re.findall(r"DUREE_JOURS: (\d+)", WORKFLOWS["cles"]),
-         *re.findall(r"(\d+) jours", lire("plateforme/tableau/relier.txt") + lire("plateforme/CLAUDE-projet.md"))}, {"30"})
+         *re.findall(r"(\d+) jours", "".join(map(lire, ("plateforme/tableau/relier.txt", "plateforme/CLAUDE-projet.md", "socle/amorce/CLAUDE.md"))))}, {"30"})
 verifier("actions épinglées par SHA", [u for u in re.findall(r"uses: (\S+)", "".join(WORKFLOWS.values())) if not re.search(r"@[0-9a-f]{40}$", u)], [])
 
 # Faux gh : note ses appels ; GH_SCENARIO = {"depot": "nom complet description" ou null (404), "cles": [id], "consignes": CLAUDE.md déjà là, "pr": numéro,
@@ -121,7 +122,7 @@ for titre, scenario in (("dépôt fait à la main", {"depot": "claude-murgat/mon
     code, ecritures, sortie = creer(**scenario)
     verifier(f"{titre} : refusé, rien d'écrit, raison dite", (code, ecritures, "::error::" in sortie), (1, [], True))
 
-# Avec le socle : un seul commit, poussé par git, qui contient tout le socle et rien d'autre.
+# App du socle : un seul commit, poussé par git, qui contient de quoi recueillir le besoin et rien d'autre.
 MARQUE_SOCLE = f"{MARQUE} (socle)"
 CREE_SOCLE = CREE.replace(MARQUE, MARQUE_SOCLE)
 ENTETE = f"http.https://github.com/.extraheader: AUTHORIZATION: basic {JETON_GIT} | "
@@ -137,8 +138,7 @@ def lire_arbre(dossier):  # {chemin: (exécutable, contenu)} de tous les fichier
 
 
 with tempfile.TemporaryDirectory() as g:
-    subprocess.run([sys.executable, "-I", os.path.join(RACINE, "socle/scripts/poser_socle.py"), "--stack", "python", "--app", f"{g}/pose", "--nom", "mon-app"], check=True, capture_output=True, timeout=60)
-    POSE = lire_arbre(f"{g}/pose")
+    AMORCE = {c: (x, contenu.replace(b"{{NOM}}", b"mon-app")) for c, (x, contenu) in lire_arbre(os.path.join(RACINE, "socle/amorce")).items()}
 
     def avec_socle(titre, refus=0, neuf=True, **scenario):
         """(code, appels gh qui écrivent, push de git, commits par branche du dépôt, sortie) ; neuf : dépôt encore vide."""
@@ -160,47 +160,88 @@ with tempfile.TemporaryDirectory() as g:
 
     UN_COMMIT = {"refs/heads/main": 1}
     verifier("socle, nouveau : dépôt privé marqué « (socle) », un seul commit sur main", avec_socle("nouveau")[:4], (0, [CREE_SOCLE], 1, UN_COMMIT))
-    verifier("socle, nouveau : tout le socle, et rien d'autre", ([c for c in {**POSE, **pousse()} if POSE.get(c) != pousse().get(c)], len(POSE) > 100), ([], True))
-    verifier("socle, nouveau : au nom du projet, verrou compris, sans workflow", (json.loads(POSE["deploy.json"][1])["nom"], b'\nname = "mon-app"\n' in POSE.get("uv.lock", (0, b""))[1],
-             ".squelette/manifeste.json" in POSE, [c for c in POSE if c.startswith(".github/")]), ("mon-app", True, True, []))
-    verifier("socle, commit au nom de claude-murgat", git("-C", f"{g}/copie", "log", "--format=%an %cn %s"), ["claude-murgat claude-murgat Code de départ de la plateforme"])
+    verifier("socle, nouveau : le recueil du besoin, au nom du projet, sans code ni technique", (pousse() == AMORCE, sorted(AMORCE)), (True, ["CLAUDE.md", "docs/besoin.md", "docs/cadrage.toml"]))
+    verifier("socle, commit au nom de claude-murgat", git("-C", f"{g}/copie", "log", "--format=%an %cn %s"), ["claude-murgat claude-murgat Recueil du besoin"])
     DEJA = {"depot": f"claude-murgat/mon-app {MARQUE_SOCLE}"}
     verifier("socle, déjà créé : rien à refaire", avec_socle("déjà créé", neuf=False, consignes=True, **DEJA)[:4], (0, [], 0, UN_COMMIT))
     verifier("socle, dépôt pas encore visible : poussé au second essai", avec_socle("second essai", refus=1)[:4], (0, [CREE_SOCLE], 2, UN_COMMIT))
     code, ecritures, pushs, branches, sortie = avec_socle("push refusé", refus=9)
     verifier("socle, push refusé : dit, avec le droit qui manque", (code, ecritures, pushs, branches, "::error::Dépôt claude-murgat/mon-app créé" in sortie, "Contents" in sortie), (1, [CREE_SOCLE], 2, {}, True, True))
-    verifier("socle, relancé après cette panne : terminé", (avec_socle("reprise", neuf=False, **DEJA)[:4], pousse() == POSE), ((0, [], 1, UN_COMMIT), True))
+    verifier("socle, relancé après cette panne : terminé", (avec_socle("reprise", neuf=False, **DEJA)[:4], pousse() == AMORCE), ((0, [], 1, UN_COMMIT), True))
 
-    # relier.txt, suivi à la lettre sur un ordinateur neuf. Dès « git switch main », la garde du socle est là : elle admet la suite.
-    MARCHE, poste, dossier = lire("plateforme/tableau/relier.txt").replace("{{NOM}}", "mon-app"), f"{g}/poste", f"{g}/poste/mon-app"
-    os.makedirs(dossier)
-    open(f"{poste}/.gitconfig", "w").write(f'[url "file://{g}/"]\n\tinsteadOf = ssh://git@ssh.github.com:443/\n')
+    # Le parcours entier, commandes suivies à la lettre sur un ordinateur neuf, sous la garde de l'app dès qu'elle est là. Le
+    # dépôt public deployer est celui-ci, à son état présent ; make et uv sont faux, pas encore installés.
+    git("init", "-q", "-b", "main", f"{g}/plateforme")
+    shutil.copytree(os.path.join(RACINE, "socle"), f"{g}/plateforme/socle", ignore=shutil.ignore_patterns("__pycache__", ".*_cache"))
+    git("-C", f"{g}/plateforme", "add", "-A"), git("-C", f"{g}/plateforme", "-c", "user.name=x", "-c", "user.email=x@exemple.fr", "commit", "-qm", "Plateforme")
+    git("clone", "-q", "--bare", f"{g}/plateforme", f"{g}/Murgat-Ingenierie/deployer.git")
+    RELIER, BESOIN, DEPOT = lire("plateforme/tableau/relier.txt").replace("{{NOM}}", "mon-app"), AMORCE["CLAUDE.md"][1].decode(), f"{g}/claude-murgat/mon-app.git"
+    poste = f"{g}/poste"
+    os.makedirs(f"{poste}/bin"), os.makedirs(f"{poste}/tmp")
+    open(f"{poste}/.gitconfig", "w").write(f'[url "file://{g}/"]\n\tinsteadOf = ssh://git@ssh.github.com:443/\n\tinsteadOf = https://github.com/\n')
 
-    def suivre_marche(commande, garde=True, **remplace):
-        """(code, sortie) d'une commande de relier.txt, si la garde l'admet ; remplace : ses <mots entre chevrons>."""
-        if commande not in MARCHE:
-            return None, "absente de relier.txt"
+    def suivre(texte, commande, dossier="mon-app", **remplace):
+        """(code, sortie) d'une commande écrite dans texte, si la garde de l'app, une fois là, l'admet ; remplace : ses <mots>."""
+        if commande not in texte:
+            return None, "absente du texte"
         for mot, valeur in remplace.items():
             commande = commande.replace(f"<{mot.replace('_', ' ')}>", valeur)
-        lancer = lambda args, entree="": subprocess.run(args, cwd=dossier, input=entree, env={"PATH": "/usr/bin:/bin", "HOME": poste, "LC_ALL": "C.UTF-8"}, capture_output=True, text=True, timeout=60)  # noqa: E731
-        appel = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": commande}, "cwd": dossier}
-        if garde and (refus := lancer([sys.executable, "-I", "-B", ".claude/hooks/garde.py"], json.dumps(appel))).returncode:
+        os.makedirs(cwd := f"{poste}/{dossier}", exist_ok=True)
+        env = {"PATH": f"{poste}/bin:/usr/bin:/bin", "HOME": poste, "TMPDIR": f"{poste}/tmp", "LC_ALL": "C.UTF-8"}
+        lancer = lambda args, entree="": subprocess.run(args, cwd=cwd, input=entree, env=env, capture_output=True, text=True, timeout=60)  # noqa: E731
+        appel = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": commande}, "cwd": cwd}
+        if os.path.exists(f"{cwd}/.claude") and (refus := lancer([sys.executable, "-I", "-B", ".claude/hooks/garde.py"], json.dumps(appel))).returncode:
             return "refusée", refus.stderr
         fait = lancer(["bash", "-c", commande.replace("sleep 60", "sleep 0")])
-        return fait.returncode, fait.stdout.strip()
+        return fait.returncode, (fait.stdout + fait.stderr).strip()
 
-    suivre_marche(re.search(r"\n\n(   git init .*?)\n\n", MARCHE, re.S)[1], garde=False)
-    verifier("relier.txt, app du socle : reconnue avant de poser ses fichiers", (suivre_marche("git ls-tree --name-only origin/main .squelette", garde=False), os.listdir(dossier)), ((0, ".squelette"), [".git"]))
-    verifier("relier.txt : placé sur une branche neuve", (suivre_marche("git switch main", garde=False)[0], suivre_marche("git switch -c premiere-version")[0]), (0, 0))
-    os.makedirs(f"{dossier}/docs", exist_ok=True)
-    open(f"{dossier}/docs/besoin.md", "w").write("# Besoin\n")
-    verifier("relier.txt : besoin envoyé sur sa branche, puis « c'est prêt »", (suivre_marche('git add <ce fichier> && git commit -m "Besoin" && git push -u origin <ta branche>', ce_fichier="docs/besoin.md", ta_branche="premiere-version")[0],
-             suivre_marche("git push origin HEAD:pret/<sujet>", sujet="premiere-version")[0], git("-C", f"{g}/claude-murgat/mon-app.git", "for-each-ref", "--format=%(refname:short)")),
-             (0, 0, ["main", "premiere-version", "pret/premiere-version"]))
-    verifier("relier.txt : dossier déjà relié, accès redonné ; l'étape 3 y serait refusée, d'où « saute-les »",
-             [suivre_marche(c)[0] for c in ("sleep 60 && git fetch --prune origin", "git branch -r", "git switch main", "git pull", "git init -b main")], [0] * 4 + ["refusée"])
-    for b in ("premiere-version", "pret/premiere-version"):
-        git("-C", f"{g}/claude-murgat/mon-app.git", "branch", "-D", b)
+    def porte(ref):  # ce que dit la porte de la plateforme de cette branche : (code, codes des constats)
+        shutil.rmtree(f"{g}/porte", ignore_errors=True)
+        git("clone", "-q", "-b", ref, DEPOT, f"{g}/porte")
+        r = subprocess.run([sys.executable, "-I", "-B", f"{RACINE}/socle/outillage/cadrage.py", "--socle", f"{RACINE}/socle", "--app", f"{g}/porte", "--porte", "--deploy"], capture_output=True, text=True, timeout=60)
+        return r.returncode, re.findall(r": ([CS]\d\d) \[bloquant\]", r.stdout)
+
+    INIT = re.search(r"\n\n(   git init .*?)\n\n", RELIER, re.S)[1]
+    COMMENCE = "git ls-tree --name-only origin/main docs/cadrage.toml .squelette"
+    PRET = "git push origin HEAD:pret/<sujet>"
+    CHOISIR = re.search(r"```\n +(d=.*)\n", BESOIN)[1]
+    suivre(RELIER, INIT)
+    verifier("parcours : app du socle reconnue avant de poser ses fichiers, technique pas encore choisie", (suivre(RELIER, COMMENCE), os.listdir(f"{poste}/mon-app")), ((0, "docs/cadrage.toml"), [".git"]))
+    verifier("parcours : placé sur une branche neuve", ([suivre(RELIER, c)[0] for c in ("git switch main", "git switch -c premiere-version")], git("-C", f"{poste}/mon-app", "branch", "--show-current")), ([0, 0], ["premiere-version"]))
+    verifier("parcours : « c'est prêt » trop tôt, refusé par la porte", (suivre(RELIER, PRET, sujet="trop-tot")[0], porte("pret/trop-tot")), (0, (1, ["C03"])))
+    cadrage = f"{poste}/mon-app/docs/cadrage.toml"
+    code, sortie = suivre(BESOIN, CHOISIR)
+    verifier("parcours : besoin pas recueilli, rien de posé", ("Rien n'est posé" in sortie and "volume" in sortie, sorted(os.listdir(f"{poste}/mon-app"))), (True, [".git", "CLAUDE.md", "docs"]))
+    vides = open(cadrage, encoding="utf-8").read()
+    open(cadrage, "w", encoding="utf-8").write(vides.replace('reponse = "a-poser"', 'reponse = "oui"', 1).replace('reponse = "a-poser"', 'reponse = "non"'))
+    open(f"{poste}/mon-app/docs/besoin.md", "a", encoding="utf-8").write("Primes au prorata.\n")
+    verifier("parcours : besoin envoyé", suivre(BESOIN, 'git add docs && git commit -m "Besoin" && git push -u origin <ta branche>', ta_branche="premiere-version")[0], 0)
+    verifier("parcours : outils de la technique manquants, rien de posé", ("cet ordinateur : make, uv." in suivre(BESOIN, CHOISIR)[1], os.path.exists(f"{poste}/mon-app/.squelette")), (True, False))
+    for outil in ("make", "uv"):
+        os.symlink("/bin/true", f"{poste}/bin/{outil}")
+    code, sortie = suivre(BESOIN, CHOISIR)
+    verifier("parcours : technique choisie, dite en une phrase, posée ; rien ne reste du dépôt deployer",
+             (code, sortie.splitlines()[0], os.path.exists(f"{poste}/mon-app/app/principal.py"), os.listdir(f"{poste}/tmp")),
+             (0, "À dire à la personne : « Ton app sera faite en Python : il lui faut des calculs poussés. »", True, []))
+    verifier("parcours : code de départ envoyé, sous la garde de l'app", suivre(BESOIN, 'git add -A && git commit -m "Code de départ" && git push -u origin <ta branche>', ta_branche="premiere-version")[0], 0)
+    verifier("parcours : la porte est verte, besoin gardé", (suivre(RELIER, PRET, sujet="premiere-version")[0], porte("pret/premiere-version"), "Primes au prorata." in open(f"{g}/porte/docs/besoin.md", encoding="utf-8").read()), (0, (0, []), True))
+    verifier("parcours : la commande ne passe plus la garde, ni l'étape 3, d'où « saute-les »", [suivre(BESOIN, CHOISIR)[0], suivre(RELIER, "git init -b main")[0]], ["refusée"] * 2)
+
+    # L'app change de technique avant d'être en ligne : dossier neuf, besoin repris sans le code.
+    suivre(RELIER, INIT, "autre")
+    verifier("parcours, autre technique : repart du besoin seul", (suivre(RELIER, "git show origin/<branche>:.squelette/stack.toml", "autre", branche="premiere-version")[0],
+             suivre(RELIER, "git switch main && git switch -c <autre sujet> && git checkout origin/<ancienne branche> -- docs", "autre", autre_sujet="version-deux", ancienne_branche="premiere-version")[0],
+             sorted(os.listdir(f"{poste}/autre")), open(f"{poste}/autre/docs/cadrage.toml", encoding="utf-8").read().count('= "oui"')), (0, 0, [".git", "CLAUDE.md", "docs"], 1))
+
+    # Première version fusionnée : la même session repart de main, qui a le code et sa garde ; accès redonné, un an après.
+    git("-C", DEPOT, "update-ref", "refs/heads/main", "refs/heads/pret/premiere-version")
+    verifier("parcours : sujet suivant, dossier déjà relié", [suivre(RELIER, c)[0] for c in ("sleep 60 && git fetch --prune origin", "git branch -r", "git switch main", "git pull")], [0] * 4)
+    outils = importlib.util.spec_from_file_location("choisir", f"{RACINE}/socle/scripts/choisir.py")
+    outils.loader.exec_module(module := sys.modules.setdefault("choisir", importlib.util.module_from_spec(outils)))
+    verifier("relier.txt : les outils de chaque technique, comme choisir.py", [s for s, o in module.OUTILS.items() if f"{' et '.join(o)} pour {s}" not in re.sub(r"\s+", " ", RELIER)], [])
+    git("-C", DEPOT, "update-ref", "refs/heads/main", git("-C", f"{g}/copie", "rev-parse", "HEAD")[0])
+    for b in ("premiere-version", "pret/premiere-version", "pret/trop-tot"):
+        git("-C", DEPOT, "branch", "-D", b)
 
     git("-C", f"{g}/copie", "-c", "user.name=x", "-c", "user.email=x@exemple.fr", "commit", "-q", "--allow-empty", "-m", "Travail")
     git("-C", f"{g}/copie", "push", "-q", "origin", "main")

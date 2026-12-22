@@ -867,8 +867,6 @@ def controler_contenu(relatif: str, contenu: str) -> None:
 
 
 # --- Sous-langage : lecture de la ligne -------------------------------------------------------
-# Bloc commun avec la garde de l'amorce, identique au caractère près (test_hooks le vérifie),
-# jusqu'à « Fin du lecteur commun ». Les messages restent propres à chaque garde.
 
 VARIANTES_MAX = 256
 ASSIGNATION = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
@@ -1293,9 +1291,6 @@ class LecteurOptions:
 def lire_options(programme: str, mots: Sequence[str], spec: Options) -> Lues:
     """Lit les options selon `spec` ; toute option inconnue (ou abrégée) est refusée."""
     return LecteurOptions(programme, mots, spec).lire()
-
-
-# --- Fin du lecteur commun (identique dans la garde de l'amorce) ------------------------------
 
 
 # --- Ligne de l'app : heredoc du message de commit --------------------------------------------

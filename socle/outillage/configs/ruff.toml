@@ -4,8 +4,9 @@
 line-length = 100
 target-version = "py313"
 respect-gitignore = false
-# Copie des outils du socle dans l'app : vérifiée par manifeste (S03), pas par ruff.
-extend-exclude = [".squelette"]
+# Copie des outils du socle dans l'app : vérifiée par manifeste (S03), pas par ruff. Cache de uv (Makefile) :
+# du code qui n'est pas à l'app ; versionné, S01 le refuse.
+extend-exclude = [".squelette", ".cache"]
 
 [lint]
 # PLR0917 et PLR1702 sont encore en préversion : activées une à une, sans autre règle en préversion.

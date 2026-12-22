@@ -45,7 +45,6 @@ FAMILLES: tuple[tuple[frozenset[str], Regle], ...] = (
 REGLES_PAR_STACK: dict[str, frozenset[str]] = {
     # S25 se lance par la commande « couverture » (il lui faut le rapport).
     "python": CODES - {"S25"},
-    "amorce": frozenset({"S01", "S03", "S05"}),
 }
 
 
