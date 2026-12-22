@@ -475,6 +475,8 @@ with tempfile.TemporaryDirectory() as dossier:
         verifier(f"échec, tableau {note or 'vide'} : message", (attendu in dit(), "ancienne version reste en ligne" in dit()), (True, True))
         verifier(f"échec, tableau {note or 'vide'} : bouton promis seulement s'il est là",
                  "« Mettre en ligne la nouvelle version »" in dit(), note.get("commit") == sha(1))
+        verifier(f"échec, tableau {note or 'vide'} : phrase à dire à Claude quand c'est à corriger",
+                 "regarde pourquoi et corrige" in dit(), note.get("commit") == sha(1))
         verifier(f"échec, tableau {note or 'vide'} : sans jargon", [m for m in (" PR", "commit", "push", "main") if m in dit()], [])
 
     # Le dernier run du dépôt fait foi : un run plus ancien en échec (fusion précédente arrêtée, clic sur

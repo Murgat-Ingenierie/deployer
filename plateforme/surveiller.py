@@ -292,7 +292,9 @@ def apres_echec(nom, lancement):
     lancée est toujours la dernière, et prête."""
     note = lire_json(f"{SUIVI}/{nom}.json")
     if note.get("commit") == lancement.get("commit") and note.get("valide") is True:
-        return "le bouton « Mettre en ligne la nouvelle version » de sa page du tableau la relance."
+        return ("pour la faire corriger, il suffit de dire à Claude, dans la conversation où l'app est faite : « La mise en "
+                "ligne a échoué, regarde pourquoi et corrige. » Si ce n'était qu'une panne passagère, le bouton « Mettre en "
+                "ligne la nouvelle version » de sa page du tableau la relance.")
     if note.get("commit") and note.get("valide") is True:
         return "une version plus récente, déclarée prête, est arrivée entre-temps : elle part en ligne toute seule."
     if note.get("commit") and note.get("valide") is False and not note.get("erreur"):

@@ -73,7 +73,7 @@ les trois workflows essaient avec `APPS_TOKEN` et disent quel droit manque.
    `https://<nom du dépôt>.apps.charlesmurgat.com`, toujours derrière Keycloak (depuis Internet, sans
    VPN) : pour tous les comptes, ou ceux que choisit la personne qui la gère (voir Tableau de bord).
 3. Le code est d'abord passé à gitleaks (un secret écrit dans le code bloque le déploiement).
-   Claude prépare ensuite l'app, `verifier.sh` la teste, la VM la construit et la publie : elle est
+   `verifier.sh` construit ensuite l'app et l'essaie, la VM la construit et la publie : elle est
    en ligne 5 à 10 minutes plus tard, sans demande à valider.
 
 Chaque app a 1 CPU et 512 Mo de mémoire ; `"memoire"` dans son `deploy.json` (en Mo, 4096 au plus) lui en
@@ -85,11 +85,11 @@ Toutes les technos qui tournent dans un conteneur Linux passent : site statique 
 Node, Python… Les WebSockets passent par le port de l'app. Toutes les réponses reçoivent des
 en-têtes de sécurité (HTTPS imposé, pas d'intégration dans un site tiers).
 
-Claude Haiku 5.5 prépare l'app (environ 0,005 $ par app d'essai) ; Claude Sonnet 5.5 reprend
-seulement si le vérificateur échoue encore.
+Aucune IA dans les mises en ligne, donc ni crédit ni quota qui les bloquerait : le Claude de la personne
+écrit `Dockerfile`, `.dockerignore` et `deploy.json` avec l'app, selon `CONSIGNE.md`, avec son abonnement
+habituel. Sans `Dockerfile` ou `deploy.json`, ou si l'app ne démarre pas, la mise en ligne s'arrête et la raison lui est lisible.
 
-Secrets du dépôt (Settings → Secrets and variables → Actions) : `ANTHROPIC_API_KEY` (clé avec
-plafond de dépense), `APPS_TOKEN` (jeton du compte qui héberge les apps, contenu en lecture et
+Secrets du dépôt (Settings → Secrets and variables → Actions) : `APPS_TOKEN` (jeton du compte qui héberge les apps, contenu en lecture et
 écriture) et `JETON_SANTE` (jeton du tableau, page Réglages : « Attendre la mise en ligne » vérifie
 que la nouvelle version tourne ; sans lui, seulement que l'adresse répond). Pour les dépôts privés, la VM lit le code avec `/etc/deployer/secrets/github-lecture.token`
 (jeton fine-grained en lecture seule : « Contents » et « Pull requests », voir « Mettre à jour une
@@ -107,11 +107,11 @@ fait tourner (`plateforme/base.py`) :
   `COUCHDB_URL`) ; la base porte le nom de l'app ;
 - `sqlite:<chemin dans /data>` : un fichier dans les données de l'app.
 
-Personne n'a à le demander : au déploiement, `plateforme/detecter_base.py` relève les indices du
+Le Claude de l'app la déclare (`CONSIGNE.md`). Au déploiement, `plateforme/detecter_base.py` relève les indices du
 projet (dépendances, `docker-compose.yml`, `Dockerfile`, scripts, adresses de connexion, fichiers
-`.sql`/`.dump`/`.db` et montages `docker-entrypoint-initdb.d`), les donne au Claude qui prépare
-l'app et les affiche dans le résumé du workflow ; Claude confirme dans le code et déclare la base ; une app qui lançait son propre serveur (comme nemo) est passée sur celui de la plateforme,
-et le vérificateur refuse toute image qui embarque encore `mysqld`, `mariadbd`, `postgres`, `mongod`,
+`.sql`/`.dump`/`.db` et montages `docker-entrypoint-initdb.d`) et les affiche dans le résumé du workflow,
+pour comprendre un échec. Une app qui lançait son propre serveur (comme nemo) est passée sur celui de la
+plateforme, et le vérificateur refuse toute image qui embarque encore `mysqld`, `mariadbd`, `postgres`, `mongod`,
 `redis-server` ou `couchdb`. Une app branchée sur une base existante ailleurs garde son réglage.
 
 **Base fournie par le projet** : `"base_initiale"` (deploy.json) liste, dans l'ordre, les fichiers
@@ -151,10 +151,11 @@ elle est en ligne 5 à 10 minutes plus tard, et le gestionnaire de l'app reçoit
 dans le chat (compte « tableau ») quand c'est fait, si ça a échoué, ou si rien n'a abouti en 45
 minutes. Le compte GitHub `claude-murgat` étant partagé, ce message est la trace de ce qui part en
 ligne. Un échec avant la publication laisse l'ancienne version en ligne : le bouton « Mettre en ligne la
-nouvelle version » de la page de l'app relance, si elle est toujours la dernière et prête. Après la
+nouvelle version » de la page de l'app relance après une panne passagère, si elle est toujours la
+dernière et prête ; sinon, le Claude de l'app corrige. Après la
 publication (image construite, ou app qui ne répond pas), un administrateur regarde.
 Des changements poussés sans PR (version « pas prête ») qui attendent depuis plus d'une heure sont
-signalés une fois au gestionnaire, avec la phrase à dire à Claude ; la préparation pose d'office, dans
+signalés une fois au gestionnaire, avec la phrase à dire à Claude ; `deployer.yml` pose d'office, dans
 le `CLAUDE.md` de l'app, la ligne « Mise à jour : une branche et une PR par sujet »
 (`plateforme/consigne_claude_md.py`). « En ligne » n'est annoncé qu'une fois la nouvelle version
 répondant sur `/healthz`.
@@ -354,8 +355,7 @@ Actions en écriture).
 
 ## Contenu
 
-- `CONSIGNE.md` : la consigne donnée à Claude pour préparer une app.
-- `preparer.sh <dossier>` : lance Claude sur une app avec cette consigne, sans interaction.
+- `CONSIGNE.md` : ce que le Claude d'une app écrit pour qu'elle s'installe (`Dockerfile`, `deploy.json`…).
 - `verifier.sh <dossier>` : construit l'app et la lance avec les contraintes du serveur.
 - `catalogue/<app>.json` : une fiche par app publiée.
 - `plateforme/` : ce qui tourne sur la VM (Traefik, oauth2-proxy, script de publication, pare-feu).
