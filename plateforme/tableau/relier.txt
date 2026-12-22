@@ -35,12 +35,12 @@ Windows : Git Bash).
      git switch -c premiere-version        (ou le nom du sujet, si l'app existe déjà)
    - App faite dans ce dossier, jamais envoyée : mets dans .gitignore les secrets (.env), les bases et les données réelles,
      enregistre tout dans un commit, puis, depuis la branche qui le contient :
-     git branch -m main avant-github       (erreur sans gravité s'il n'y a pas de main ; cet historique reste ici, ne le pousse jamais)
-     git switch -c premiere-version
+     git for-each-ref --format='%(refname:short)' refs/heads | while read -r b; do git branch -m "$b" "avant-github/$b"; done
+     git switch -c premiere-version        (tes anciennes branches restent ici, sous avant-github/… : ne les pousse jamais)
      git reset -q origin/main              (tes fichiers ne bougent pas)
      Pas de CLAUDE.md à toi : git checkout origin/main -- CLAUDE.md
      Tu en as un : garde-le, et ajoute-lui la section « Plateforme Charles Murgat » de git show origin/main:CLAUDE.md
-     git add -A && git ls-files            (relis la liste : ni secret, ni base, ni données réelles)
+     git add -A && git status --short      (relis la liste : ni secret, ni base, ni données réelles, ni fichier supprimé)
      git commit -m "Première version"
 
 5. Lis CLAUDE.md, à la racine du dépôt, et suis-le : il dit tout le reste. L'essentiel : jamais de push sur main ; quand la
@@ -49,3 +49,14 @@ Windows : Git Bash).
    La plateforme ouvre la PR, la fusionne et met l'app en ligne.
 
 6. Dis à la personne, en une phrase, que c'est relié, et que l'app partira en ligne quand elle dira « c'est prêt ».
+
+7. App à faire : il te faut son besoin avant de coder (ce que fait l'app, qui s'en sert et qui a des droits en plus, les données).
+   Pars de ses réponses, ci-dessous, et pose seulement les questions qui manquent, en français simple, deux ou trois à la fois.
+   Un fichier existant (Excel…) reste hors de ce dossier : n'en reprends que la structure. Résume en quelques lignes, attends son
+   accord, puis écris ce résumé dans CLAUDE.md, nouvelle section « Besoin », et envoie-le tout de suite :
+   git add CLAUDE.md && git commit -m "Besoin" && git push -u origin HEAD      (rien ne part en ligne)
+   App déjà faite : ne la recommence pas. Si elle ne correspond pas aux réponses ci-dessous, dis-le.
+
+Ce que la personne a répondu en créant le projet :
+
+{{BESOIN}}

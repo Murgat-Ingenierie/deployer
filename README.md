@@ -14,7 +14,9 @@ Stratégie : [document partagé](https://claude.ai/artifact/5SdrWhAVJyC9ZmNaBusm
 ## Nouveau projet
 
 Dans le [tableau de bord](https://tableau.apps.charlesmurgat.com/#/projet), **Nouveau projet** (tout
-compte Keycloak) : il suffit d'un nom. Le workflow
+compte Keycloak) : il suffit d'un nom. Trois questions facultatives (ce que fait l'app, pour qui, quelles
+données) : les réponses restent dans le navigateur, puis passent à Claude par le lien ci-dessous, qui les
+résume dans le `CLAUDE.md` du dépôt ; jamais par un workflow, dont le journal est public. Le workflow
 [Nouveau projet](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/nouveau-projet.yml) crée
 le dépôt privé `claude-murgat/<nom>`, avec un `CLAUDE.md` qui dit à Claude tout ce qu'il doit savoir
 (`plateforme/CLAUDE-projet.md`). La page donne alors une ligne à coller au Claude de la personne : un lien
