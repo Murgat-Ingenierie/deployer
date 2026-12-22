@@ -54,6 +54,8 @@ def regle_s22(analyse: Analyse) -> Iterator[Constat]:
     reservees = analyse.referentiel.variables_reservees()
     for detail in _ecarts_deploy(donnees, analyse.depot, reservees):
         yield constat("S22", chemin, 0, detail)
+    if analyse.referentiel.stack == "nextjs" and donnees.get("variables"):  # comme C04 à la porte
+        yield constat("S22", chemin, 0, "« variables » reste vide dans une app Next.js.")
 
 
 def _ecarts_deploy(

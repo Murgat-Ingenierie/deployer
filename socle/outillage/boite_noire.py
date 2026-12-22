@@ -13,7 +13,7 @@ Codes :
     B02  sans identité, la page ne répond pas 401
     B03  identité forgée (en-tête interdit, e-mail doublé, groupes sans e-mail) : pas 401
     B04  avec identité (admin de la plateforme, qui a tous les rôles), / ne répond pas 200
-    B05  Content-Security-Policy absente, doublée ou différente de la CSP du socle
+    B05  Content-Security-Policy absente, doublée ou différente de la CSP du socle (nonce à part)
     B06  autre en-tête de sécurité du §5.6 absent ou différent (dont Cache-Control: no-store)
     B07  Set-Cookie dans une réponse
     B08  en-tête Access-Control-* dans une réponse
@@ -39,12 +39,14 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from typing import Protocol
 
-# Constante CSP de socle/securite.py (§5.6), reprise telle quelle.
+# CSP du socle (§5.6), la même pour les deux techniques ; Next.js y ajoute un nonce par réponse
+# (src/proxy.ts), qui n'autorise que ses propres scripts : retiré avant de comparer.
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; "
     "frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
 )
+NONCE = re.compile(r"(?<=script-src 'self') 'nonce-[A-Za-z0-9+/]{22}=='")
 ENTETES_ATTENDUS = {
     "x-content-type-options": "nosniff",
     "referrer-policy": "same-origin",
@@ -268,12 +270,12 @@ class BoiteNoire:
         if reponse.statut == 0:
             return
         csp = reponse.valeurs("content-security-policy")
-        if csp != [CSP]:
+        if [NONCE.sub("", valeur) for valeur in csp] != [CSP]:
             recu = nettoyer(" | ".join(csp)) or "absente"
             self.constat(
                 "B05", chemin,
-                f"{chemin} : Content-Security-Policy reçue « {recu} », attendu la constante CSP "
-                "du socle. GardeReponses (socle/securite.py) la pose : ne la contourne pas.",
+                f"{chemin} : Content-Security-Policy reçue « {recu} », attendu celle du "
+                "socle, qui la pose sur chaque réponse : ne la contourne pas.",
             )
         for nom, attendu in ENTETES_ATTENDUS.items():
             valeurs = reponse.valeurs(nom)
@@ -305,8 +307,8 @@ class BoiteNoire:
         if sans.statut != 401:
             self.constat(
                 "B02", "/",
-                f"/ sans identité : {sans.decrire()}, attendu 401. Chaque route passe par un "
-                "Routeur du socle (dépendance personne).",
+                f"/ sans identité : {sans.decrire()}, attendu 401. Chaque page passe par le "
+                "contrôle d'identité du socle.",
             )
         for description, entetes in FORGES:
             forgee = self.envoyer("GET", "/", entetes)
@@ -315,7 +317,7 @@ class BoiteNoire:
                 self.constat(
                     "B03", "/",
                     f"/ avec identité forgée ({description}) : {forgee.decrire()}, attendu 401. "
-                    "Seul socle.identite lit l'identité : n'accède jamais aux en-têtes.",
+                    "Seul le socle lit l'identité : n'accède jamais aux en-têtes.",
                 )
         avec = self.envoyer("GET", "/", IDENTITE_ADMIN)
         self.verifier_entetes("/", avec)
@@ -330,7 +332,7 @@ class BoiteNoire:
             if documentation.statut == 200:
                 self.constat(
                     "B09", chemin,
-                    f"{chemin} répond 200 : creer_app la désactive, ne la rétablis pas.",
+                    f"{chemin} répond 200 : le socle la désactive, ne la rétablis pas.",
                 )
 
     def verifier_meme_origine(self) -> None:
@@ -339,8 +341,8 @@ class BoiteNoire:
         if croise.statut != 403:
             self.constat(
                 "B10", "/",
-                f"POST / avec Sec-Fetch-Site: cross-site : {croise.decrire()}, attendu 403 "
-                "(MemeOrigine, socle/securite.py).",
+                f"POST / avec Sec-Fetch-Site: cross-site : {croise.decrire()}, attendu 403 : "
+                "le socle refuse toute écriture venue d'un autre site.",
             )
         etranger = self.envoyer(
             "POST", "/", IDENTITE + (("Origin", "https://ailleurs.exemple.invalid"),)
@@ -349,8 +351,8 @@ class BoiteNoire:
         if etranger.statut != 403:
             self.constat(
                 "B11", "/",
-                f"POST / avec une Origin étrangère : {etranger.decrire()}, attendu 403 "
-                "(MemeOrigine, socle/securite.py).",
+                f"POST / avec une Origin étrangère : {etranger.decrire()}, attendu 403 : "
+                "le socle refuse toute écriture venue d'un autre site.",
             )
 
     def verifier_memoire(self) -> None:

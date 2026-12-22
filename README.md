@@ -207,8 +207,8 @@ changement.
   `docs/besoin.md`, répond aux cinq questions de `docs/cadrage.toml` et fait valider le tout par la personne.
   Une commande (`socle/scripts/choisir.py`, lancée depuis une copie de ce dépôt) en tire la technique, pose
   le code de départ et donne la raison, en une phrase : Python dès un « oui » ou un doute, Next.js si les
-  cinq réponses sont « non ». Next.js n'existe pas encore : Python est pris, et la phrase le dit. La
-  plateforme refait ce choix à chaque contrôle ; une app en ligne garde sa technique.
+  cinq réponses sont « non ». La plateforme refait ce choix à chaque contrôle ; une app en ligne garde sa
+  technique.
 - **Avant la fusion** (« c'est prêt », branche `pret/<sujet>`) : `surveiller.py` lance
   [Contrôler une app du socle](.github/workflows/controler.yml), qui fusionne la branche principale dans la
   branche, en local seulement, et passe les contrôles. Vert : le workflow « Fusionner » prend la suite. Rouge,

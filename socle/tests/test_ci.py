@@ -45,7 +45,7 @@ VERSION = (RACINE / "VERSION").read_text(encoding="utf-8").strip()
 STACKS = cadrage.STACKS
 # Source unique des noms de variables (motif, noms et préfixes réservés) : socle_check, cadrage.py
 # et le Makefile de l'app la lisent.
-VARIABLES_RESERVEES = RACINE / "python/.squelette/variables_reservees.toml"
+VARIABLES_RESERVEES = RACINE / "commun/.squelette/variables_reservees.toml"
 
 
 def lancer(fonction: Callable[[list[str]], int], arguments: list[str]) -> tuple[int, str]:
@@ -116,7 +116,7 @@ class TestCadrage(unittest.TestCase):
         self.assertEqual((code, codes(sortie)), (1, {"C02"}))
 
     def test_stack_inconnue(self) -> None:
-        self.poser("nextjs")
+        self.poser("inconnue")
         code, sortie = self.cadrer()
         self.assertEqual((code, codes(sortie)), (1, {"C01"}))
 
@@ -426,9 +426,10 @@ class TestCadrage(unittest.TestCase):
                         self.poser(stack)
                         (self.app / ".github/workflows").mkdir(parents=True)
                         alterer(self.app / ".github/workflows")
-                        code, sortie = self.cadrer(*options)
+                        code, sortie = self.cadrer("--en-ligne", stack, *options)
                         self.assertEqual((code, codes(sortie)), (1, {"C05"}), sortie)
-                        self.assertIn("make remettre", sortie)
+                        remise = "make remettre" if stack == "python" else "rm <chemin>"
+                        self.assertIn(remise, sortie)
         # Lien symbolique, même vers un dossier absent : refusé aussi.
         shutil.rmtree(self.app / ".github")
         (self.app / ".github").mkdir()
@@ -483,7 +484,7 @@ class TestPorte(unittest.TestCase):
     def test_app_posee_admise(self) -> None:
         for stack in STACKS:
             with self.subTest(stack=stack):
-                fini = self.porte(self.poser(stack))
+                fini = self.porte(self.poser(stack), "--en-ligne", stack)
                 self.assertEqual(fini.returncode, 0, fini.stdout + fini.stderr)
                 self.assertIn(f"stack={stack}\nversion={VERSION}\n", fini.stdout)
 
@@ -492,7 +493,7 @@ class TestPorte(unittest.TestCase):
         personne ; un workflow ajouté : C05 en plus. Format json : les mêmes constats."""
         for stack in STACKS:
             for cas, alterer, attendus in (
-                ("modifié", lambda app: (app / "Makefile").write_text("x\n"), {"S03"}),
+                ("modifié", lambda app: (app / "CLAUDE.md").write_text("x\n"), {"S03"}),
                 ("retiré", lambda app: (app / ".claude/settings.json").unlink(), {"S03"}),
                 ("ajouté", lambda app: (app / ".claude/autre.md").write_text("x\n"), {"S03"}),
                 ("workflow", lambda app: (
@@ -503,12 +504,13 @@ class TestPorte(unittest.TestCase):
                 with self.subTest(stack=stack, cas=cas):
                     app = self.poser(stack)
                     alterer(app)
-                    fini = self.porte(app)
+                    fini = self.porte(app, "--en-ligne", stack)
                     self.assertEqual(fini.returncode, 1, fini.stderr)
                     self.assertEqual(set(re.findall(r"\b([CS][0-9]{2})\b", fini.stdout)),
                                      attendus)  # fmt: skip
                     self.assertIn("Pour la personne :", fini.stdout)
-                    donnees = json.loads(self.porte(app, "--format", "json").stdout)
+                    fini = self.porte(app, "--en-ligne", stack, "--format", "json")
+                    donnees = json.loads(fini.stdout)
                     self.assertTrue(donnees["bloquant"])
                     self.assertEqual({c["code"] for c in donnees["constats"]}, attendus)
 
@@ -700,11 +702,51 @@ class TestJunit(unittest.TestCase):
         self.assertEqual(code, 2)
 
     def test_tests_imposes_du_socle(self) -> None:
-        """Chaque fichier de python/tests/socle a au moins un test collecté par pytest."""
+        """Chaque fichier de python/tests/socle a au moins un test collecté par pytest ; chaque
+        test( de nextjs/tests/socle est lu."""
         dossier = RACINE / "python/tests/socle"
         for fichier in sorted(dossier.glob("test_*.py")):
             with self.subTest(fichier.name):
                 self.assertTrue(junit.tests_imposes(fichier))
+        for fichier in sorted((RACINE / "nextjs/tests/socle").glob("*.test.ts")):
+            with self.subTest(fichier.name):
+                ecrits = re.findall(r"(?m)^\s*(?:test|it)\b", fichier.read_text(encoding="utf-8"))
+                self.assertEqual(len(junit.tests_imposes(fichier)), len(ecrits))
+
+    def test_rapport_de_node(self) -> None:
+        """Rapport de node:test : pas de suite, fichier en chemin absolu, classname « test »."""
+        for fichier in self.attendus.glob("test_*.py"):
+            fichier.unlink()
+        (self.attendus / "impose.test.ts").write_text(
+            "import { test } from 'node:test'\n"
+            "test('l’app refuse', () => {})\ntest('la base tient', () => {})\n",
+            encoding="utf-8",
+        )
+
+        def node(chemin: str, nom: str, enfant: str = "") -> str:
+            return (f'<testcase name="{nom}" classname="test" file="/app/tests/{chemin}.test.ts">'
+                    f"{enfant}</testcase>")  # fmt: skip
+
+        refuse, tient = node("socle/impose", "l’app refuse"), node("socle/impose", "la base tient")
+        metier = node("pages/demandes", "se crée")
+        rate = '<failure type="testCodeFailure" message="1 !== 2"/>'
+        for nom, est_metier, cas, attendus in (
+            ("tests imposés", False, [refuse, tient], set()),
+            ("test imposé absent", False, [refuse], {"J06"}),
+            ("même nom, autre fichier", False,
+             [refuse, tient.replace("impose.", "portee.")], {"J06"}),
+            ("test métier parmi eux", False, [refuse, tient, metier], {"J07"}),
+            ("tests métier", True, [metier], set()),
+            ("test imposé parmi eux", True, [metier, refuse], {"J07"}),
+            ("aucun test", True, [], {"J02"}),
+            ("échec", True, [node("pages/demandes", "se crée", rate)], {"J03"}),
+            ("sauté", True, [node("pages/demandes", "se crée", "<skipped/>")], {"J05"}),
+        ):
+            with self.subTest(nom):
+                rapport = f"<testsuites>{''.join(cas)}</testsuites>"
+                code, sortie = self.verifier(rapport, metier=est_metier)
+                self.assertEqual((code, codes(sortie)), (int(bool(attendus)), attendus), sortie)
+        self.assertIn("tests/pages/demandes.test.ts::se crée", sortie)
 
     def test_identifiants(self) -> None:
         self.assertEqual(
@@ -1063,6 +1105,20 @@ class TestBoiteNoire(unittest.TestCase):
         csp = boite_noire.CSP.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'")
         self.assertEqual(self.codes(Comportement(csp=csp)), {"B05"})
 
+    def test_b05_nonce_de_nextjs(self) -> None:
+        """Le nonce des scripts est admis, à sa place et entier ; rien d'autre avec lui."""
+        nonce = f"'nonce-{'aB3+/' * 4}aa=='"
+        for ajout, attendus in (
+            (nonce, set()),
+            (nonce.replace("aB3+/", ""), {"B05"}),
+            (f"{nonce} 'unsafe-eval'", {"B05"}),
+        ):
+            with self.subTest(ajout):
+                csp = boite_noire.CSP.replace("script-src 'self'", f"script-src 'self' {ajout}")
+                self.assertEqual(self.codes(Comportement(csp=csp)), attendus)
+        csp = boite_noire.CSP.replace("connect-src 'self'", f"connect-src 'self' {nonce}")
+        self.assertEqual(self.codes(Comportement(csp=csp)), {"B05"})
+
     def test_b05_csp_absente(self) -> None:
         comportement = Comportement(entetes_omis=("content-security-policy",))
         self.assertEqual(self.codes(comportement), {"B05"})
@@ -1179,6 +1235,17 @@ class TestCoherence(unittest.TestCase):
     def test_entetes_identiques_au_socle(self) -> None:
         attendus = {"content-security-policy": boite_noire.CSP, **boite_noire.ENTETES_ATTENDUS}
         self.assertEqual(constantes_securite(), attendus)
+        proxy = (RACINE / "nextjs/src/proxy.ts").read_text(encoding="utf-8")
+        self.assertIn(
+            boite_noire.CSP.replace("script-src 'self'", "script-src 'self'§"),
+            re.sub(r" 'nonce-\$\{nonce\}'\$\{DEV [^}]*\}", "§", proxy),
+        )
+        self.assertIn("'Cache-Control': 'no-store'", proxy)
+        reglages = (RACINE / "nextjs/next.config.ts").read_text(encoding="utf-8").lower()
+        for nom, valeur in boite_noire.ENTETES_ATTENDUS.items():
+            if nom != "cache-control":
+                with self.subTest(nom):
+                    self.assertIn(f"'{nom}': '{valeur.lower()}'", reglages)
 
     def test_formats_de_constats_identiques(self) -> None:
         champs = {
@@ -1293,17 +1360,20 @@ class TestWorkflows(unittest.TestCase):
         self.assertEqual(cites, [])
 
     def test_ci_socle_controle_le_temoin_comme_le_deployer(self) -> None:
-        """Le témoin passe la porte (cadrage --porte --deploy), puis les quatre étapes de
+        """Le témoin de chaque technique passe la porte (cadrage --porte --deploy), puis les quatre étapes de
         controler.sh, comme une app chez le deployer ; le verdict exige tous les jobs."""
         trouves = jobs(CI_SOCLE.read_text(encoding="utf-8"))
-        self.assertEqual(list(trouves), ["unitaires", "temoin", "pieges", "verdict"])
+        self.assertEqual(
+            list(trouves), ["unitaires", "temoin", "pieges", "pieges-nextjs", "verdict"]
+        )
         temoin = trouves["temoin"]
-        self.assertIn("python3 scripts/essayer_pieges.py --preparer-temoin", temoin)
+        self.assertIn(f"        stack: [{', '.join(STACKS)}]\n", temoin)
+        self.assertIn('--surcouche "temoins/$STACK" --exiger-verrou', temoin)
         self.assertIn("outillage/cadrage.py --socle", temoin)
         self.assertIn("--porte --deploy --format github", temoin)
         self.assertIn("for etape in cadrage statique tests execution; do", temoin)
         self.assertIn('outillage/controler.sh "$etape" "$GITHUB_WORKSPACE" "$app"', temoin)
-        self.assertIn("needs: [unitaires, temoin, pieges]", trouves["verdict"])
+        self.assertIn("needs: [unitaires, temoin, pieges, pieges-nextjs]", trouves["verdict"])
         self.assertIn('python3 scripts/essayer_pieges.py --tranche "$TRANCHE/', trouves["pieges"])
         self.assertNotIn("--statique", trouves["pieges"])
         self.assertNotIn("--local", trouves["pieges"])
@@ -1417,29 +1487,27 @@ class TestWorkflows(unittest.TestCase):
         return "\n".join(ligne[retrait:] for ligne in lignes) + "\n"
 
     def test_verdict_ci_socle(self) -> None:
-        """Unitaires, témoin et pièges toujours exigés, en succès."""
+        """Chaque job est exigé, en succès."""
         script = self.script("verdict", "exiger unitaires")
-        issues = ("success", "skipped", "failure", "cancelled")
-        for unitaires in issues:
-            for temoin in issues:
-                for pieges in issues:
-                    env = {
-                        "PATH": os.environ.get("PATH", ""), "UNITAIRES": unitaires,
-                        "TEMOIN": temoin, "PIEGES": pieges,
-                    }
-                    fini = subprocess.run(
-                        ["bash", "-c", script], env=env, capture_output=True, text=True,
-                        check=False,
-                    )
-                    with self.subTest(env=env):
-                        vert = unitaires == temoin == pieges == "success"
-                        self.assertEqual(fini.returncode == 0, vert, fini.stdout)
+        jobs_exiges = ("UNITAIRES", "TEMOIN", "PIEGES", "PIEGES_NEXTJS")
+        verts = {"PATH": os.environ.get("PATH", ""), **dict.fromkeys(jobs_exiges, "success")}
+        cas = [(verts, True)]
+        cas += [
+            ({**verts, job: issue}, False)
+            for job in jobs_exiges
+            for issue in ("skipped", "failure", "cancelled")
+        ]
+        for env, vert in cas:
+            with self.subTest(env=env):
+                fini = subprocess.run(
+                    ["bash", "-c", script], env=env, capture_output=True, text=True, check=False
+                )
+                self.assertEqual(fini.returncode == 0, vert, fini.stdout)
 
-    def test_temoin_au_verrou_et_version_canonique(self) -> None:
+    def test_version_canonique_du_temoin(self) -> None:
         """Le job témoin juge VERSION comme cadrage.MOTIF_VERSION (et publier.py), sur les mêmes
-        exemples, et rappelle le verrou du témoin non versionné."""
+        exemples."""
         script = self.script("temoin", 'version="$(')
-        self.assertIn("title=Verrou du témoin", script)
         debut = script.index('version="$(')
         fin = script.index("\nfi\n", debut) + 4
         controle = script[debut:fin].replace(
@@ -1588,6 +1656,7 @@ class TestWorkflows(unittest.TestCase):
         with tempfile.TemporaryDirectory() as dossier:
             app = Path(dossier, "app")
             shutil.copytree(RACINE / "python", app)
+            shutil.copytree(RACINE / "commun", app, dirs_exist_ok=True)
             (app / ".squelette/version").write_text("0.1.0\n", encoding="utf-8")
             (app / "deploy.json").write_text('{"nom": "temoin"}', encoding="utf-8")
             copies = fichiers_copies(etapes["final"], app)
@@ -1655,7 +1724,8 @@ def fichiers_copies(etape: str, contexte: Path) -> set[str]:
 
 def copier_socle(cible: Path) -> Path:
     """Copie du dépôt socle (sans .git ni caches) pour un essai qui la modifie."""
-    shutil.copytree(RACINE, cible, ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc"))
+    ignores = shutil.ignore_patterns(".git", "__pycache__", "*.pyc", "node_modules", ".next")
+    shutil.copytree(RACINE, cible, ignore=ignores)
     return cible
 
 
@@ -2068,7 +2138,8 @@ class TestResume(unittest.TestCase):
 
 # Faux docker pour l'étape tests : journal des appels ; « run » de pytest écrit un rapport JUnit
 # dans le dossier monté sur /sortie (contenu choisi par FAUX_SOCLE et FAUX_METIER), coverage
-# écrit ses fichiers. Aucun code de l'app n'est lancé.
+# écrit ses fichiers ; « run » de scripts/verifier.mjs (Next.js) écrit ses deux rapports et une
+# longue sortie, selon FAUX_VERIFIER. Aucun code de l'app n'est lancé.
 FAUX_DOCKER = r'''#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
@@ -2087,6 +2158,24 @@ for i, valeur in enumerate(args):
 def cas(classe, nom, issue=""):
     enfant = '<failure message="assert"/>' if issue == "echec" else ""
     return f'<testcase classname="{classe}" name="{nom}">{enfant}</testcase>'
+if "scripts/verifier.mjs" in args:
+    etat = os.environ.get("FAUX_VERIFIER", "ok")
+    print("\n=== ESLint ===\n" + ("src/x.ts : interdit\n" if etat == "eslint" else ""))
+    print("\n=== Tests imposés ===\n" + "essai vert\n" * 100)
+    if etat == "arrete":
+        sys.exit(137)
+    attendus = junit.lire_attendus(Path(os.environ["FAUX_ATTENDUS"]))
+    for rapport, essais in {
+        "socle": [(a.fichier, a.nom) for a in attendus],
+        "metier": [("tests/pages/demandes.test.ts", "se crée")],
+    }.items():
+        lignes = [cas("test", nom).replace("<testcase", f'<testcase file="/app/{fichier}"')
+                  for fichier, nom in essais]
+        (montages["/sortie"] / f"{rapport}.xml").write_text(
+            "<testsuites>" + "".join(lignes) + "</testsuites>"
+        )
+    print("\nEn échec : ESLint" if etat == "eslint" else "\nTout est vert.")
+    sys.exit(etat == "eslint")
 if "pytest" in args:
     socle = args[-1] == "tests/socle"
     if socle:
@@ -2115,8 +2204,11 @@ sys.exit(int(os.environ.get("FAUX_MYPY", "0")) if "mypy" in args else 0)
 '''
 
 
-class TestEtapeTests(unittest.TestCase):
-    """controler.sh tests avec un faux docker : deux processus pytest, rapports, couverture."""
+class AvecFauxDocker(unittest.TestCase):
+    """controler.sh sur une app factice, avec un faux docker."""
+
+    stack = "python"
+    variables: tuple[dict[str, str], ...] = ()
 
     def setUp(self) -> None:
         dossier = tempfile.TemporaryDirectory()
@@ -2124,12 +2216,11 @@ class TestEtapeTests(unittest.TestCase):
         self.dossier = Path(dossier.name)
         self.app = self.dossier / "app"
         (self.app / ".squelette").mkdir(parents=True)
-        (self.app / ".squelette/stack.toml").write_text('stack = "python"\n', encoding="utf-8")
+        (self.app / ".squelette/stack.toml").write_text(f'stack = "{self.stack}"\n', "utf-8")
         (self.app / ".squelette/version").write_text(VERSION + "\n", encoding="utf-8")
         (self.app / "deploy.json").write_text(
-            json.dumps({"nom": NOM, "variables": [{"nom": "CLE_API"}]}), encoding="utf-8"
+            json.dumps({"nom": NOM, "variables": self.variables}), encoding="utf-8"
         )
-        (self.app / "uv.lock").write_text("version = 1\n", encoding="utf-8")
         outils = self.dossier / "faux"
         outils.mkdir()
         (outils / "docker").write_text(FAUX_DOCKER, encoding="utf-8")
@@ -2137,7 +2228,9 @@ class TestEtapeTests(unittest.TestCase):
         self.journal = self.dossier / "journal"
         self.travail = self.dossier / "travail"
 
-    def lancer(self, **etats: str) -> tuple[subprocess.CompletedProcess[str], list[list[str]]]:
+    def lancer(
+        self, etape: str = "tests", **etats: str
+    ) -> tuple[subprocess.CompletedProcess[str], list[list[str]]]:
         env = {
             cle: valeur
             for cle, valeur in os.environ.items()
@@ -2146,11 +2239,12 @@ class TestEtapeTests(unittest.TestCase):
         env.update(
             PATH=f"{self.dossier / 'faux'}{os.pathsep}{os.environ.get('PATH', '')}",
             FAUX_JOURNAL=str(self.journal), FAUX_OUTILLAGE=str(OUTILLAGE),
-            FAUX_ATTENDUS=str(RACINE / "python/tests/socle"), SOCLE_TRAVAIL=str(self.travail),
+            FAUX_ATTENDUS=str(RACINE / self.stack / "tests/socle"),
+            SOCLE_TRAVAIL=str(self.travail),
             PYTHONDONTWRITEBYTECODE="1", **etats,
         )
         fini = subprocess.run(
-            ["bash", str(OUTILLAGE / "controler.sh"), "tests", str(RACINE), str(self.app)],
+            ["bash", str(OUTILLAGE / "controler.sh"), etape, str(RACINE), str(self.app)],
             capture_output=True, text=True, env=env, check=False, timeout=120,
         )
         appels = []
@@ -2162,6 +2256,16 @@ class TestEtapeTests(unittest.TestCase):
     def echecs(self, fini: subprocess.CompletedProcess[str]) -> str:
         trouve = re.search(r"^ÉCHEC Étape tests : en échec : (.*)$", fini.stdout, re.MULTILINE)
         return trouve.group(1) if trouve else ""
+
+
+class TestEtapeTests(AvecFauxDocker):
+    """Étape tests d'une app Python : deux processus pytest, rapports, couverture."""
+
+    variables = ({"nom": "CLE_API"},)
+
+    def setUp(self) -> None:
+        super().setUp()
+        (self.app / "uv.lock").write_text("version = 1\n", encoding="utf-8")
 
     def test_resume_d_un_test_metier_en_echec(self) -> None:
         """Avec SOCLE_RESUME, le test métier en échec est nommé dans le résumé ; la sortie
@@ -2261,6 +2365,53 @@ class TestEtapeTests(unittest.TestCase):
         self.assertIn("uv.lock absent", fini.stdout)
         self.assertIn("make verrou", fini.stdout)
         self.assertEqual([a for a in appels if a[0] == "build"], [])
+
+
+class TestEtapesNextjs(AvecFauxDocker):
+    """Étapes tests et execution d'une app Next.js."""
+
+    stack = "nextjs"
+
+    def test_verifier_dans_le_conteneur(self) -> None:
+        fini, appels = self.lancer()
+        self.assertEqual(fini.returncode, 0, fini.stdout + fini.stderr)
+        construction, conteneur = [a for a in appels if a[0] in ("build", "run")]
+        dockerfile = str(RACINE / "nextjs/Dockerfile")
+        self.assertEqual(construction[1:5], ["--file", dockerfile, "--target", "tests"])
+        self.assertEqual(
+            conteneur[-6:],
+            ["--entrypoint", "node", construction[6], "scripts/verifier.mjs", "--construite",
+             "--rapports=/sortie"],
+        )
+        self.assertEqual(conteneur[conteneur.index("--network") + 1], "none")
+        self.assertIn("--read-only", conteneur)
+        for quoi in ("tests imposés", "tests métier"):
+            self.assertIn(f"Rapport JUnit conforme ({quoi})", fini.stdout)
+
+    def test_controle_hors_des_rapports_en_echec(self) -> None:
+        """ESLint en échec, rapports verts : l'étape échoue, et le résumé montre ESLint, pas la fin
+        de la sortie (les tests, verts)."""
+        resume = self.dossier / "resume.md"
+        fini, _ = self.lancer(FAUX_VERIFIER="eslint", SOCLE_RESUME=str(resume))
+        self.assertEqual(fini.returncode, 1)
+        self.assertEqual(self.echecs(fini), "npm run verifier (dans le conteneur, sans réseau)")
+        texte = resume.read_text(encoding="utf-8")
+        self.assertIn("src/x.ts : interdit", texte)
+        self.assertNotIn("essai vert", texte)
+
+    def test_conteneur_arrete(self) -> None:
+        """Mémoire ou temps dépassés : ni rapport ni bilan, la fin de la sortie est gardée."""
+        resume = self.dossier / "resume.md"
+        fini, _ = self.lancer(FAUX_VERIFIER="arrete", SOCLE_RESUME=str(resume))
+        self.assertEqual(fini.returncode, 1)
+        self.assertEqual(fini.stdout.count("J01"), 2)
+        self.assertIn("essai vert", resume.read_text(encoding="utf-8"))
+
+    def test_image_finale(self) -> None:
+        _, appels = self.lancer("execution")
+        construction = next(a for a in appels if a[0] == "build")
+        self.assertEqual(construction[1:3], ["--file", str(RACINE / "nextjs/Dockerfile")])
+        self.assertNotIn("--target", construction)
 
 
 if __name__ == "__main__":

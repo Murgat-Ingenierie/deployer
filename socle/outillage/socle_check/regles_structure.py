@@ -24,6 +24,10 @@ CONFIGURATIONS = frozenset(
         ".editorconfig", "conftest.py",
     }
 )
+# De même pour les outils de Next.js, qui admettent plusieurs extensions.
+_CONFIGURATION_JS = re.compile(
+    r"\.(?:eslintrc|prettierrc|babelrc).*|(?:eslint|postcss|next)\.config\..+|tsconfig.*\.json"
+)
 _PAGE = re.compile(r"app/pages/([a-z][a-z0-9_]*)\.py")
 # Dossier de travail de make page (python/scripts/nouvelle_page.py, EN_COURS et JOURNAL) : laissé
 # par un arrêt brutal, il donne UN constat S01 qui dit de relancer la même commande. Le journal
@@ -170,6 +174,8 @@ def regle_s02(analyse: Analyse) -> Iterator[Constat]:
             noms = {nom.lower()}
             if nom.startswith("test_"):
                 noms.add(nom[len("test_") :].lower())
+            if nom.endswith((".test", ".module")):  # utils.test.ts, utils.module.css
+                noms.add(nom.rsplit(".", 1)[0].lower())
             for candidat in sorted(noms):
                 raison = _raison_nom(candidat, structure.refuses, structure.suffixes_refuses)
                 if raison is None and regex_aussi:
@@ -192,7 +198,7 @@ def regle_s05(analyse: Analyse) -> Iterator[Constat]:
         if analyse.zone(chemin) == SOCLE:
             continue
         nom = chemin.rsplit("/", 1)[-1].lower()
-        if nom in CONFIGURATIONS or nom.endswith(".pth"):
+        if nom in CONFIGURATIONS or nom.endswith(".pth") or _CONFIGURATION_JS.fullmatch(nom):
             yield constat("S05", chemin, 0, f"Configuration locale interdite : « {chemin} ».")
         elif nom == "pyproject.toml":
             yield from _sections_pyproject(analyse, chemin)

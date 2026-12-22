@@ -4,7 +4,7 @@ Chaque constat porte un détail précis (quoi, où) suivi du remède de la règl
 utiliser à la place) ; la phrase pour la personne est fixe par règle et sans jargon.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .constats import BLOQUANT, Constat
 
@@ -179,6 +179,27 @@ CATALOGUE: dict[str, Message] = {
 
 CODES: frozenset[str] = frozenset(CATALOGUE)
 
+# Règles de chaque technique : seule liste des techniques que socle_check connaît. S25 se lance par
+# la commande « couverture » (il lui faut le rapport). Next.js : ESLint juge le code.
+REGLES_PAR_STACK: dict[str, frozenset[str]] = {
+    "python": CODES - {"S25"},
+    "nextjs": frozenset({"S01", "S02", "S03", "S05", "S22"}),
+}
+
+# Remèdes propres à Next.js, qui n'a ni make ni .squelette/outils/configs/.
+REMEDES_PAR_STACK: dict[str, dict[str, str]] = {
+    "nextjs": {
+        "S01": "Range le fichier selon .squelette/structure.toml (liste fermée) ; CLAUDE.md dit où "
+        "va chaque sorte de fichier.",
+        "S03": "La zone socle est figée : remets le fichier avec « git restore "
+        "--source=origin/main <chemin> », retire un fichier ajouté avec « rm <chemin> », et n'y "
+        "écris jamais ; un besoin hors cadre passe par un dev.",
+        "S05": "Supprime ce fichier : les réglages des outils viennent du socle, jamais de l'app.",
+        "S22": "Corrige deploy.json (base sqlite, sans base initiale, ni sortie réseau, ni "
+        "variable) ; un vrai besoin passe par un dev.",
+    },
+}
+
 
 def constat(code: str, chemin: str, ligne: int, detail: str, niveau: str = BLOQUANT) -> Constat:
     """Fabrique un constat : détail précis + remède de la règle, et phrase pour la personne."""
@@ -191,6 +212,15 @@ def constat(code: str, chemin: str, ligne: int, detail: str, niveau: str = BLOQU
         message=f"{detail} {message.remede}",
         phrase=message.phrase,
     )
+
+
+def pour_la_stack(constat: Constat, stack: str) -> Constat:
+    """Le même constat, avec le remède de la technique quand elle a le sien."""
+    remede = REMEDES_PAR_STACK.get(stack, {}).get(constat.code)
+    if remede is None:
+        return constat
+    general = CATALOGUE[constat.code].remede
+    return replace(constat, message=constat.message.replace(general, remede))
 
 
 # Cas propres à une règle, dont le remède général tromperait : le message et la phrase sont

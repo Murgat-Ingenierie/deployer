@@ -229,7 +229,7 @@ APP = "claude-murgat/essai"
 
 
 def jobs(texte):  # {nom du job : son texte}
-    morceaux = re.split(r"^  ([a-z_]+):\n", texte.split("\njobs:\n", 1)[1], flags=re.M)
+    morceaux = re.split(r"^  ([a-z_-]+):\n", texte.split("\njobs:\n", 1)[1], flags=re.M)
     return dict(zip(morceaux[1::2], morceaux[2::2]))
 
 
@@ -539,7 +539,7 @@ POSER = f'"{sys.executable}" -I -B "{RACINE}/socle/scripts/poser_socle.py" --sta
 for titre, gestes, code_constat, dit in (
         ("besoin seul", f'git rm -rq .; cp -r "{RACINE}/socle/amorce/." .', "C03", "suis CLAUDE.md"),
         ("code de départ retiré", "git rm -rq .squelette", "C03", "suis CLAUDE.md"),
-        ("technique forcée", f"git rm -rq .; {POSER}; sed -i s/python/nextjs/ .squelette/stack.toml", "C01", ".squelette/stack.toml")):
+        ("technique forcée", f"git rm -rq .; {POSER}; sed -i s/python/php/ .squelette/stack.toml", "C01", ".squelette/stack.toml")):
     with monde(vrai_socle=True) as m:
         subprocess.run(["bash", "-ec", gestes], cwd=f"{m.d}/claude", env=m.env_git, check=True, capture_output=True, timeout=60)
         commit = m.pousser({}, PRET, base="main")
@@ -634,14 +634,14 @@ def sans_commentaires(texte):
 
 SOCLE_CI, CI_SOCLE = jobs(WORKFLOWS["socle-ci.yml"]), jobs(open(os.path.join(RACINE, "socle/.github/workflows/ci-socle.yml"), encoding="utf-8").read())
 verifier("socle-ci.yml : mêmes jobs que la CI du socle", sorted(SOCLE_CI), sorted(CI_SOCLE))
-for nom in ("unitaires", "pieges", "verdict"):
+for nom in ("unitaires", "pieges", "pieges-nextjs", "verdict"):
     verifier(f"socle-ci.yml : job {nom} recopié tel quel", sans_commentaires(SOCLE_CI.get(nom, "")), sans_commentaires(CI_SOCLE[nom]))
 verifier("socle-ci.yml : lancée depuis socle/, aussi quand controler_socle.sh change",
          ("defaults:\n  run:\n    shell: bash\n    working-directory: socle\n" in WORKFLOWS["socle-ci.yml"],
           '      - "controler_socle.sh"\n' in WORKFLOWS["socle-ci.yml"]), (True, True))
-verifier("socle-ci.yml : témoin contrôlé par controler_socle.sh",
+verifier("socle-ci.yml : témoin de chaque technique contrôlé par controler_socle.sh",
          ('../controler_socle.sh "$app" claude-murgat/temoin ' in SOCLE_CI.get("temoin", ""),
-          "--preparer-temoin" in SOCLE_CI.get("temoin", ""), "secrets." in WORKFLOWS["socle-ci.yml"]), (True, True, False))
+          "        stack: [python, nextjs]\n" in SOCLE_CI.get("temoin", ""), "secrets." in WORKFLOWS["socle-ci.yml"]), (True, True, False))
 verifier("SOCLE_JOURNAL=complet : socle-ci.yml seulement", [n for n, x in sorted(WORKFLOWS.items()) if "SOCLE_JOURNAL" in x], ["socle-ci.yml"])
 
 # alertes.py prévient support-dev des passages en échec de deployer.yml et de controler.yml, reconnus à leur titre.

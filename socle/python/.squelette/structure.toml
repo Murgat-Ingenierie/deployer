@@ -9,12 +9,12 @@ r = "[a-z][a-z0-9_]{0,39}"     # ressource, service, composant
 v = "[a-z][a-z0-9_]{0,39}"     # vue
 m = "[0-9]{4}_[a-z0-9_]{1,60}" # migration
 img = "[a-z][a-z0-9_-]{0,39}\\.(png|jpg|jpeg|svg|webp|ico)"
-# Document de docs/ : texte, données ou image ; jamais un script ni un fichier sans extension.
-doc = "[a-z0-9][a-z0-9_.-]{0,63}\\.(md|txt|csv|toml|json|ipynb|png|jpg|jpeg|svg|webp|pdf)"
+# Document de docs/ : du texte, et rien d'autre ; une donnée réelle ne va jamais sur GitHub.
+doc = "[a-z0-9][a-z0-9_.-]{0,63}\\.(md|toml)"
 
 [zones]
 socle = ["CLAUDE.md", "Dockerfile", "Makefile", "alembic.ini", ".dockerignore", ".gitignore",
-         ".claude/**", ".github/**", ".squelette/**", "socle/**", "scripts/**",
+         ".gitattributes", ".claude/**", ".github/**", ".squelette/**", "socle/**", "scripts/**",
          "migrations/env.py", "migrations/script.py.mako",
          "tests/__init__.py", "tests/conftest.py", "tests/socle/**"]
 metier = ["app/__init__.py", "app/principal.py", "app/acces.py", "app/reglages.py",

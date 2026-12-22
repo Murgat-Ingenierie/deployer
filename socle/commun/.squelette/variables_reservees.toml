@@ -1,0 +1,49 @@
+# Noms de variables d'environnement qu'une app ne déclare jamais dans deploy.json (ARCHITECTURE.md
+# §4) : ceux que pose la plateforme, et ceux que lisent le système, la glibc, le shell, Python,
+# uv, git, les bibliothèques réseau ou les outils de la CI. Une variable de l'app ne doit jamais
+# changer le comportement de ce qui la lance.
+#
+# Source unique, lue par des programmes qui ne gardent aucune liste à eux :
+# - socle_check, règle S22 (référentiel : ce fichier, copié depuis commun/.squelette/) ;
+# - outillage/cadrage.py, en CI ($SOCLE/commun/.squelette/variables_reservees.toml) ;
+# - scripts/migrer.py de l'app, lanceur d'alembic de « make migration » (le Makefile ne lit
+#   rien), par .squelette/variables_reservees.toml ;
+# - socle/reglages.py (au démarrage), ou un test du dépôt qui vérifie son accord avec ce fichier.
+# Un nom est admis s'il respecte « motif », n'est pas dans « noms », ne commence par aucun
+# élément de « prefixes » et ne contient aucun élément de « contient ». Le motif n'admet que des
+# majuscules : http_proxy et ses variantes en minuscules sont donc refusés d'office. Les clés
+# version, motif, noms et prefixes sont obligatoires ; « contient » est facultative pour un
+# lecteur (absente : aucune sous-chaîne), mais chaque lecteur l'applique quand elle est là.
+version = 1
+motif = "^[A-Z][A-Z0-9_]{1,63}$"
+
+noms = [
+  # Plateforme (deployer) et serveur de l'app.
+  "APP_URL", "DATA_DIR", "PORT", "ROLE_ADMIN", "FORWARDED_ALLOW_IPS", "WEB_CONCURRENCY", "CI",
+  # Système, session et shell.
+  "PATH", "HOME", "SHELL", "USER", "LOGNAME", "HOSTNAME", "PWD", "OLDPWD", "LANG", "LANGUAGE",
+  "TERM", "TERMINFO", "TERMINFO_DIRS", "TZ", "TZDIR", "TMPDIR", "TMP", "TEMP", "EDITOR", "VISUAL",
+  "PAGER", "IFS", "ENV", "BASH_ENV", "CDPATH", "GLOBIGNORE", "PS4", "PROMPT_COMMAND", "SHELLOPTS",
+  "BASHOPTS",
+  # make (make migration) et environnement virtuel.
+  "MAKEFLAGS", "MAKEFILES", "MFLAGS", "MAKELEVEL", "VIRTUAL_ENV",
+  # glibc : conversions, locales, résolveur DNS, réglages du chargeur.
+  "GCONV_PATH", "GLIBC_TUNABLES", "LOCPATH", "NLSPATH", "HOSTALIASES", "LOCALDOMAIN",
+  "RES_OPTIONS",
+  # Bibliothèques réseau et chiffrement.
+  "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "FTP_PROXY", "NETRC", "SSLKEYLOGFILE",
+  "OPENSSL_CONF", "OPENSSL_MODULES", "OPENSSL_ENGINES",
+  # Node (outils éventuels de la CI).
+  "NODE_OPTIONS",
+]
+
+prefixes = [
+  "LC_", "LD_", "DYLD_", "MALLOC_", "PYTHON", "XDG_", "GIT_", "UV_", "PIP_", "CONDA_",
+  "VIRTUAL_ENV", "SSL_", "OPENSSL_", "REQUESTS_", "CURL_", "UVICORN_", "KEYCLOAK_",
+  "OAUTH2_PROXY_", "SOCLE_", "DOCKER_", "GITHUB_", "RUNNER_", "ACTIONS_", "CI_", "SQLALCHEMY_",
+  "ALEMBIC_", "SQLITE", "COVERAGE_", "PYTEST_", "MYPY", "RUFF_", "NODE_", "NPM_", "BASH_", "ZSH_",
+  "PERL", "RUBY", "JAVA_", "CLAUDE_", "ANTHROPIC_", "OTEL_",
+]
+
+# Sous-chaînes : un nom qui en contient une est refusé, où qu'elle soit (MON_CLIENT_SECRET_X).
+contient = ["CLIENT_SECRET"]

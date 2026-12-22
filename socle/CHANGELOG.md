@@ -5,12 +5,24 @@ Une section par version publiée. Les changements à venir s'écrivent sous « N
 
 ## Non publié
 
+- Next.js pour les apps simples (`nextjs/`, cinq réponses « non ») : la portée des données est tenue par
+  SQLite (vues et déclencheurs par personne), les paquets sont ceux du socle, et `npm run verifier` fait
+  tous les contrôles. Témoin `temoins/nextjs/`, pièges `pieges/nextjs/`, un job de plus dans la CI.
+- `commun/` : hooks, noms de variables réservés et fins de ligne (`.gitattributes` : sous Windows, git les
+  changeait et la zone socle paraissait modifiée), posés dans toute app ; ce qui dépend de la technique est
+  dans `_technique.py`.
+- Verrou des données (`pre-push`) fourni avec l'app et posé par `choisir.py` s'il manque : seul crochet git
+  actif que la garde admet.
+- `docs/` d'une app n'admet plus que `.md` et `.toml` : une donnée réelle n'a pas sa place dans le dépôt.
 - Nouveau projet : le dépôt part sans code, avec de quoi recueillir le besoin (`amorce/` : `CLAUDE.md`,
   `docs/besoin.md`, `docs/cadrage.toml`). Ensuite `scripts/choisir.py` choisit la technique d'après
   les cinq réponses, vérifie ses outils, pose son code de départ et dit pourquoi en une phrase. La
   porte refait ce choix (C03) et refuse un dépôt sans code de départ ; une app en ligne garde sa
   technique (`cadrage.py --en-ligne`). Techniques disponibles : `STACKS` de `scripts/poser_socle.py`,
   seule liste. Retirés de l'amorce : garde, réglages, Makefile, `.amorce/`, `.squelette/`, gh.
+- Import d'un fichier Excel ou d'une photo seule : `test_saisies` envoie l'exemple de la page en vrai
+  classeur (tableau « a;b », si l'app a openpyxl) ou en octets d'image ; `zipfile.BadZipFile` admis pour
+  refuser un classeur abîmé. `choisir.py` vérifie aussi la version de Node.
 - `make verifier` passe sur un vrai poste : ruff ne lit plus `.cache/` (le cache de uv, propre à l'app).
 - Mise en ligne sans compte GitHub ni gh : quand la personne dit que c'est prêt, le Claude de
   l'app pousse `git push origin HEAD:pret/<sujet>` ; la plateforme contrôle, puis fusionne, ou

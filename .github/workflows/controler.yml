@@ -132,7 +132,7 @@ jobs:
               echo "## Quoi faire"
               echo
               echo "1. Reprends la branche principale : \`git fetch origin\`, puis \`git merge $principale\` (règle les conflits s'il y en a)."
-              echo "2. Corrige chaque point ci-dessus dans l'app. « make verifier » en montre la plupart sur ton poste."
+              echo "2. Corrige chaque point ci-dessus dans l'app. « make verifier » (« npm run verifier » pour une app Next.js) en montre la plupart sur ton poste."
               echo "3. Enregistre (un commit vide s'il n'y a rien à changer), puis \`git push origin HEAD:$branche\` : les contrôles repartent, et la fusion suit s'ils sont verts."
               echo
               echo "Hors du cadre du socle (paquet, réseau, secret, fichier du socle) : un administrateur."

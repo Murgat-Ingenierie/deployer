@@ -27,10 +27,10 @@ comparée au socle donné (S03 de socle_check, avec un référentiel produit dep
 scripts/referentiel.py), sans exécuter aucun code de l'app. Avec `--deploy`, la porte juge aussi
 les variables de deploy.json (C04). Elle se lance avant toute autre étape, sans réseau ni docker.
 
-Succès (code 0) : lignes `stack=…` et `version=…` sur la sortie standard ; avec `--deploy` (stack
-python), aussi `nom=…` et une ligne `variable=…` par variable déclarée dans deploy.json. Les noms
-admis et les noms réservés à la plateforme viennent de la source unique du socle,
-`<socle>/python/.squelette/variables_reservees.toml` (version 1 : motif, noms, préfixes, et
+Succès (code 0) : lignes `stack=…` et `version=…` sur la sortie standard ; avec `--deploy`, aussi
+`nom=…` et une ligne `variable=…` par variable déclarée dans deploy.json (Next.js : aucune). Les
+noms admis et les noms réservés à la plateforme viennent de la source unique du socle,
+`<socle>/commun/.squelette/variables_reservees.toml` (version 1 : motif, noms, préfixes, et
 sous-chaînes réservées « contient », comme CLIENT_SECRET), que socle_check (S22), le Makefile
 de l'app et socle.reglages lisent aussi : ce script n'a aucune liste à lui. Fichier absent, mal
 formé ou d'une autre version : erreur interne (code 2), jamais une liste vide.
@@ -72,7 +72,7 @@ DELAI_PORTE = 120
 MOTIF_NOM_APP = re.compile(r"[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?")
 # Source unique des noms de variables (motif admis, noms, préfixes et sous-chaînes réservés à la
 # plateforme, au système, à l'interpréteur et aux outils), dans le dépôt socle qui contrôle.
-SOURCE_VARIABLES = "python/.squelette/variables_reservees.toml"
+SOURCE_VARIABLES = "commun/.squelette/variables_reservees.toml"
 # Seule version du format lue ici : une autre (clé ajoutée, sens changé) est une erreur interne,
 # jamais un format lu à moitié.
 VERSION_VARIABLES = 1
@@ -238,8 +238,8 @@ def lire_version(app: Path, version_socle: str) -> tuple[str | None, list[Consta
     if not MOTIF_VERSION.fullmatch(version):
         return refus(f"{relatif} : version « {nettoyer(version)} » mal formée (attendu X.Y.Z).")
     mise_a_jour = (
-        "Un dev met le socle de l'app à jour (scripts/poser_socle.py --mise-a-jour, puis make "
-        "verrou)."
+        "Un dev met le socle de l'app à jour (scripts/poser_socle.py --mise-a-jour, puis ce qu'il "
+        "dit de faire)."
     )
     if en_tuple(version) < en_tuple(VERSION_MINIMALE):
         return refus(
@@ -259,15 +259,18 @@ def lire_version(app: Path, version_socle: str) -> tuple[str | None, list[Consta
     return version, []
 
 
-def verifier_workflows(app: Path) -> list[Constat]:
+def verifier_workflows(app: Path, stack: str | None) -> list[Constat]:
     """Une app ne lance aucun workflow GitHub : les contrôles tournent chez le deployer."""
     if not os.path.lexists(app / DOSSIER_WORKFLOWS):
         return []
+    moyen = " avec « make remettre fichier=<chemin> » (un fichier ajouté en zone socle est retiré)"
+    if stack == "nextjs":  # pas de make
+        moyen = " avec « rm <chemin> »"
     message = (
         f"{DOSSIER_WORKFLOWS}/ présent : une app ne lance aucun workflow GitHub, ses contrôles "
-        "tournent chez le deployer. .github/ est dans la zone socle : retire chaque fichier avec "
-        "« make remettre fichier=<chemin> » (un fichier ajouté en zone socle est retiré) ; s'il "
-        "vient d'un ancien socle, un dev met l'app à jour (scripts/poser_socle.py --mise-a-jour)."
+        "tournent chez le deployer. .github/ est dans la zone socle : retire chaque "
+        f"fichier{moyen} ; s'il vient d'un ancien socle, un dev met l'app à jour "
+        "(scripts/poser_socle.py --mise-a-jour)."
     )
     phrase = (
         "L'app contient un fichier qui lancerait des programmes chez GitHub ; Claude le retire."
@@ -347,7 +350,7 @@ def verifier_technique(app: Path, stack: str, en_ligne: str | None) -> list[Cons
 
 
 def lire_deploy(
-    app: Path, regle: Variables
+    app: Path, regle: Variables, stack: str
 ) -> tuple[tuple[str, list[str]] | None, list[Constat]]:
     """Nom de l'app et noms des variables déclarées, pour lancer l'app en CI."""
     relatif = "deploy.json"
@@ -368,6 +371,8 @@ def lire_deploy(
     declarees = donnees.get("variables", [])
     if not isinstance(declarees, list):
         return refus("deploy.json : « variables » doit être une liste.")
+    if declarees and stack == "nextjs":
+        return refus("deploy.json : « variables » reste vide, une app Next.js n'en lit aucune.")
     noms: list[str] = []
     for entree in declarees:
         nom_variable = entree.get("nom") if isinstance(entree, dict) else None
@@ -460,7 +465,7 @@ def principal(arguments: list[str] | None = None) -> int:
     stack, constats = lire_stack(options.app)
     version, constats_version = lire_version(options.app, version_socle)
     constats += constats_version
-    constats += verifier_workflows(options.app)
+    constats += verifier_workflows(options.app, stack)
     if options.porte and stack is not None and version is not None:
         try:
             constats += verifier_zone_socle(options.socle.resolve(), options.app.resolve(), stack)
@@ -475,7 +480,7 @@ def principal(arguments: list[str] | None = None) -> int:
         except SocleInvalide as exc:
             print(f"Socle invalide : {exc}", file=sys.stderr)
             return 2
-        deploy, constats_deploy = lire_deploy(options.app, regle)
+        deploy, constats_deploy = lire_deploy(options.app, regle, stack)
         constats += constats_deploy
     if constats or stack is None or version is None:
         print(formater(constats, options.format))

@@ -12,17 +12,11 @@ from pathlib import Path
 
 from .constats import ErreurSocleCheck
 from .liste_blanche import ListeBlanche, lire_liste_blanche
+from .messages import REGLES_PAR_STACK
 from .structure import Structure, charger_structure
 
-STACKS = ("python",)
 _EMPREINTE = re.compile(r"[0-9a-f]{64}")
 VARIABLES_RESERVEES = "variables_reservees.toml"
-# Copie de référence dans le dépôt socle (outillage/socle_check → python/.squelette) : lue quand
-# un référentiel produit par une version de scripts/referentiel.py qui ne copiait pas encore ce
-# fichier ne l'a pas. Jamais une liste à part : le même fichier.
-_VARIABLES_DU_SOCLE = (
-    Path(__file__).resolve().parents[2] / "python" / ".squelette" / VARIABLES_RESERVEES
-)
 _PREFIXE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
 
 
@@ -57,7 +51,7 @@ class Dependances:
 @dataclass(frozen=True, slots=True)
 class VariablesReservees:
     """Noms de variables d'environnement que deploy.json ne déclare jamais (source unique :
-    python/.squelette/variables_reservees.toml)."""
+    commun/.squelette/variables_reservees.toml)."""
 
     motif: re.Pattern[str]
     noms: frozenset[str]
@@ -113,10 +107,7 @@ class Referentiel:
 
     def variables_reservees(self) -> VariablesReservees:
         if self._variables is None:
-            chemin = self.dossier / VARIABLES_RESERVEES
-            if not chemin.is_file() and _VARIABLES_DU_SOCLE.is_file():
-                chemin = _VARIABLES_DU_SOCLE
-            self._variables = lire_variables_reservees(chemin)
+            self._variables = lire_variables_reservees(self.dossier / VARIABLES_RESERVEES)
         return self._variables
 
     def config(self, nom: str) -> Path:
@@ -187,7 +178,7 @@ def _lire_stack(dossier: Path) -> str:
             trouvees.append(str(brut["stack"]))
     if not trouvees:
         raise ErreurSocleCheck(f"référentiel {dossier} : stack.toml et manifeste.json absents")
-    if len(set(trouvees)) != 1 or trouvees[0] not in STACKS:
+    if len(set(trouvees)) != 1 or trouvees[0] not in REGLES_PAR_STACK:
         raise ErreurSocleCheck(f"référentiel {dossier} : stack incohérente ou inconnue {trouvees}")
     return trouvees[0]
 

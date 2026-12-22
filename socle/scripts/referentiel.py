@@ -4,11 +4,11 @@
 Usage :
     python3 scripts/referentiel.py --stack python --sortie DIR
 
-DIR (absent ou vide) reçoit : structure.toml, seuils.toml, stack.toml, variables_reservees.toml
-(source unique des noms de variables refusés dans deploy.json, règle S22 : copie exacte de
-python/.squelette/variables_reservees.toml, pour toutes les stacks), configs/ (copie de
-outillage/configs/) et manifeste.json ({"version", "stack", "fichiers": {chemin: sha256}}). Le
-manifeste couvre la zone socle telle que poser_socle.py la pose dans une app (python/,
+DIR (absent ou vide) reçoit : structure.toml, seuils.toml et stack.toml de la stack,
+variables_reservees.toml (source unique des noms de variables refusés dans deploy.json, règle S22 :
+copie exacte de commun/.squelette/variables_reservees.toml), configs/ (copie de outillage/configs/)
+et manifeste.json ({"version", "stack", "fichiers": {chemin: sha256}}). Le manifeste couvre la zone
+socle telle que poser_socle.py la pose dans une app (dossier de la stack, commun/,
 .squelette/outils/**, .squelette/version), calculée par socle_check.manifeste sur une pose réelle
 dans un dossier temporaire : ce que la CI attend est exactement ce que la pose écrit.
 
@@ -27,6 +27,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from poser_socle import (  # noqa: E402
+    COMMUN,
     SOCLE,
     STACKS,
     Refus,
@@ -57,11 +58,9 @@ def produire(stack: str, sortie: Path, socle: Path = SOCLE) -> dict[str, str]:
         ecrire_sources(plan.socle, pose)
         fichiers = calculer_manifeste(pose, plan.structure)
     dossier = preparer_sortie(sortie)
-    squelette = socle / stack / ".squelette"
-    shutil.copyfile(squelette / "structure.toml", dossier / "structure.toml")
-    shutil.copyfile(squelette / "stack.toml", dossier / "stack.toml")
-    shutil.copyfile(socle / "python" / ".squelette" / "seuils.toml", dossier / "seuils.toml")
-    variables = socle / "python" / ".squelette" / VARIABLES_RESERVEES
+    for nom in ("structure.toml", "seuils.toml", "stack.toml"):
+        shutil.copyfile(socle / stack / ".squelette" / nom, dossier / nom)
+    variables = socle / COMMUN / ".squelette" / VARIABLES_RESERVEES
     shutil.copyfile(variables, dossier / VARIABLES_RESERVEES)
     for relatif, chemin in parcourir(socle / "outillage" / "configs"):
         cible = dossier / "configs" / relatif

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Assemble une app d'essai : socle python posé, puis surcouches (ARCHITECTURE.md §10).
+"""Assemble une app d'essai : socle posé, puis surcouches (ARCHITECTURE.md §10).
 
 Usage :
-    python3 scripts/assembler.py --sortie DIR --nom NOM [--surcouche DIR ...] [--exiger-verrou]
+    python3 scripts/assembler.py --sortie DIR --nom NOM [--stack STACK] [--surcouche DIR ...]
+                                 [--exiger-verrou]
 
-1. poser_socle.py --stack python dans DIR (absent ou vide) ;
+1. poser_socle.py --stack STACK (python par défaut) dans DIR (absent ou vide) ;
 2. chaque surcouche, dans l'ordre : d'abord les chemins listés dans son fichier A_SUPPRIMER
    (un chemin relatif par ligne, « # » pour un commentaire ; un chemin absent est une erreur),
    puis la copie de ses fichiers par-dessus l'app, zone socle comprise (un piège peut la modifier :
@@ -12,7 +13,7 @@ Usage :
 
 Fichiers de pilotage jamais copiés, à la racine d'une surcouche : A_SUPPRIMER et ATTENDU.
 
---exiger-verrou : refus (code 1) si l'app assemblée n'a pas de uv.lock qui suit son
+--exiger-verrou (python) : refus (code 1) si l'app assemblée n'a pas de uv.lock qui suit son
 pyproject.toml. À passer avant toute étape qui en a besoin (uv lock --check, uv sync, docker
 build) : l'échec est alors immédiat et dit quelle commande lancer, au lieu d'une erreur de
 construction plus loin. Sans l'option (contrôles statiques, socle_check), le verrou n'est pas
@@ -34,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from poser_socle import (  # noqa: E402
     SOCLE,
+    STACKS,
     VERROU,
     Refus,
     ecarts_verrou,
@@ -114,15 +116,16 @@ def assembler(
     surcouches: Sequence[Path],
     socle: Path = SOCLE,
     *,
+    stack: str = "python",
     exiger_verrou: bool = False,
 ) -> Path:
     if sortie.is_symlink() or (sortie.exists() and (not sortie.is_dir() or any(sortie.iterdir()))):
         raise Refus(f"{sortie} existe et n'est pas un dossier vide : choisis une sortie neuve")
-    poser(sortie, "python", nom, socle=socle)
+    poser(sortie, stack, nom, socle=socle)
     app = sortie.resolve()
     for surcouche in surcouches:
         appliquer(app, surcouche.resolve())
-    if exiger_verrou:
+    if exiger_verrou and stack == "python":
         verifier_verrou(app, surcouches, socle)
     return app
 
@@ -131,6 +134,7 @@ def principal(arguments: list[str] | None = None) -> int:
     analyseur = argparse.ArgumentParser(description="Assemble une app : socle puis surcouches.")
     analyseur.add_argument("--sortie", type=Path, required=True, help="dossier absent ou vide")
     analyseur.add_argument("--nom", required=True, help="nom de l'app (deploy.json)")
+    analyseur.add_argument("--stack", choices=STACKS, default="python")
     analyseur.add_argument(
         "--surcouche", type=Path, action="append", default=[], help="surcouche, dans l'ordre"
     )
@@ -142,7 +146,11 @@ def principal(arguments: list[str] | None = None) -> int:
     options = analyseur.parse_args(arguments)
     try:
         app = assembler(
-            options.sortie, options.nom, options.surcouche, exiger_verrou=options.exiger_verrou
+            options.sortie,
+            options.nom,
+            options.surcouche,
+            stack=options.stack,
+            exiger_verrou=options.exiger_verrou,
         )
     except Refus as refus:
         print(f"assembler : refus : {refus}", file=sys.stderr)

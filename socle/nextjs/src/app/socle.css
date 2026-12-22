@@ -1,0 +1,15 @@
+:root {
+  --trait: #d5d9e0;
+  --fort: #1d4ed8;
+  color-scheme: light;
+  font-family: system-ui, sans-serif;
+}
+body {
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+nav {
+  display: flex;
+  gap: 1rem;
+}

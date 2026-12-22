@@ -139,6 +139,7 @@ test_saisies_ni_recopiees_ni_montrees_a_autrui = { mutants = ["parcours-vide", "
 test_nombres_d_essai_dans_les_bornes = { mutants = ["nombres-hors-bornes"] }
 test_nombres_admis_par_leur_champ = { mutants = ["validateurs-des-nombres-ignores"] }
 test_champ_a_motif_rempli_par_ses_exemples = { mutants = ["exemples-ignores"] }
+test_exemple_de_fichier_envoye_dans_son_format = { mutants = ["exemples-ignores"] }
 test_champ_a_validateur_rempli_par_ses_exemples = { mutants = ["exemples-du-validateur-ignores"] }
 test_seconde_route_de_creation_recoit_des_identifiants_existants = { mutants = ["rang-de-route-ignore"] }
 test_choix_fixes_ne_sont_pas_des_noms = { mutants = ["noms-jamais-releves"] }
@@ -456,6 +457,8 @@ asserts = [
     "test_saisies.py::test_champ_a_motif_rempli_par_ses_exemples : Exemples refusés par le formulaire.",
     "test_saisies.py::test_champ_a_motif_rempli_par_ses_exemples : Champ à motif sans exemple : la forme admise manque (",
     "test_saisies.py::test_champ_a_validateur_rempli_par_ses_exemples : Validateur sans exemple : la forme admise manque (",
+    "test_saisies.py::test_exemple_de_fichier_envoye_dans_son_format : Formats envoyés",
+    "test_saisies.py::test_exemple_de_fichier_envoye_dans_son_format : Cellules écrites",
     "test_saisies.py::test_choix_fixes_ne_sont_pas_des_noms : Choix fixés pris pour des noms",
     "test_saisies.py::test_choix_fixes_ne_sont_pas_des_noms : Locale fixée cherchée",
     "test_variables_reservees.py::test_chaque_nom_de_la_source_refuse : Un nom ordinaire est refusé.",

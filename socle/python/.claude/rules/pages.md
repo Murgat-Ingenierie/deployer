@@ -38,8 +38,10 @@ paths:
   (`Query(ge=1, description=AIDE_PAGE)`). Fichier au contenu imposé : un exemple valide, que
   les tests du socle envoient, dans une constante du module :
   `Annotated[UploadFile, File(examples=[EXEMPLE_CSV])]`, dans la signature ou en alias de module
-  (`EnvoiCsv = Annotated[UploadFile, File(examples=[EXEMPLE_CSV])]`). Exemple, dans une page
-  posée par `make page` (qui définit déjà `routeur` et `Service`) :
+  (`EnvoiCsv = Annotated[UploadFile, File(examples=[EXEMPLE_CSV])]`). Import Excel : même forme,
+  l'exemple est le tableau écrit en « titre;montant », et les tests l'envoient aussi en fichier
+  Excel (openpyxl dans `pyproject.toml`). Image seule : `EXEMPLE_PHOTO = "\x89PNG\r\n\x1a\n"`.
+  Exemple, dans une page posée par `make page` (qui définit déjà `routeur` et `Service`) :
 
 ```python
 # app/pages/demandes.py

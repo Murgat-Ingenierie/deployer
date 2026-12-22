@@ -92,9 +92,8 @@ def verrou_fictif(pyproject: Path) -> str:
 
 def copier_socle(cible: Path) -> Path:
     """Copie du dépôt socle (sans .git ni caches) pour un essai qui le modifie."""
-    shutil.copytree(
-        RACINE, cible, ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc")
-    )
+    ignores = shutil.ignore_patterns(".git", "__pycache__", "*.pyc", "node_modules", ".next")
+    shutil.copytree(RACINE, cible, ignore=ignores)
     return cible
 
 
@@ -164,6 +163,25 @@ class TestPoserSocle(AvecDossier):
         self.assertEqual(manifeste["stack"], "python")
         self.assertEqual(manifeste["fichiers"], calculer_manifeste(app, structure))
 
+    def test_commun_hors_de_sa_place(self) -> None:
+        """Un fichier de commun/ que la stack pose aussi, ou hors de sa zone socle : refus."""
+        socle = copier_socle(self.dossier / "socle")
+        for relatif, raison in (("Dockerfile", "déjà écrit"), ("README.md", "déjà écrit"),
+                                ("docs/aide.md", "pas sa place"), ("autre.txt", "pas sa place"),
+                                (".squelette/version", "déjà écrit")):  # fmt: skip
+            with self.subTest(relatif=relatif):
+                fichier = socle / "commun" / relatif
+                fichier.parent.mkdir(exist_ok=True)
+                fichier.write_text("x\n", encoding="utf-8")
+                fini = lancer(
+                    socle / "scripts/poser_socle.py", "--stack", "python",
+                    "--app", self.dossier / "app", "--nom", "mon-app",
+                )  # fmt: skip
+                fichier.unlink()
+                self.assertEqual(fini.returncode, 1, fini.stdout)
+                self.assertIn(raison, fini.stderr)
+                self.assertFalse((self.dossier / "app").exists())
+
     def test_mise_a_jour_retire_l_ancien_appelant(self) -> None:
         """Une app posée avec un socle qui avait un appelant de workflow et dependabot : la mise
         à jour les retire (zone socle hors du nouveau plan), et le cadrage ne dit plus C05."""
@@ -172,13 +190,12 @@ class TestPoserSocle(AvecDossier):
                 shutil.rmtree(self.dossier / "app", ignore_errors=True)
                 self.assertEqual(self.poser("--stack", stack).returncode, 0)
                 app = self.dossier / "app"
+                porte = ("--socle", RACINE, "--app", app, "--porte", "--en-ligne", stack)
                 anciens = (".github/workflows/controles.yml", ".github/dependabot.yml")
                 for relatif in anciens:
                     (app / relatif).parent.mkdir(parents=True, exist_ok=True)
                     (app / relatif).write_text("on: push\n", encoding="utf-8")
-                cadre = lancer(
-                    OUTILLAGE / "cadrage.py", "--socle", RACINE, "--app", app, "--porte"
-                )
+                cadre = lancer(OUTILLAGE / "cadrage.py", *porte)
                 self.assertEqual(cadre.returncode, 1, cadre.stdout)
                 self.assertIn("C05", cadre.stdout)
                 fini = self.poser("--stack", stack, "--mise-a-jour")
@@ -186,9 +203,7 @@ class TestPoserSocle(AvecDossier):
                 for relatif in anciens:
                     self.assertIn(f"retiré : {relatif}", fini.stdout)
                     self.assertFalse((app / relatif).exists())
-                cadre = lancer(
-                    OUTILLAGE / "cadrage.py", "--socle", RACINE, "--app", app, "--porte"
-                )
+                cadre = lancer(OUTILLAGE / "cadrage.py", *porte)
                 self.assertEqual(cadre.returncode, 0, cadre.stdout)
 
     def test_reposer_ne_touche_pas_au_metier(self) -> None:
@@ -261,6 +276,82 @@ class TestPoserSocle(AvecDossier):
         self.assertIn("lien symbolique", fini.stderr)
         self.assertEqual(dockerfile.read_text(encoding="utf-8"), "# modifié\n")
         self.assertEqual((dehors / "ruff.toml").read_text(encoding="utf-8"), "# modifié\n")
+
+
+class TestNextjs(AvecDossier):
+    """App Next.js posée puis contrôlée par la porte et par socle_check."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.app, self.ref = self.dossier / "app", self.dossier / "referentiel"
+        self.pose = self.reussir(
+            "scripts/poser_socle.py", "--stack", "nextjs", "--app", self.app, "--nom", "mon-app"
+        )
+        self.reussir("scripts/referentiel.py", "--stack", "nextjs", "--sortie", self.ref)
+
+    def reussir(self, script: str, *arguments: str | Path) -> str:
+        fini = lancer(RACINE / script, *arguments)
+        self.assertEqual(fini.returncode, 0, fini.stdout + fini.stderr)
+        return fini.stdout
+
+    def cadrer(self, app: Path, *options: str) -> subprocess.CompletedProcess[str]:
+        """La porte ; « --en-ligne nextjs » pour une app sans réponses dans docs/cadrage.toml."""
+        communes = ("--socle", RACINE, "--app", app, "--porte", "--deploy", *options)
+        return lancer(OUTILLAGE / "cadrage.py", *communes)
+
+    def test_pose_propre(self) -> None:
+        self.assertEqual(socle_check(self.ref, self.app)["constats"], [])
+        cadre = self.cadrer(self.app, "--en-ligne", "nextjs")
+        self.assertEqual(cadre.returncode, 0, cadre.stdout + cadre.stderr)
+        self.assertEqual(cadre.stdout, f"stack=nextjs\nversion={VERSION}\nnom=mon-app\n")
+        self.assertNotIn("À faire", self.pose)
+        self.assertTrue((self.app / ".squelette/outils/socle_check/__main__.py").is_file())
+        self.assertFalse((self.app / poser_socle.COPIE_CONFIGS).exists())
+        for nom in ("seuils.toml", "structure.toml"):
+            source = RACINE / "nextjs/.squelette" / nom
+            self.assertEqual((self.ref / nom).read_bytes(), source.read_bytes())
+        relance = self.reussir(
+            "scripts/poser_socle.py", "--stack", "nextjs", "--app", self.app, "--nom", "mon-app"
+        )
+        self.assertIn(" 0 fichier(s) du socle écrit(s), 0 fichier(s) métier posé(s)", relance)
+
+    def test_temoin_admis(self) -> None:
+        """Le témoin assemblé comme en CI : aucun constat, et ses réponses donnent Next.js."""
+        temoin = self.dossier / "temoin"
+        self.reussir(
+            "scripts/assembler.py", "--stack", "nextjs", "--sortie", temoin, "--nom", "temoin",
+            "--surcouche", RACINE / "temoins/nextjs", "--exiger-verrou",
+        )  # fmt: skip
+        self.assertEqual(socle_check(self.ref, temoin)["constats"], [])
+        cadre = self.cadrer(temoin)
+        self.assertEqual(cadre.returncode, 0, cadre.stdout + cadre.stderr)
+
+    def test_fautes_vues(self) -> None:
+        """Chaque faute est refusée, sans remède qui n'existe qu'en Python (make)."""
+        attendus = {
+            ("S01", "docs/clients.csv"), ("S01", "src/metier/eslint.config.mjs"),
+            ("S02", "tests/services/utils.test.ts"), ("S03", "src/proxy.ts"),
+            ("S05", "src/metier/eslint.config.mjs"), ("S22", "deploy.json"),
+        }  # fmt: skip
+        for chemin in {chemin for _, chemin in attendus}:
+            (self.app / chemin).parent.mkdir(parents=True, exist_ok=True)
+            (self.app / chemin).write_text("{}\n", encoding="utf-8")
+        constats = socle_check(self.ref, self.app)["constats"]
+        assert isinstance(constats, list)
+        self.assertEqual({(c["code"], c["chemin"]) for c in constats}, attendus)
+        self.assertEqual([c["message"] for c in constats if "make" in c["message"]], [])
+
+    def test_aucune_variable(self) -> None:
+        deploy = self.app / "deploy.json"
+        donnees = json.loads(deploy.read_text(encoding="utf-8"))
+        donnees["variables"] = [{"nom": "CLE_API"}]
+        deploy.write_text(json.dumps(donnees), encoding="utf-8")
+        cadre = self.cadrer(self.app, "--en-ligne", "nextjs")
+        self.assertEqual(cadre.returncode, 1, cadre.stderr)
+        self.assertIn("C04 [bloquant] deploy.json : « variables » reste vide", cadre.stdout)
+        constats = socle_check(self.ref, self.app)["constats"]
+        assert isinstance(constats, list)
+        self.assertEqual([c["code"] for c in constats], ["S22"])
 
 
 class TestFichiersLocaux(AvecDossier):
@@ -815,11 +906,11 @@ class TestReferentiel(AvecDossier):
 
     def test_variables_reservees(self) -> None:
         """Le référentiel porte la copie exacte de la source unique
-        (python/.squelette/variables_reservees.toml), pour chaque stack, et S22 lit cette copie
+        (commun/.squelette/variables_reservees.toml), pour chaque stack, et S22 lit cette copie
         plutôt que le fichier du socle d'où tourne socle_check."""
         from socle_check.referentiel import charger_referentiel, lire_variables_reservees
 
-        source = RACINE / "python/.squelette/variables_reservees.toml"
+        source = RACINE / "commun/.squelette/variables_reservees.toml"
         for stack in poser_socle.STACKS:
             with self.subTest(stack=stack):
                 copie = self.referentiel(stack) / "variables_reservees.toml"
@@ -830,7 +921,7 @@ class TestReferentiel(AvecDossier):
         # Une copie du socle dont la source refuse un nom de plus : son référentiel le refuse,
         # alors que le socle d'où tourne socle_check l'admet.
         socle = copier_socle(self.dossier / "socle")
-        variables = socle / "python/.squelette/variables_reservees.toml"
+        variables = socle / "commun/.squelette/variables_reservees.toml"
         variables.write_text(
             variables.read_text(encoding="utf-8").replace('"APP_URL",', '"APP_URL", "NOM_EXPRES",'),
             encoding="utf-8",

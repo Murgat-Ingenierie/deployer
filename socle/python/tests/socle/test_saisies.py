@@ -30,7 +30,10 @@ La session de la requête refuse aussi elle-même une recopie vers un objet comm
 flush, socle.portee.verifier_recopies) : ce test en est la seconde couche.
 """
 
+import contextlib
+import csv
 import html
+import importlib.util
 import re
 import types
 import typing
@@ -40,6 +43,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
 from functools import partial
+from io import BytesIO, StringIO
 from typing import Annotated, cast
 from uuid import UUID
 
@@ -62,7 +66,7 @@ from sqlalchemy.orm import Session, undefer
 from starlette.datastructures import UploadFile as FichierStarlette
 
 from socle.base import Modele, ModeleProprietaire
-from socle.fichiers import Fichier
+from socle.fichiers import TYPE_EXCEL, Fichier
 from socle.formulaires import Formulaire
 from socle.portee import motif_d_identite, partie_locale, valeurs_fixees
 from tests.socle.parcours import (
@@ -96,6 +100,9 @@ ACCEPTEE = 400  # statut en dessous duquel une saisie est acceptée (réussite o
 DATE_D_ESSAI = date(2026, 1, 15)
 NOMBRE_D_ESSAI = 12
 PUISSANCE_MAX = 6  # nombres essayés : 10^6, 10^5, …, 1, ramenés dans les bornes
+DEBUTS_D_IMAGE = ("\x89PNG", "\xff\xd8\xff")  # exemple de PNG ou de JPEG : des octets, pas un texte
+EXEMPLE_TABLEAU = "service;montant;le\nAtelier;35.20;2026-01-15\n"
+EXEMPLE_PNG = "\x89PNG\r\n\x1a\n"
 OMISSION = 4  # un envoi sur OMISSION laisse de côté les champs facultatifs
 IDENTIFIANTS_ESSAYES = 3  # entier positif : les plus petits identifiants existants, d'abord
 ACCORDS = 12  # essais pour accorder des champs liés (validateur qui lit info.data)
@@ -108,9 +115,10 @@ _FORME_ADMISE = (
     "Literal (contraintes min_length, max_length, gt, ge, lt, le, multiple_of, max_digits, "
     "decimal_places, validateurs du champ) ; un fichier (UploadFile, File()), seul ou dans la "
     "même route que le Formulaire. Fichier au contenu imposé : File(examples=[EXEMPLE_CSV]), "
-    "EXEMPLE_CSV étant une constante du module de la page ; champ à motif ou à validateur qui "
-    "refuse des textes ordinaires (chiffres, espaces) : un exemple valide, que les tests du "
-    'socle envoient, code_postal: str = Field(pattern=..., examples=["75001"]) ou '
+    "EXEMPLE_CSV étant une constante du module de la page (tableau « a;b », envoyé aussi en "
+    "fichier Excel si l'app a openpyxl) ; champ à motif ou à validateur qui refuse des textes "
+    "ordinaires (chiffres, espaces) : un exemple valide, que les tests du socle envoient, "
+    'code_postal: str = Field(pattern=..., examples=["75001"]) ou '
     'ville: Annotated[str, Field(max_length=100, examples=["Lyon"]), AfterValidator(sans_chiffre)]'
 )
 # Champ refusé par un validateur du formulaire, sans exemple déclaré.
@@ -428,11 +436,32 @@ def _manquant(nom: str, info: FieldInfo) -> str:
     return f"champ obligatoire « {nom} » non rempli (type {info.annotation!r})"
 
 
+def _cellule(texte: str) -> str | float | date:
+    """Le texte d'une colonne comme Excel le garde : une date et un nombre ont leur type."""
+    for lire in (date.fromisoformat, float):
+        with contextlib.suppress(ValueError):
+            return lire(texte)
+    return texte
+
+
+def _classeur(tableau: str) -> bytes:
+    """Le tableau d'un exemple (« a;b », une ligne par fiche) en fichier Excel."""
+    classeur, tampon = importlib.import_module("openpyxl").Workbook(), BytesIO()
+    for ligne in csv.reader(StringIO(tableau), delimiter=";"):
+        classeur.active.append([_cellule(texte) for texte in ligne])
+    classeur.save(tampon)
+    return tampon.getvalue()
+
+
 def _fichier(nom: str, info: FieldInfo, saisie: Saisie) -> tuple[str, bytes, str]:
-    """Fichier joint : l'exemple déclaré (File(examples=[...])), sinon un texte distinctif."""
-    exemple = _exemple(info, saisie)
-    contenu = exemple or f"texte\n{_texte(nom, saisie, {})}\n"
-    return (f"saisie-{saisie.rang:03d}.csv", contenu.encode(), "text/csv")
+    """Fichier joint : l'exemple déclaré (File(examples=[...])), sinon un texte distinctif. Dans
+    une app qui a openpyxl, un exemple en tableau part une fois sur deux en fichier Excel."""
+    contenu = _exemple(info, saisie) or f"texte\n{_texte(nom, saisie, {})}\n"
+    tableau = ";" in contenu.partition("\n")[0]
+    if tableau and saisie.rang % 2 and importlib.util.find_spec("openpyxl"):
+        return (f"saisie-{saisie.rang:03d}.xlsx", _classeur(contenu), TYPE_EXCEL)
+    encodage = "latin-1" if contenu.startswith(DEBUTS_D_IMAGE) else "utf-8"
+    return (f"saisie-{saisie.rang:03d}.csv", contenu.encode(encodage), "text/csv")
 
 
 def _corps(formes: Formes, saisie: Saisie) -> tuple[Corps, list[str]]:
@@ -1008,6 +1037,19 @@ def test_nombres_admis_par_leur_champ() -> None:
     assert not refus, "Valeurs d'essai refusées par leur propre champ :\n" + "\n".join(refus)
     montants = {un_corps.champs.get("montant") for un_corps in corps}
     assert "999999.99" in montants, f"Plus grand montant essayé : {sorted(map(str, montants))}"
+
+
+def test_exemple_de_fichier_envoye_dans_son_format() -> None:
+    """Un import Excel ou une photo a une saisie valide : le tableau d'exemple part aussi en vrai
+    classeur (app qui a openpyxl), un exemple d'image en octets."""
+    photo = _fichier("photo", File(examples=[EXEMPLE_PNG]), Saisie("essai", 1))[1]
+    assert photo == b"\x89PNG\r\n\x1a\n", f"Exemple d'image non envoyé : {photo!r}"
+    tableau = File(examples=[EXEMPLE_TABLEAU])
+    types = [_fichier("classeur", tableau, Saisie("essai", rang))[2] for rang in (1, 2)]
+    impair = TYPE_EXCEL if importlib.util.find_spec("openpyxl") else "text/csv"
+    assert types == [impair, "text/csv"], f"Formats envoyés : {types}"
+    cellules = [_cellule(texte) for texte in ("Atelier", "35.20", "2026-01-15")]
+    assert cellules == ["Atelier", 35.2, date(2026, 1, 15)], f"Cellules écrites : {cellules}"
 
 
 def test_champ_a_motif_rempli_par_ses_exemples() -> None:

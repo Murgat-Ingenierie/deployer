@@ -13,6 +13,7 @@
       "Edit(/alembic.ini)",
       "Edit(/.dockerignore)",
       "Edit(/.gitignore)",
+      "Edit(/.gitattributes)",
       "Edit(/.claude/**)",
       "Edit(/.github/**)",
       "Edit(/.squelette/**)",

@@ -5,8 +5,9 @@ Usage :
     python3 scripts/poser_socle.py --stack python --app DIR --nom NOM [--mise-a-jour]
 
 - Une app neuve passe par scripts/choisir.py, qui déduit la stack du besoin et appelle ce script.
-- Zone socle : copiée depuis le dossier de la stack (python/) ; pour python, s'y ajoutent les outils
-  de la session de Claude (.squelette/outils/socle_check/, .squelette/outils/configs/). Puis
+- Zone socle : copiée depuis le dossier de la stack (python/) et depuis commun/, posé dans toute
+  app ; un même chemin des deux côtés est un refus. S'y ajoutent les outils de la session de
+  Claude : .squelette/outils/socle_check/ et, pour python, .squelette/outils/configs/. Puis
   .squelette/version et .squelette/manifeste.json sont écrits.
 - Fichiers métier initiaux : posés seulement s'ils manquent ; « nom » est posé dans deploy.json,
   pyproject.toml et uv.lock quand ils sont créés. Un fichier métier existant n'est jamais écrasé.
@@ -69,19 +70,19 @@ from socle_check.structure import (  # noqa: E402
 )
 
 # Techniques que le socle sait poser, chacune dans son dossier : la seule liste. choisir.py,
-# referentiel.py et outillage/cadrage.py la lisent ; « nextjs » s'y ajoutera, avec nextjs/.
-STACKS = ("python",)
+# referentiel.py et outillage/cadrage.py la lisent.
+STACKS = ("python", "nextjs")
+COMMUN = "commun"  # dossier posé dans toute app, quelle que soit sa technique
 MOTIF_NOM = re.compile(r"[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?")
 # Version X.Y.Z canonique : quatre chiffres au plus par partie, sans zéro de tête. Même motif que
 # outillage/cadrage.py : une VERSION que la CI refuserait n'est ni posée ni publiée (publier.py).
 MOTIF_VERSION = re.compile(r"(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})")
 VERSION_APP = ".squelette/version"
 STACK_APP = ".squelette/stack.toml"
-# Jamais parcourus dans l'app : historique git et caches locaux (non versionnés).
-ECARTES_APP = frozenset(
-    {".git", ".venv", "__pycache__", ".mypy_cache", ".ruff_cache", ".pytest_cache"}
-)
-ECARTES_SOCLE = frozenset({".git", "__pycache__"})
+# Jamais parcourus : historique git et dossiers locaux (non versionnés), dont ceux que laisse un
+# essai de nextjs/ lancé dans le socle même.
+ECARTES_SOCLE = frozenset({".git", "__pycache__", "node_modules", ".next", ".donnees"})
+ECARTES_APP = ECARTES_SOCLE | {".venv", ".mypy_cache", ".ruff_cache", ".pytest_cache"}
 # Fichiers locaux de la session, ignorés par le .gitignore du socle : jamais comparés ni retirés,
 # même sans git (ils n'atteignent ni le dépôt ni la CI).
 LOCAUX = frozenset({".claude/settings.local.json"})
@@ -141,8 +142,8 @@ def lire_version(socle: Path = SOCLE) -> str:
 def parcourir(dossier: Path, ecartes: frozenset[str] = ECARTES_SOCLE) -> Iterator[tuple[str, Path]]:
     """Fichiers sous `dossier` (chemin relatif en « / », chemin complet), triés.
 
-    Écarte les dossiers de `ecartes` et le code compilé ; un lien symbolique est un refus : rien
-    ne doit sortir du dossier ni y entrer par ce biais.
+    Écarte les dossiers de `ecartes`, le code compilé et next-env.d.ts, que Next.js réécrit ; un
+    lien symbolique est un refus : rien ne doit sortir du dossier ni y entrer par ce biais.
     """
     for courant, sous_dossiers, fichiers in os.walk(dossier):
         base = Path(courant)
@@ -151,7 +152,7 @@ def parcourir(dossier: Path, ecartes: frozenset[str] = ECARTES_SOCLE) -> Iterato
             if (base / nom).is_symlink():
                 raise Refus(f"lien symbolique refusé : {base / nom}")
         for nom in sorted(fichiers):
-            if nom.endswith((".pyc", ".pyo")):
+            if nom.endswith((".pyc", ".pyo", "next-env.d.ts")):
                 continue
             chemin = base / nom
             if chemin.is_symlink():
@@ -166,26 +167,28 @@ def planifier(stack: str, socle: Path = SOCLE) -> Plan:
     modele = socle / stack
     structure = charger_structure(modele / ".squelette" / "structure.toml")
     version = lire_version(socle)
+    sources = [
+        (modele, ""),
+        (socle / COMMUN, ""),
+        (socle / "outillage" / "socle_check", ".squelette/outils/socle_check/"),
+    ]
+    if stack == "python":
+        sources.append((socle / "outillage" / "configs", f"{COPIE_CONFIGS}/"))
     fichiers_socle: dict[str, Source] = {}
     fichiers_metier: dict[str, Source] = {}
-    for relatif, chemin in parcourir(modele):
-        zone = classer(relatif, structure)
-        if relatif in (EXCLU_DU_MANIFESTE, VERSION_APP):
-            raise Refus(f"{stack}/{relatif} ne doit pas exister : le script l'écrit lui-même")
-        if zone == REFUSE:
-            raise Refus(f"{stack}/{relatif} n'appartient à aucune zone de structure.toml")
-        (fichiers_socle if zone == ZONE_SOCLE else fichiers_metier)[relatif] = chemin
-    if stack == "python":
-        for source, cible in (
-            (socle / "outillage" / "socle_check", ".squelette/outils/socle_check"),
-            (socle / "outillage" / "configs", COPIE_CONFIGS),
-        ):
-            for relatif, chemin in parcourir(source):
-                fichiers_socle[f"{cible}/{relatif}"] = chemin
+    for source, prefixe in sources:
+        for suite, chemin in parcourir(source):
+            relatif = prefixe + suite
+            zone = classer(relatif, structure)
+            if relatif in {EXCLU_DU_MANIFESTE, VERSION_APP, *fichiers_socle, *fichiers_metier}:
+                raise Refus(f"{chemin} : {relatif} est déjà écrit par ailleurs")
+            if zone == ZONE_SOCLE:
+                fichiers_socle[relatif] = chemin
+            elif zone != REFUSE and source == modele:
+                fichiers_metier[relatif] = chemin
+            else:
+                raise Refus(f"{chemin} n'a pas sa place dans une app {stack} (structure.toml)")
     fichiers_socle[VERSION_APP] = f"{version}\n".encode()
-    for relatif in fichiers_socle:
-        if classer(relatif, structure) != ZONE_SOCLE:
-            raise Refus(f"{relatif} serait posé hors de la zone socle")
     return Plan(stack, version, structure, fichiers_socle, fichiers_metier)
 
 
@@ -199,7 +202,7 @@ def contenu_metier(relatif: str, source: Source, nom: str) -> bytes:
     if relatif == "deploy.json":
         donnees = json.loads(brut.decode("utf-8"))
         if not isinstance(donnees, dict):
-            raise Refus("python/deploy.json du socle doit être un objet JSON")
+            raise Refus("deploy.json du socle doit être un objet JSON")
         donnees["nom"] = nom
         return (json.dumps(donnees, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     if relatif in ("pyproject.toml", VERROU):

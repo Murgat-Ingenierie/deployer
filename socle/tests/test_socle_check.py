@@ -45,6 +45,7 @@ from socle_check.structure import (  # noqa: E402
 FIXTURES = RACINE / "tests" / "fixtures" / "socle_check"
 APP_PROPRE = FIXTURES / "app_propre"
 SQUELETTE_PYTHON = RACINE / "python" / ".squelette"
+VARIABLES = RACINE / "commun" / ".squelette" / "variables_reservees.toml"
 CONFIGS = OUTILLAGE / "configs"
 
 
@@ -72,8 +73,9 @@ class AppEssai(unittest.TestCase):
 
     def preparer_referentiel(self) -> None:
         (self.ref / "configs").mkdir(parents=True)
-        for nom in ("structure.toml", "seuils.toml", "stack.toml", "variables_reservees.toml"):
+        for nom in ("structure.toml", "seuils.toml", "stack.toml"):
             shutil.copy(SQUELETTE_PYTHON / nom, self.ref / nom)
+        shutil.copy(VARIABLES, self.ref)
         for nom in ("dependances.toml", "imports.toml"):
             shutil.copy(CONFIGS / nom, self.ref / "configs" / nom)
         self.ecrire_manifeste("python")
@@ -195,17 +197,16 @@ class TestStructure(unittest.TestCase):
 
     def test_noms_reserves_hors_zone_socle(self) -> None:
         # Consignes et réglages de Claude Code refusés partout hors de la zone socle,
-        # en toute casse ; docs/ n'admet ni script ni fichier sans extension.
+        # en toute casse ; docs/ n'admet que .md et .toml : ni script, ni données de l'entreprise.
         for chemin in ("docs/CLAUDE.md", "docs/claude.md", "docs/sous/AGENTS.md",
                        "docs/a/CLAUDE.local.md", "app/pages/CLAUDE.md",
                        "docs/.claude/settings.json", "docs/outil.py", "docs/outil.sh",
-                       "docs/outil", "docs/.mcp.json"):
+                       "docs/outil", "docs/.mcp.json", "docs/clients.csv", "docs/ecran.png"):
             with self.subTest(chemin=chemin):
                 self.assertEqual(classer(chemin, self.structure), "refuse")
         for chemin in ("CLAUDE.md", ".claude/settings.json", ".claude/skills/a/SKILL.md"):
             self.assertEqual(classer(chemin, self.structure), "socle")
-        for chemin in ("docs/besoin.md", "docs/cadrage.toml", "docs/a/b/notes.md",
-                       "docs/img/ecran.png"):
+        for chemin in ("docs/besoin.md", "docs/cadrage.toml", "docs/a/b/notes.md"):
             self.assertEqual(classer(chemin, self.structure), "metier")
 
     def test_sensibles(self) -> None:
@@ -288,7 +289,7 @@ class TestS01(AppEssai):
 
     def test_propre(self) -> None:
         self.ecrire("app/services/factures.py", "TAUX = 1\n")
-        self.ecrire("docs/img/ecran.png", "x\n")
+        self.ecrire("docs/ecrans/accueil.md", "x\n")
         self.assertPropre("S01")
 
     def test_avertissement_fichier_sensible(self) -> None:
@@ -435,6 +436,13 @@ class TestS05(AppEssai):
         for chemin in ("ruff.toml", "app/pages/conftest.py", "docs/chemins.pth",
                        "docs/sitecustomize.py"):
             self.assertIn(("S05", chemin), codes)
+
+    def test_configurations_nextjs(self) -> None:
+        for nom in ("eslint.config.mjs", ".eslintrc.json", ".prettierrc", "tsconfig.build.json",
+                    ".babelrc", "postcss.config.js", "Next.config.ts"):
+            with self.subTest(nom=nom):
+                self.ecrire(f"app/pages/{nom}", "{}\n")
+                self.assertDeclenche("S05", f"app/pages/{nom}")
 
     def test_sections_pyproject(self) -> None:
         texte = (self.app / "pyproject.toml").read_text(encoding="utf-8")
@@ -2665,11 +2673,11 @@ class TestCoordinationSocleCheck(unittest.TestCase):
             self.assertNotIn((module, nom), noms)
 
     def test_variables_reservees_et_makefile(self) -> None:
-        # Une seule source, python/.squelette/variables_reservees.toml,
+        # Une seule source, commun/.squelette/variables_reservees.toml,
         # lue par socle_check (S22), outillage/cadrage.py (CI) et scripts/migrer.py de l'app ;
         # aucun n'a de liste à lui.
         from socle_check.referentiel import lire_variables_reservees
-        reservees = lire_variables_reservees(SQUELETTE_PYTHON / "variables_reservees.toml")
+        reservees = lire_variables_reservees(VARIABLES)
         for nom in ("PATH", "HOME", "APP_URL", "DATA_DIR", "PORT", "ROLE_ADMIN", "TMPDIR",
                     "GCONV_PATH", "HOSTALIASES", "RES_OPTIONS", "SSLKEYLOGFILE", "NETRC", "TZDIR",
                     "LOCPATH", "SQLITE_TMPDIR", "LC_ALL", "LD_PRELOAD", "PYTHONPATH"):
@@ -2680,7 +2688,7 @@ class TestCoordinationSocleCheck(unittest.TestCase):
                        "\"LD_\""):
             self.assertNotIn(absent, source)
         cadrage = (OUTILLAGE / "cadrage.py").read_text(encoding="utf-8")
-        self.assertIn("python/.squelette/variables_reservees.toml", cadrage)
+        self.assertIn("commun/.squelette/variables_reservees.toml", cadrage)
 
 
 class TestGitSansProgramme(AppEssai):
@@ -4133,9 +4141,8 @@ class TestCoherenceTour4(unittest.TestCase):
         # Source unique : socle_check (S22), cadrage (CI), lanceur du Makefile (migrer.py) et
         # socle/reglages.py lisent « contient » ; un nom qui contient CLIENT_SECRET est refusé.
         from socle_check.referentiel import lire_variables_reservees
-        source = SQUELETTE_PYTHON / "variables_reservees.toml"
         nom = "MON_CLIENT_SECRET_X"
-        self.assertIsNotNone(lire_variables_reservees(source).refus(nom))
+        self.assertIsNotNone(lire_variables_reservees(VARIABLES).refus(nom))
         cadrage = importlib.import_module("cadrage")
         self.assertTrue(cadrage.lire_variables(RACINE).reservee(nom))
         spec = importlib.util.spec_from_file_location(
@@ -4144,7 +4151,7 @@ class TestCoherenceTour4(unittest.TestCase):
         assert spec is not None and spec.loader is not None
         migrer = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(migrer)
-        contient = migrer.regles(source)[3]
+        contient = migrer.regles(VARIABLES)[3]
         self.assertTrue(any(morceau in nom for morceau in contient))
         reglages = (RACINE / "python" / "socle" / "reglages.py").read_text(encoding="utf-8")
         self.assertIn('"contient"', reglages)
@@ -4665,7 +4672,7 @@ class TestCoordinationTour5(AppDurcie):
         }, "S14")
 
     def test_commentaires_a_jour(self) -> None:
-        reservees = (SQUELETTE_PYTHON / "variables_reservees.toml").read_text(encoding="utf-8")
+        reservees = VARIABLES.read_text(encoding="utf-8")
         self.assertIn("scripts/migrer.py", reservees)
         self.assertNotIn("le Makefile de l'app (« make migration »), par", reservees)
         from socle_check import regles_code

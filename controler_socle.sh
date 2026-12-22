@@ -199,7 +199,7 @@ else:
             taille += sum(len(l) + 1 for l in entree) + 1
         texte += ("\n#### Ce qui a bloqué\n\n" if pas_au_bout else "\n#### À corriger\n\n") + bloc(lignes[:-1])
         if restants:
-            texte += f"\n… et {restants} autre(s) : « make verifier » dans l'app donne la liste complète.\n"
+            texte += f"\n… et {restants} autre(s) : « make verifier » (Next.js : « npm run verifier ») dans l'app donne la liste complète.\n"
     coupees = 0
     for titre, parties in details:
         entete, corps = f"\n<details><summary>Détail : {html.escape(titre)}</summary>\n\n", ""
@@ -211,7 +211,7 @@ else:
         if corps:
             texte += entete + corps + "</details>\n"
     if coupees:
-        texte += f"\n({coupees} section(s) du détail coupée(s) : « make verifier » dans l'app les montre.)\n"
+        texte += f"\n({coupees} section(s) du détail coupée(s) : « make verifier » (Next.js : « npm run verifier ») dans l'app les montre.)\n"
 with open(rapport, "w", encoding="utf-8") as f:
     f.write(texte)
 print(("ERREUR" if pas_au_bout else "ECHEC") + f" : {raison}" if raison else "OK")

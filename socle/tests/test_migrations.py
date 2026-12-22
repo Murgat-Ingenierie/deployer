@@ -848,8 +848,9 @@ class AppEssai:
         self.ref = dossier / "ref"
         shutil.copytree(APP_PROPRE, self.app)
         (self.ref / "configs").mkdir(parents=True)
-        for nom in ("structure.toml", "seuils.toml", "stack.toml", "variables_reservees.toml"):
+        for nom in ("structure.toml", "seuils.toml", "stack.toml"):
             shutil.copy(SQUELETTE_PYTHON / nom, self.ref / nom)
+        shutil.copy(RACINE / "commun/.squelette/variables_reservees.toml", self.ref)
         for nom in ("dependances.toml", "imports.toml"):
             shutil.copy(CONFIGS / nom, self.ref / "configs" / nom)
         fichiers = calculer_manifeste(self.app, charger_structure(self.ref))

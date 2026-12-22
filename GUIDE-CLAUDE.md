@@ -370,7 +370,7 @@ La plateforme refuse une image qui embarque un serveur de base : remplace-le par
 
   ```sh
   verrou=$(git rev-parse --git-path hooks)/pre-push
-  curl -fsSL --create-dirs -o "$verrou" https://raw.githubusercontent.com/Murgat-Ingenierie/deployer/main/plateforme/pre-push && chmod +x "$verrou" && echo "Verrou posé"
+  contenu=$(git show origin/main:.claude/hooks/pre-push 2>/dev/null || curl -fsSL https://raw.githubusercontent.com/Murgat-Ingenierie/deployer/main/plateforme/pre-push) && mkdir -p "${verrou%/*}" && printf '%s\n' "$contenu" >"$verrou" && chmod +x "$verrou" && echo "Verrou posé"
   ```
 - Nom court, en minuscules, chiffres et tirets : il devient l'adresse de l'app,
   `https://<nom>.apps.charlesmurgat.com`.

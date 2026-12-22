@@ -105,8 +105,7 @@ Modes :
      échouent alors sont listés, l'exemption est à remplacer par un mutant. --garde restreint
      le balayage. Code 1 si une exemption est vue par un test imposé.
    - --preparer-temoin DIR : assemble seulement le témoin dans DIR, avec son uv.lock (utilisé par
-     le job « temoin » de la CI du socle, qui lui passe la porte et les étapes de controler.sh
-     comme le deployer).
+     le job « unitaires » de la CI du socle, qui en installe les paquets).
 Les deux processus pytest tournent avec PYTEST_DISABLE_PLUGIN_AUTOLOAD=1, comme en CI.
 
 uv.lock : l'image de l'app s'installe depuis ce verrou. Tant que temoins/python/uv.lock n'est pas
@@ -148,8 +147,7 @@ from referentiel import produire  # noqa: E402
 sys.path.insert(0, str(SOCLE / "outillage"))
 
 import junit  # noqa: E402
-from socle_check.controle import REGLES_PAR_STACK  # noqa: E402
-from socle_check.messages import CODES  # noqa: E402
+from socle_check.messages import CODES, REGLES_PAR_STACK  # noqa: E402
 
 PIEGES = SOCLE / "pieges" / "python"
 TEMOIN = SOCLE / "temoins" / "python"
@@ -3264,10 +3262,14 @@ MUTANTS = (
     ),
     Mutant(
         "exemples-ignores",
-        "test_saisies ne remplit plus un champ à motif par ses exemples déclarés",
+        "test_saisies ne remplit plus un champ à motif ni un fichier par ses exemples déclarés",
         (Mutation("tests/socle/test_saisies.py", "_exemple", "return None"),),
-        (_vu("test_saisies.py", "test_champ_a_motif_rempli_par_ses_exemples",
-             "Champs à motif non remplis"),),
+        (
+            _vu("test_saisies.py", "test_champ_a_motif_rempli_par_ses_exemples",
+                "Champs à motif non remplis"),
+            _vu("test_saisies.py", "test_exemple_de_fichier_envoye_dans_son_format",
+                "Exemple d'image non envoyé"),
+        ),
     ),
     Mutant(
         "noms-jamais-releves",

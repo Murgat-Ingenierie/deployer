@@ -34,13 +34,14 @@ Windows : Git Bash).
 
    App du socle déjà commencée : git show origin/<branche>:.squelette/stack.toml dit la technique de la branche que tu vas
    prendre (une erreur : pas encore choisie, rien à vérifier). Il faut alors sur cet ordinateur python3 (3.11 ou plus), avec
-   make et uv pour python, node et npm pour nextjs. Vérifie-les (--version) et installe maintenant ce qui manque, avec l'accord
-   de la personne : dès l'étape 4, le dossier te l'interdit.
+   make et uv pour python, node et npm pour nextjs (version de node : « engines » dans package.json, sur la même branche).
+   Vérifie-les (--version) et installe maintenant ce qui manque, avec l'accord de la personne : dès l'étape 4, le dossier te
+   l'interdit.
 
 4. Dans tous les cas, avant tout envoi, pose le verrou des données : il refuse d'envoyer une base, un Excel, un export…
 
    verrou=$(git rev-parse --git-path hooks)/pre-push
-   curl -fsSL --create-dirs -o "$verrou" https://raw.githubusercontent.com/Murgat-Ingenierie/deployer/main/plateforme/pre-push && chmod +x "$verrou" && echo "Verrou posé"
+   contenu=$(git show origin/main:.claude/hooks/pre-push 2>/dev/null || curl -fsSL https://raw.githubusercontent.com/Murgat-Ingenierie/deployer/main/plateforme/pre-push) && mkdir -p "${verrou%/*}" && printf '%s\n' "$contenu" >"$verrou" && chmod +x "$verrou" && echo "Verrou posé"
 
    Pas de « Verrou posé », même après quelques essais : n'envoie rien, et dis-le à la personne.
 

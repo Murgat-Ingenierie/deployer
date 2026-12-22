@@ -522,6 +522,12 @@ tampon = ["load_workbook"]
 raison = "Classeurs Excel : produits pour un téléchargement, ou lus depuis un fichier envoyé."
 
 [[admis]]
+module = "zipfile"
+noms = ["BadZipFile"]
+cibles = ["app"]
+raison = "Erreur de load_workbook sur un classeur abîmé : l'app répond par un refus lisible."
+
+[[admis]]
 module = "openpyxl.styles"
 noms = ["Alignment", "Border", "Font", "PatternFill", "Side"]
 cibles = ["app"]

@@ -2,16 +2,13 @@
 
 Bibliothèque standard seulement. La règle est essayée directement sur des réponses ; la commande est
 lancée comme le Claude de la personne la lance, sur une copie d'amorce/ dans un dossier temporaire,
-avec de faux outils dans le PATH. Next.js n'existe pas encore : ses essais passent par une copie du
-socle qui n'a de plus que ce que son arrivée demandera, un dossier nextjs/, son nom dans STACKS et
-ses règles dans socle_check.
+avec de faux outils dans le PATH.
 """
 
 from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -44,42 +41,16 @@ def lancer(*commande: object, **variables: str) -> subprocess.CompletedProcess[s
     )  # fmt: skip
 
 
-def socle_avec_nextjs(cible: Path) -> Path:
-    """Copie du socle où Next.js existe, au plus court."""
-    ignores = shutil.ignore_patterns("__pycache__", "tests", "pieges", "temoins")
-    shutil.copytree(RACINE, cible, ignore=ignores)
-    (cible / "nextjs/.squelette").mkdir(parents=True)
-    for relatif, contenu in {
-        ".squelette/stack.toml": 'stack = "nextjs"\n',
-        ".squelette/structure.toml": 'version = 1\n[motifs]\ndoc = "[a-z.]+"\n[zones]\n'
-        'socle = ["CLAUDE.md", ".squelette/**"]\nmetier = ["deploy.json", "docs/{doc}"]\n'
-        "sensibles = []\n[noms]\n",
-        "CLAUDE.md": "# App Next.js\n",
-        "deploy.json": '{"nom": "nouvelle-app"}\n',
-    }.items():
-        (cible / "nextjs" / relatif).write_text(contenu, encoding="utf-8")
-    for relatif in ("scripts/poser_socle.py", "outillage/socle_check/referentiel.py"):
-        origine = (cible / relatif).read_text(encoding="utf-8")
-        texte, vus = re.subn(r"(?m)^STACKS = \(", 'STACKS = ("nextjs", ', origine)
-        assert vus == 1, relatif
-        (cible / relatif).write_text(texte, encoding="utf-8")
-    with (cible / "outillage/socle_check/controle.py").open("a", encoding="utf-8") as regles:
-        regles.write('REGLES_PAR_STACK["nextjs"] = frozenset({"S01", "S03", "S05"})\n')
-    return cible
-
-
 class Regle(unittest.TestCase):
-    def choix(self, *disponibles: str, **reponses: str) -> choisir.Choix:
-        lues = choisir.lire_cadrage(cadrage(**reponses))
-        return choisir.choisir(lues, disponibles or ("python", "nextjs"))
+    def choix(self, **reponses: str) -> choisir.Choix:
+        return choisir.choisir(choisir.lire_cadrage(cadrage(**reponses)))
 
     def test_techniques(self) -> None:
-        """Python seul, pour l'instant ; chaque technique a son dossier, son nom, ses outils."""
-        self.assertEqual(poser_socle.STACKS, ("python",))
+        """Chaque technique a son dossier, son nom, ses outils."""
         for stack in poser_socle.STACKS:
             self.assertTrue((RACINE / stack / ".squelette/stack.toml").is_file())
-        self.assertEqual(set(choisir.NOMS), set(choisir.OUTILS))
-        self.assertLessEqual(set(poser_socle.STACKS), set(choisir.NOMS))
+        self.assertEqual(set(choisir.NOMS), set(poser_socle.STACKS))
+        self.assertEqual(set(choisir.OUTILS), set(poser_socle.STACKS))
 
     def test_un_oui_suffit(self) -> None:
         for cle in CLES:
@@ -103,12 +74,6 @@ class Regle(unittest.TestCase):
     def test_reponses_normalisees(self) -> None:
         reponses = {**NON, "calcul": " NON ", "fichiers": "Non"}
         self.assertEqual(self.choix(**reponses).stack, "nextjs")
-
-    def test_cinq_non(self) -> None:
-        self.assertEqual(self.choix(**NON).stack, "nextjs")
-        sans = self.choix("python", **NON)
-        self.assertEqual(sans.stack, "python")
-        self.assertIn("pas encore disponible", sans.raison)
 
     def test_phrase_a_plusieurs_raisons(self) -> None:
         choix = self.choix(**{**NON, "calcul": "oui", "automatique": "oui", "liens": "doute"})
@@ -154,24 +119,29 @@ class Commande(unittest.TestCase):
     def repondre(self, **reponses: str) -> None:
         (self.app / "docs/cadrage.toml").write_text(cadrage(**reponses), encoding="utf-8")
 
-    def lancer(self, *options: str, outils: tuple[str, ...] = ("make", "uv", "node", "npm"),
-               socle: Path = RACINE) -> subprocess.CompletedProcess[str]:  # fmt: skip
+    def lancer(
+        self,
+        *options: str,
+        outils: tuple[str, ...] = ("make", "uv", "node", "npm"),
+        node: str = "v26.15.1",
+    ) -> subprocess.CompletedProcess[str]:
         faux = self.dossier / "bin"
         shutil.rmtree(faux, ignore_errors=True)
         faux.mkdir()
         for outil in outils:
-            (faux / outil).touch(0o755)
-        script = socle / "scripts/choisir.py"
+            (faux / outil).write_text(f"#!/bin/sh\necho {node}\n", encoding="utf-8")
+            (faux / outil).chmod(0o755)
+        script = RACINE / "scripts/choisir.py"
         return lancer(script, "--app", self.app, "--nom", "mon-app", *options, PATH=str(faux))
 
-    def cadrer(self, *options: str, socle: Path = RACINE) -> subprocess.CompletedProcess[str]:
+    def cadrer(self, *options: str) -> subprocess.CompletedProcess[str]:
         """La porte de la plateforme, sur la même app."""
-        script = socle / "outillage/cadrage.py"
-        arguments = ("--socle", socle, "--app", self.app, "--porte", "--format", "json")
+        script = RACINE / "outillage/cadrage.py"
+        arguments = ("--socle", RACINE, "--app", self.app, "--porte", "--format", "json")
         return lancer(script, *arguments, *options)
 
-    def constats(self, *options: str, socle: Path = RACINE) -> list[tuple[str, str]]:
-        fini = self.cadrer(*options, socle=socle)
+    def constats(self, *options: str) -> list[tuple[str, str]]:
+        fini = self.cadrer(*options)
         self.assertEqual(fini.stderr, "")
         if fini.returncode == 0:
             return []
@@ -208,6 +178,20 @@ class Commande(unittest.TestCase):
         self.assertEqual(self.lancer().returncode, 0)  # relancé : rien ne change
         self.assertEqual(self.fichiers(), avant)
 
+    def test_verrou_des_donnees_pose_s_il_manque(self) -> None:
+        subprocess.run(["git", "init", "-q", self.app], check=True)
+        crochet = self.app / ".git/hooks/pre-push"
+        script = RACINE / "scripts/choisir.py"
+        for deja in (None, b"#!/bin/sh\n"):
+            with self.subTest(deja=deja):
+                if deja:
+                    crochet.write_bytes(deja)
+                fini = lancer(script, "--app", self.app, "--nom", "mon-app", "--sans-outils")
+                self.assertEqual((fini.returncode, fini.stderr), (0, ""))
+                attendu = deja or (RACINE / "commun/.claude/hooks/pre-push").read_bytes()
+                self.assertEqual(crochet.read_bytes(), attendu)
+                self.assertTrue(os.access(crochet, os.X_OK))
+
     def test_besoin_pas_recueilli(self) -> None:
         shutil.copy(AMORCE / "docs/cadrage.toml", self.app / "docs/cadrage.toml")
         self.refuse("calcul, fichiers, automatique, liens, volume")
@@ -227,11 +211,8 @@ class Commande(unittest.TestCase):
         (self.app / "clients.xlsx").write_bytes(b"PK")
         self.refuse("clients.xlsx")
 
-    def test_reponses_changees_apres_la_pose(self) -> None:
-        """Python reste juste tant que Next.js n'existe pas ; un fichier abîmé se répare."""
+    def test_cadrage_abime_apres_la_pose(self) -> None:
         self.assertEqual(self.lancer().returncode, 0)
-        self.repondre(**NON)
-        self.assertEqual(self.constats(), [])
         (self.app / "docs/cadrage.toml").write_text("[questions\n", encoding="utf-8")
         self.assertEqual([code for code, _ in self.constats()], ["C03"])
         (self.app / "docs/cadrage.toml").unlink()
@@ -240,26 +221,27 @@ class Commande(unittest.TestCase):
     def test_technique_ecrite_a_la_main(self) -> None:
         self.assertEqual(self.lancer().returncode, 0)
         (self.app / ".squelette/stack.toml").write_text('stack = "nextjs"\n', encoding="utf-8")
-        self.assertEqual([code for code, _ in self.constats()], ["C01"])
+        self.assertIn("C03", [code for code, _ in self.constats()])
 
     def test_nextjs(self) -> None:
-        """Next.js arrivé (dossier et nom dans STACKS) : le parcours le choisit, le pose et le
-        contrôle, sans autre changement."""
-        socle = socle_avec_nextjs(self.dossier / "socle")
+        """Cinq « non » : ni make ni uv demandés, et la porte admet l'app posée."""
         self.repondre(**NON)
-        self.refuse("cet ordinateur : node, npm.", outils=("make", "uv"), socle=socle)
-        fini = self.lancer(outils=("node", "npm"), socle=socle)
+        self.refuse("cet ordinateur : node, npm.", outils=("make", "uv"))
+        for node in ("v24.24.0", "v26.14.9", "v27.0.0"):
+            self.refuse(f"cet ordinateur : node >=26.15.0 <27 (ici {node}).", node=node)
+        fini = self.lancer(outils=("node", "npm"))
         self.assertEqual((fini.returncode, fini.stderr), (0, ""))
         self.assertIn("« Ton app sera faite en Next.js : elle est simple", fini.stdout)
-        self.assertEqual((self.app / "CLAUDE.md").read_text("utf-8"), "# App Next.js\n")
+        self.assertEqual(
+            (self.app / "CLAUDE.md").read_bytes(), (RACINE / "nextjs/CLAUDE.md").read_bytes()
+        )
         self.assertEqual(self.nom_pose(), "mon-app")
         self.assertFalse((self.app / "pyproject.toml").exists())
-        self.assertEqual(self.constats("--deploy", socle=socle), [])
+        self.assertEqual(self.constats("--deploy"), [])
 
     def test_nextjs_a_la_porte(self) -> None:
         """Réponses changées après la pose, technique forcée : la plateforme refait le choix, dit
         quoi faire, et laisse sa technique à une app en ligne."""
-        socle = socle_avec_nextjs(self.dossier / "socle")
         for reponses, posee, autre in (
             (NON, "nextjs", {**NON, "fichiers": "oui"}),
             ({**NON, "calcul": "oui"}, "python", NON),
@@ -268,19 +250,19 @@ class Commande(unittest.TestCase):
                 shutil.rmtree(self.app)
                 shutil.copytree(AMORCE, self.app)
                 self.repondre(**reponses)
-                self.assertEqual(self.lancer(socle=socle).returncode, 0)
+                self.assertEqual(self.lancer().returncode, 0)
                 (self.app / "docs/cadrage.toml").write_text(cadrage(**autre), encoding="utf-8")
-                self.refuse("Redonner accès", socle=socle)
-                constats = [c for c in self.constats(socle=socle) if c[0] == "C03"]
+                self.refuse("Redonner accès")
+                constats = [c for c in self.constats() if c[0] == "C03"]
                 self.assertEqual(len(constats), 1)
                 self.assertIn("Une réponse est fausse : corrige-la", constats[0][1])
                 self.assertIn("« l'app change de technique »", constats[0][1])
                 for en_ligne in (posee, ""):  # vide : le commit en ligne est illisible
-                    constats = self.constats("--en-ligne", en_ligne, socle=socle)
+                    constats = self.constats("--en-ligne", en_ligne)
                     self.assertNotIn("C03", [code for code, _ in constats])
                 self.repondre(**reponses)  # réponses justes, mais une autre technique est en ligne
                 autre_posee = "python" if posee == "nextjs" else "nextjs"
-                constats = self.constats("--en-ligne", autre_posee, socle=socle)
+                constats = self.constats("--en-ligne", autre_posee)
                 self.assertIn("sa technique ne change plus", dict(constats)["C03"])
 
 

@@ -1,14 +1,15 @@
-"""Vérifie un rapport JUnit de pytest (ARCHITECTURE.md §8.2, job « tests »).
+"""Vérifie un rapport JUnit de pytest ou de Node (ARCHITECTURE.md §8.2, job « tests »).
 
 Usage :
-    python3 junit.py --rapport junit-socle.xml --attendus <socle>/python/tests/socle
+    python3 junit.py --rapport junit-socle.xml --attendus <socle>/<technique>/tests/socle
     python3 junit.py --rapport junit-metier.xml --metier
                      [--format texte|github|json]
 
-La CI lance deux processus pytest séparés, chacun avec son rapport :
+La CI lance deux processus de tests séparés, chacun avec son rapport :
 - tests imposés (`--attendus`) : le processus ne collecte que tests/socle ; chaque test imposé
-  (fonction `test_*` de chaque fichier test_*.py du dossier, lu dans le socle et non dans l'app)
-  doit figurer dans CE rapport, et aucun autre cas n'y est admis ;
+  (fonction `test_*` de chaque fichier test_*.py du dossier, ou ligne `test('…'` de chaque fichier
+  *.test.ts, lu dans le socle et non dans l'app) doit figurer dans CE rapport, et aucun autre cas
+  n'y est admis ;
 - tests métier (`--metier`) : aucun cas de tests/socle n'y est admis.
 Dans les deux cas : au moins un test, aucun échec, aucune erreur, aucun test sauté.
 Constats au format du §7.1 ; codes : 0 rapport conforme, 1 constat bloquant, 2 erreur d'usage
@@ -46,6 +47,9 @@ NOTE_DE_PYTEST = re.compile(
 )
 # Lignes de l'exception finale dans le rapport de pytest : « E » suivi du retrait de la source.
 LIGNE_E = re.compile(r"E(?: +|$)")
+# Node donne le fichier en chemin absolu, et ne le nomme pas dans classname.
+FICHIER_NODE = re.compile(r"/(?:.*/)?(tests/[^/]+/[^/]+\.test\.ts)")
+TEST_NODE = re.compile(r"^test\('([^'\\]+)'", re.MULTILINE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,7 +100,7 @@ class RapportInvalide(Exception):
 
 def lire_rapport(chemin: Path) -> tuple[list[Cas], Totaux]:
     if chemin.is_symlink() or not chemin.is_file():
-        raise RapportInvalide("rapport absent : pytest n'a pas terminé")
+        raise RapportInvalide("rapport absent : les tests ne sont pas allés au bout")
     if chemin.stat().st_size > TAILLE_MAX:
         raise RapportInvalide("rapport trop volumineux")
     contenu = chemin.read_bytes()
@@ -176,10 +180,13 @@ def lire_cas(element: ET.Element) -> Cas:
         issue = "saute"
     else:
         issue = "succes"
+    classe, fichier = element.get("classname", ""), element.get("file", "")
+    if node := FICHIER_NODE.fullmatch(fichier):
+        classe = fichier = node[1]
     return Cas(
-        classe=element.get("classname", ""),
+        classe=classe,
         nom=element.get("name", ""),
-        fichier=element.get("file", ""),
+        fichier=fichier,
         issue=issue,
         message=nettoyer(message, 500),
     )
@@ -201,7 +208,7 @@ def du_socle(c: Cas) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class Attendu:
-    """Un test imposé : classname JUnit (module, ou module.Classe) et nom de la fonction."""
+    """Un test imposé : classname JUnit (module ou module.Classe ; pour Node, le fichier) et nom."""
 
     fichier: str
     classe: str
@@ -209,14 +216,17 @@ class Attendu:
 
 
 def tests_imposes(fichier: Path) -> list[Attendu]:
-    """Fonctions test_* d'un fichier de tests imposés (collecte par défaut de pytest).
+    """Tests d'un fichier de tests imposés : lignes test('…' (Node), ou fonctions test_* (collecte
+    par défaut de pytest), où une classe Test* compte par ses méthodes test_*.
 
-    Lu dans le socle (source sûre), jamais dans l'app. Une classe Test* compte par ses méthodes
-    test_*.
+    Lu dans le socle (source sûre), jamais dans l'app.
     """
     relatif = f"tests/socle/{fichier.name}"
+    source = fichier.read_text(encoding="utf-8")
+    if fichier.suffix == ".ts":
+        return [Attendu(relatif, relatif, nom) for nom in TEST_NODE.findall(source)]
     module = module_de(relatif)
-    arbre = ast.parse(fichier.read_text(encoding="utf-8"), filename=relatif)
+    arbre = ast.parse(source, filename=relatif)
     trouves: list[Attendu] = []
     for noeud in arbre.body:
         if isinstance(noeud, ast.FunctionDef | ast.AsyncFunctionDef):
@@ -286,7 +296,7 @@ def verifier_issues(cas: list[Cas], totaux: Totaux) -> list[Constat]:
     """Au moins un test ; ni échec, ni erreur, ni test sauté (cas ou totaux des suites)."""
     constats: list[Constat] = []
     if max(len(cas), totaux.tests) == 0:
-        message = "Aucun test n'a tourné. Lance « make verifier » et regarde la collecte."
+        message = "Aucun test n'a tourné : regarde la sortie des tests."
         constats.append(bloquant("J02", message))
     echecs = [c for c in cas if c.issue == "echec"]
     if echecs or totaux.echecs:
@@ -298,7 +308,7 @@ def verifier_issues(cas: list[Cas], totaux: Totaux) -> list[Constat]:
         nombre = max(len(erreurs), totaux.erreurs)
         message = (
             f"{nombre} erreur(s) (collecte, fixture ou import) : {liste(erreurs)}. "
-            "Lis la trace de pytest dans le journal."
+            "Lis la trace dans le journal."
         )
         constats.append(bloquant("J04", message))
     sautes = [c for c in cas if c.issue == "saute"]
@@ -389,7 +399,7 @@ def formater(constats: list[Constat], format_sortie: str) -> str:
 
 
 def analyser_arguments(arguments: list[str] | None) -> argparse.Namespace:
-    analyseur = argparse.ArgumentParser(description="Vérifie un rapport JUnit de pytest.")
+    analyseur = argparse.ArgumentParser(description="Vérifie un rapport JUnit.")
     analyseur.add_argument("--rapport", required=True, type=Path, help="fichier junit.xml")
     role = analyseur.add_mutually_exclusive_group(required=True)
     role.add_argument(
@@ -402,7 +412,7 @@ def analyser_arguments(arguments: list[str] | None) -> argparse.Namespace:
 
 def lire_attendus(dossier: Path) -> list[Attendu]:
     attendus: list[Attendu] = []
-    for fichier in sorted(dossier.glob("test_*.py")):
+    for fichier in sorted([*dossier.glob("test_*.py"), *dossier.glob("*.test.ts")]):
         attendus.extend(tests_imposes(fichier))
     return attendus
 
@@ -427,7 +437,7 @@ def principal(arguments: list[str] | None = None) -> int:
             "bloquant",
             "tests",
             0,
-            f"Rapport JUnit inutilisable : {nettoyer(str(exc))}. Regarde la sortie de pytest.",
+            f"Rapport JUnit inutilisable : {nettoyer(str(exc))}. Regarde la sortie des tests.",
             PHRASE_TESTS,
         )
         print(formater([constat], options.format))

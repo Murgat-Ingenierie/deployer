@@ -108,6 +108,27 @@ class ServiceDemandes:
         return len(saisies)
 ```
 
+- Un fichier Excel envoyé se lit de même, dans un tampon `BytesIO` ; ses lignes se valident ensuite
+  par le formulaire. Une cellule a son type (nombre, date, `None` si elle est vide) :
+
+```python
+# app/services/demandes.py
+from io import BytesIO
+from zipfile import BadZipFile
+
+from openpyxl import load_workbook
+
+
+def lignes_du_classeur(contenu: bytes) -> list[tuple[object, ...]] | Refus:
+    """Lignes de la première feuille d'un fichier Excel, sans la ligne des titres."""
+    tampon = BytesIO(contenu)
+    try:
+        feuille = load_workbook(tampon, data_only=True).worksheets[0]
+    except (BadZipFile, KeyError, ValueError):
+        return Refus("Fichier illisible : enregistre-le au format Excel (.xlsx), puis réessaie.")
+    return list(feuille.iter_rows(min_row=2, values_only=True))
+```
+
 - pandas : une réduction s'écrit en texte sans autre argument que des options constantes
   (`tableau.agg("sum")`, `.agg("sum", numeric_only=True)`, réductions `sum`, `mean`, `min`,
   `max`, `count`, `median`, `std`, `first`, `last`, `nunique`), sinon une lambda ; un export va

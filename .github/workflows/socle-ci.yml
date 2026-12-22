@@ -1,9 +1,9 @@
 # CI du socle (dossier socle/) : sur une PR qui le touche, ou qui touche le script qui l'appelle
 # (controler_socle.sh). Mêmes jobs que la CI du dépôt socle d'origine (socle/.github/workflows/
 # ci-socle.yml, inerte ici : GitHub ne lit que les workflows de la racine), lancés depuis socle/ :
-# unitaires, pièges et mutants (8 tranches) et verdict y sont recopiés tels quels
-# (essais/controler_socle.py le vérifie) ; le témoin passe par controler_socle.sh, comme une PR
-# d'app. Aucun secret.
+# unitaires, pièges et mutants (Python en 8 tranches, Next.js en un job) et verdict y sont recopiés
+# tels quels (essais/controler_socle.py le vérifie) ; le témoin de chaque technique passe par
+# controler_socle.sh, comme une PR d'app. Aucun secret.
 name: CI du socle
 
 on:
@@ -64,14 +64,18 @@ jobs:
           "$SOCLE_PYTHON_ESSAIS" -m unittest -v \
             tests.test_socle_check.TestBonneFoiTour5.test_fastapi_refuse_les_unions
 
-  # Témoin contrôlé comme le deployer contrôle une app : controler_socle.sh (porte, puis les quatre
-  # étapes de socle/outillage/controler.sh, rapport de la PR), avec le socle de ce commit.
+  # Chaque témoin contrôlé comme le deployer contrôle une app : controler_socle.sh (porte, puis les
+  # quatre étapes de socle/outillage/controler.sh, rapport de la PR), avec le socle de ce commit.
   temoin:
     needs: unitaires
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [python, nextjs]
     steps:
       - name: Récupérer le socle
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -83,6 +87,7 @@ jobs:
           python-version: "3.13"
       - name: Témoin contrôlé par controler_socle.sh, comme une PR d'app
         env:
+          STACK: ${{ matrix.stack }}
           SOCLE_JOURNAL: complet # le témoin est public : sa sortie peut s'afficher, celle d'une app jamais
         run: |
           set -euo pipefail
@@ -92,14 +97,12 @@ jobs:
             echo "::error title=Version::VERSION non canonique (X.Y.Z sans zéro de tête)."
             exit 1
           fi
-          if [[ ! -f temoins/python/uv.lock ]]; then
-            echo "::warning title=Verrou du témoin::temoins/python/uv.lock n'est pas versionné : la CI le produit à chaque lancement (uv lock, réseau). Un dev le génère (uv lock --no-build) et le versionne."
-          fi
           app="$RUNNER_TEMP/temoin"
-          python3 scripts/essayer_pieges.py --preparer-temoin "$app"
+          python3 scripts/assembler.py --stack "$STACK" --nom temoin --sortie "$app" \
+            --surcouche "temoins/$STACK" --exiger-verrou
           code=0
           ../controler_socle.sh "$app" claude-murgat/temoin "$RUNNER_TEMP/rapport.md" || code=$?
-          { echo "## Témoin : rapport de controler_socle.sh"; echo; cat "$RUNNER_TEMP/rapport.md"; } >>"$GITHUB_STEP_SUMMARY"
+          { echo "## Témoin $STACK : rapport de controler_socle.sh"; echo; cat "$RUNNER_TEMP/rapport.md"; } >>"$GITHUB_STEP_SUMMARY"
           exit "$code"
 
   # Pièges et mutants en tranches parallèles : l'un après l'autre, ils dépassent
@@ -131,8 +134,38 @@ jobs:
           TRANCHE: ${{ matrix.tranche }}
         run: python3 scripts/essayer_pieges.py --tranche "$TRANCHE/8"
 
+  # Next.js : le témoin et les pièges tiennent dans son image de tests (Node épinglé, aucun paquet à
+  # installer ici), sans réseau. Écritures refusées par ESLint, migrations refusées au démarrage, et un
+  # défaut à la fois que le test imposé nommé doit voir.
+  pieges-nextjs:
+    needs: unitaires
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Récupérer le socle
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Installer Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Chaque piège est refusé, chaque défaut est vu
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/pieges"
+          python3 scripts/assembler.py --stack nextjs --nom temoin --sortie "$app" \
+            --surcouche temoins/nextjs --surcouche pieges/nextjs
+          docker build --target tests --tag pieges-nextjs "$app"
+          for essai in ecritures migrations defauts; do
+            docker run --rm --network none --user 0:0 pieges-nextjs \
+              node --conditions=react-server "$essai.mjs"
+          done
+
   verdict:
-    needs: [unitaires, temoin, pieges]
+    needs: [unitaires, temoin, pieges, pieges-nextjs]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -144,6 +177,7 @@ jobs:
           UNITAIRES: ${{ needs.unitaires.result }}
           TEMOIN: ${{ needs.temoin.result }}
           PIEGES: ${{ needs.pieges.result }}
+          PIEGES_NEXTJS: ${{ needs.pieges-nextjs.result }}
         run: |
           set -euo pipefail
           echec=0
@@ -158,4 +192,5 @@ jobs:
           exiger unitaires "$UNITAIRES" success
           exiger temoin "$TEMOIN" success
           exiger pieges "$PIEGES" success
+          exiger pieges-nextjs "$PIEGES_NEXTJS" success
           exit "$echec"

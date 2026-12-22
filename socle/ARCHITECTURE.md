@@ -1,12 +1,12 @@
 # Socle des apps : architecture et contrats (v0.1)
 
-Ce dépôt fournit le cadre imposé aux apps que Claude écrit pour des personnes qui ne codent
-pas : modèle de départ, squelette Python, contrôles, seuils. Il est destiné à vivre dans le dépôt
-deployer, dossier `socle/` : c'est ce socle-là qui contrôle les apps (§8). Aucune organisation
-GitHub n'est supposée ; les dépôts d'app restent sur le compte qui les héberge. Next.js viendra
-après le pilote. Ce document fixe les contrats entre les morceaux : qui lit quoi, sous quel nom,
-dans quel format, et pourquoi. Toute dérogation se discute ici d'abord. Le détail vit dans le
-code et dans `docs/`.
+Ce dépôt fournit le cadre imposé aux apps que Claude écrit pour des personnes qui ne codent pas :
+modèle de départ, squelettes Python et Next.js, contrôles, seuils. Il est destiné à vivre dans le
+dépôt deployer, dossier `socle/` : c'est ce socle-là qui contrôle les apps (§8). Aucune organisation
+GitHub n'est supposée ; les dépôts d'app restent sur le compte qui les héberge. Sans autre
+précision, ce qui suit décrit une app Python ; ce qui change pour Next.js est au §14. Ce document
+fixe les contrats entre les morceaux : qui lit quoi, sous quel nom, dans quel format, et pourquoi.
+Toute dérogation se discute ici d'abord. Le détail vit dans le code et dans `docs/`.
 
 Principe directeur : **guider n'est pas garantir**. Les consignes et les hooks de Claude guident ;
 seuls les contrôles que lance le deployer (porte et `controler.sh`, configurations prises dans son
@@ -88,7 +88,10 @@ README.md  CHANGELOG.md  ARCHITECTURE.md
 docs/prerequis-plateforme.md    ce que le deployer lance sur chaque branche prête, et quand (§8)
 docs/sessions-claude.md         ce que le socle pose dans une session, ce qui reste hors d'atteinte
 amorce/                         premier commit d'un projet : recueil du besoin, sans code (§9)
-python/                         squelette Python posé dans chaque app (§3 à §6, §11)
+commun/                         posé dans toute app : hooks, noms de variables réservés, fins de ligne
+                                (§4, §11)
+python/                         squelette d'une app Python (§3 à §6, §11)
+nextjs/                         squelette d'une app Next.js (§14)
 outillage/
   socle_check/                  contrôleur maison, bibliothèque standard seulement (§7)
   configs/                      ruff.toml, mypy.ini, importlinter.ini, pytest.ini, djlint.toml,
@@ -97,9 +100,10 @@ outillage/
   cadrage.py  junit.py  boite_noire.py  lancer_conteneur.sh  resume.py
   installer_outils.sh  requirements-outils.txt                                         (§8)
 .github/workflows/ci-socle.yml  CI du socle lui-même, gardée pour référence (§8.5)
-temoins/python/                 app témoin : surcouche métier qui doit passer partout (§10)
+temoins/<stack>/                app témoin : surcouche métier qui doit passer partout (§10)
 pieges/python/<nnn-nom>/        surcouches piégées : chacune échoue pour sa raison (§10)
 pieges/python/INVENTAIRE.toml   ce qui prouve que tests imposés, gardes et asserts voient un défaut
+pieges/nextjs/                  écritures, migrations et défauts que les contrôles refusent (§14)
 scripts/                        choisir.py, poser_socle.py, referentiel.py, assembler.py,
                                 essayer_pieges.py, publier.py (§10)
 tests/                          tests du dépôt (unittest, bibliothèque standard), lancés par ci-socle
@@ -111,18 +115,18 @@ Messages d'erreur : une consigne précise pour Claude, une phrase sans jargon po
 
 ## 3. Une app posée : zones
 
-Une app posée a l'arborescence de `python/` plus son code métier. Les zones sont définies dans
-`python/.squelette/structure.toml` (format §7.2), seule source de vérité :
+Une app posée a l'arborescence de `python/` et de `commun/`, plus son code métier. Les zones sont
+définies dans `python/.squelette/structure.toml` (format §7.2), seule source de vérité :
 
 - **socle** [S] : copiée telle quelle depuis le socle, figée, vérifiée par manifeste (sha256,
   S03). Claude n'y écrit jamais. `CLAUDE.md`, `Dockerfile`, `Makefile`, `alembic.ini`,
-  `.dockerignore`, `.gitignore`, `.claude/**`, `.github/**`, `.squelette/**`, `socle/**`,
-  `scripts/**`, `migrations/env.py`, `migrations/script.py.mako`, `tests/__init__.py`,
+  `.dockerignore`, `.gitignore`, `.gitattributes`, `.claude/**`, `.github/**`, `.squelette/**`,
+  `socle/**`, `scripts/**`, `migrations/env.py`, `migrations/script.py.mako`, `tests/__init__.py`,
   `tests/conftest.py`, `tests/socle/**`.
 - **métier** [M] : écrite par Claude, chemins en liste fermée (motifs `{r}`, `{v}`, `{m}`…) :
   `app/**` rangé par couche, `tests/pages/**`, `tests/services/**`, `tests/depots/**`,
   `tests/donnees_fictives/**`, `migrations/versions/<nnnn>_<nom>.py`, des documents sous `docs/`
-  (extensions de documentation seulement, jamais un script), `README.md`, `deploy.json`,
+  (`.md` et `.toml` seulement : ni script, ni fichier de données), `README.md`, `deploy.json`,
   `pyproject.toml`, `uv.lock`.
 - **sensibles** (sous-ensemble du métier) : `pyproject.toml`, `uv.lock`, `deploy.json`,
   `app/acces.py`, `migrations/versions/*`. Ils suivent le chemin commun (contrôles du deployer,
@@ -182,7 +186,7 @@ jamais ces copies** : ils prennent tout dans le socle du deployer.
   `ROLE_ADMIN`, `SOCLE_*`, `KEYCLOAK_*`), et ceux que lisent le système, la glibc, le shell,
   l'interpréteur ou un outil (`PATH`, `HOME`, `LD_*`, `GCONV_PATH`, `PYTHON*`, `GIT_*`, `UV_*`,
   `LC_*`, mandataires…). Raison : une variable de l'app ne doit jamais changer le comportement
-  de ce qui la lance. **Source unique** : `python/.squelette/variables_reservees.toml`
+  de ce qui la lance. **Source unique** : `commun/.squelette/variables_reservees.toml`
   (`version = 1` ; `motif` `^[A-Z][A-Z0-9_]{1,63}$`, majuscules seulement ; `noms` ;
   `prefixes` ; `contient`, facultative, sous-chaînes refusées où qu'elles soient :
   `CLIENT_SECRET`). Quatre lecteurs, sans liste à eux : socle_check (S22, sur la copie du
@@ -1244,10 +1248,8 @@ Lancé comme un dossier (`python3 [-I -B] outillage/socle_check …`, par `__mai
 `python3 -I -B .squelette/outils/socle_check …`. Le **référentiel** est un dossier qui contient
 `structure.toml`, `seuils.toml`, `stack.toml`, `manifeste.json`, `configs/` et
 `variables_reservees.toml` : en CI il est produit par `scripts/referentiel.py` depuis le socle
-(copie exacte, relue et validée à la production) ; en session, c'est `.squelette/` de l'app. Si
-le référentiel n'a pas `variables_reservees.toml` (référentiel d'une version antérieure), S22
-lit celui du socle d'où tourne socle_check (même fichier, jamais une liste à part) ; absent ou
-mal formé des deux côtés : erreur interne (code 2).
+(copie exacte, relue et validée à la production) ; en session, c'est `.squelette/` de l'app.
+`variables_reservees.toml` absent ou mal formé : erreur interne (code 2).
 
 Fichiers vus : si l'app est un dépôt git, ceux que git verrait (`git -c core.fsmonitor=false -c
 core.hooksPath=/dev/null ls-files --cached --others --exclude-standard`, pour qu'aucune
@@ -1669,6 +1671,9 @@ conteneur de tests (§8.2). Les hachages (`--require-hashes`) sont à générer 
 Gardée pour référence : dans le dépôt deployer, le socle vit sous `socle/`, et GitHub ne lit que
 les workflows de la racine. Aucune action ni aucun workflow distant, aucune organisation.
 
+Dans le dépôt deployer, `.github/workflows/socle-ci.yml` a les mêmes jobs ; seul `temoin` y passe par
+`controler_socle.sh`.
+
 - `unitaires` (30 min au plus) : `python3 -m unittest discover -s tests`, puis les essais
   optionnels : `installer_outils.sh` (uv et ruff épinglés), `essayer_pieges.py
   --preparer-temoin`, `uv sync --locked` des paquets épinglés du témoin ; avec
@@ -1680,11 +1685,10 @@ les workflows de la racine. Aucune action ni aucun workflow distant, aucune orga
   pièges et mutants en `--local` n'y sont pas : le job `pieges` les fait en mode complet.
   Le verdict du banc des pièges (code de sortie d'`essayer_pieges.py`) y est aussi essayé, sans
   ces variables : déroulement simulé, et un `--statique` réel sur un ATTENDU faussé.
-- `temoin` (60 min au plus) : refuse une `VERSION` non canonique (X.Y.Z sans zéro de tête, motif
-  de `cadrage.py`), avertit tant que `temoins/python/uv.lock` n'est pas versionné, puis
-  `essayer_pieges.py --preparer-temoin`, la porte (`cadrage.py --porte --deploy`) et
-  `controler.sh` cadrage, statique, tests et execution sur le socle du commit : le témoin est
-  contrôlé comme le deployer contrôle une app.
+- `temoin` (60 min au plus, un job par technique) : refuse une `VERSION` non canonique (X.Y.Z sans
+  zéro de tête, motif de `cadrage.py`), puis `assembler.py --exiger-verrou`, la porte (`cadrage.py
+  --porte --deploy`) et `controler.sh` cadrage, statique, tests et execution sur le socle du commit
+  : le témoin est contrôlé comme le deployer contrôle une app.
 - `pieges` : matrice de 8 tranches parallèles (`essayer_pieges.py --tranche i/8`), 60 min au
   plus chacune, en mode complet (pièges et mutants avec leur contrôle, docker). Les pièges et
   mutants sont répartis selon un budget de durée estimé pour chacun (`BUDGET_*` du script) ; le
@@ -1694,7 +1698,9 @@ les workflows de la racine. Aucune action ni aucun workflow distant, aucune orga
   plus chargée (environ 51 min estimées en v0.1) : un ajout qui le dépasserait demande une
   tranche de plus. L'inventaire (tests imposés, gardes, asserts) est vérifié par les tests du
   dépôt (`unitaires`). Ces durées sont des estimations, jamais mesurées sur GitHub (§13.5).
-- `verdict` : exige `unitaires`, `temoin` et `pieges` en succès.
+- `pieges-nextjs` (20 min au plus) : les trois essais de `pieges/nextjs/` (§14), sans réseau, dans
+  l'image de tests du témoin Next.js.
+- `verdict` : exige les quatre autres jobs en succès.
 
 ### 8.6 Ce qui a été retiré, et pourquoi
 
@@ -1732,9 +1738,8 @@ mots = ""               # les mots de la personne
 [questions.volume]      # 5. Plus de ~100 000 fiches par an ou 30 saisies simultanées ?
 ```
 
-Règle : Python dès un « oui » ou un doute ; Next.js si les 5 réponses sont « non » **et** si le socle sait
-le poser. `STACKS` de `scripts/poser_socle.py` est la seule liste des techniques disponibles
-(`("python",)` en v0.1 : Python est pris, et la phrase dite à la personne l'explique).
+Règle : Python dès un « oui » ou un doute ; Next.js si les 5 réponses sont « non ». `STACKS` de
+`scripts/poser_socle.py` est la liste des techniques que le socle sait poser.
 
 La porte refait ce choix (C03, §8.2) : une technique que les réponses ne donnent pas est refusée. Pour
 elle, une réponse ou un fichier absent compte comme un doute. Une app en ligne garde sa technique, même si
@@ -1750,13 +1755,13 @@ Scripts du dépôt : bibliothèque standard de Python 3.13 seulement (plus socle
   `docs/cadrage.toml` (§9), vérifie que les 5 réponses et les outils de cette stack sont là (`OUTILS`),
   la pose, et rend la phrase à dire à la personne. Code 1 : rien n'est posé, et le message dit quoi
   régler. `--sans-outils` : pose même s'il manque un outil.
-- `scripts/referentiel.py --stack python --sortie DIR` : copie `structure.toml`,
+- `scripts/referentiel.py --stack STACK --sortie DIR` : copie `structure.toml`,
   `seuils.toml`, `stack.toml`, `outillage/configs/`, `variables_reservees.toml` (copie exacte de
-  `python/.squelette/variables_reservees.toml`, quelle que soit la stack, relue et validée : un
+  `commun/.squelette/variables_reservees.toml`, relue et validée : un
   fichier mal formé est une erreur à la production, pas en CI) et écrit `manifeste.json`
   (`{"version", "stack", "fichiers": {chemin: sha256}}`), calculé sur une pose réelle dans un
   dossier temporaire : ce que la CI attend est exactement ce que la pose écrit.
-- `scripts/poser_socle.py --stack python --app DIR --nom NOM [--mise-a-jour]` : copie la
+- `scripts/poser_socle.py --stack STACK --app DIR --nom NOM [--mise-a-jour]` : copie la
   zone socle, `.squelette/outils/` (socle_check + configs), le manifeste et la version ; pose les
   fichiers métier initiaux s'ils manquent (`nom` dans `deploy.json` et `pyproject.toml` créés).
   Une app dont la zone socle diffère n'est remplacée qu'avec `--mise-a-jour`, qui réécrit aussi
@@ -2015,6 +2020,12 @@ d'atteinte : `docs/sessions-claude.md`.
   écriture de `make page` interrompue (message, ou dossier `.page-en-cours/`) se termine en
   relançant la même commande ; options de lecture de `uv run pytest` ; app neuve (`uv.lock`
   absent) ou dépendance changée : `make verrou`, puis `make verifier`.
+- `.claude/hooks/` : les mêmes fichiers pour toute app (`commun/`) ; ce qui dépend de la technique
+  (programmes admis, dossiers d'outils, commandes à dire) est dans `_technique.py`.
+  `.claude/hooks/pre-push` est la copie de `plateforme/pre-push`, le verrou des données que la
+  personne reçoit au premier lien : `choisir.py` le pose s'il manque, et c'est le seul crochet actif
+  admis. Changer `plateforme/pre-push` : le recopier ici, et **ajouter** son sha256 à `VERROUS`
+  (`_etat_session.py`) sans retirer les anciens, encore en place sur des postes.
 - `.claude/settings.json` :
   - `env` : `CLAUDE_CODE_SHELL=/bin/bash` (le sous-langage de la garde est un sous-langage de
     bash ; zsh lirait autrement certaines formes) et `UV_CACHE_DIR=.cache/uv` (cache de uv propre
@@ -2043,10 +2054,10 @@ d'atteinte : `docs/sessions-claude.md`.
   - une lecture (`Read`, `Glob`, `Grep`) sous `.git/` (lien résolu, casse ignorée), d'un fichier
     nommé comme des consignes hors de sa place, ou à travers un lien symbolique de l'app (chemin
     écrit différent du chemin réel ; le refus donne le vrai chemin) ;
-  - toute commande tant que `.git` a un crochet actif, un réglage qui fait exécuter un programme
-    ou un détour (`objects/info/alternates`, `remotes/`, `branches/` non vide, `commondir`,
-    `gitdir`, `.git` lien symbolique) : l'état est revérifié avant chaque commande, et Claude ne
-    pousse rien avant qu'un dev ait regardé ;
+  - toute commande tant que `.git` a un crochet actif (hors verrou des données), un réglage qui fait
+    exécuter un programme ou un détour (`objects/info/alternates`, `remotes/`, `branches/` non vide,
+    `commondir`, `gitdir`, `.git` lien symbolique) : l'état est revérifié avant chaque commande, et
+    Claude ne pousse rien avant qu'un dev ait regardé ;
   - toute commande qui sort d'un **sous-langage de bash** assez petit pour que bash ne puisse pas
     le lire autrement que la garde. La garde n'imite pas bash : elle vérifie l'appartenance à ce
     sous-langage et refuse le reste, avec la forme admise. Une ligne ; des mots faits de
@@ -2110,7 +2121,7 @@ d'atteinte : `docs/sessions-claude.md`.
 - `.claude/hooks/fin_de_tour.py` (Stop) : socle_check sur les fichiers modifiés (git) ; bloquant →
   Claude continue, sauf si `stop_hook_active` (pas de boucle) ; état de la session signalé.
 - `.claude/hooks/debut_de_session.py` (SessionStart) : signale à la personne un
-  `.claude/settings.local.json` qui touche aux protections, un crochet git actif, une
+  `.claude/settings.local.json` qui touche aux protections, un crochet git actif (hors verrou), une
   configuration git locale qui exécute un programme, un détour de `.git` (alternates, distants
   à l'ancienne, `commondir`, `gitdir`), un fichier de consignes hors de sa place (`.venv/` et
   `.cache/` compris), un lien vers un dossier hors de l'app ; donne à Claude les fichiers du
@@ -2173,8 +2184,7 @@ Le Makefile a tourné sous GNU make 4.4.1 (Linux), garde comprise ; pas encore s
 
 ## 12. Hors v0.1 (prévu)
 
-Next.js (d'ici là, Python pour tous, §9) ; jscpd, stylelint et ESLint (outillage Node
-verrouillé) ; Playwright, temps, mémoire et rafale sur 10 000 à 50 000 lignes ; mesures dans le
+jscpd et stylelint ; Playwright, temps, mémoire et rafale sur 10 000 à 50 000 lignes ; mesures dans le
 conteneur ; image N-1 sur base migrée ; osv-scanner ; captures ; tâches planifiées (`@tache`) ; brouillon de formulaire ; SSE ;
 hachages des outils de CI ; empreintes du verrou comparées à celles de PyPI ; montée automatique
 des apps posées à chaque publication du socle. Les fermetures prévues des limites connues sont
@@ -2494,3 +2504,45 @@ les contrôles ne voient pas.
   Keycloak…) ;
 - côté socle : tout changement d'une garde, d'un décideur, d'un message cité par un motif ou
   d'une liste blanche (§13.5).
+
+## 14. App Next.js
+
+Prise quand les cinq réponses sont « non » : ni calcul, ni fichier, ni tâche, ni lien, ni volume. Le
+contrat avec la plateforme (§4), la porte, l'image, la boîte noire et la garde sont les mêmes. Ce qui
+change :
+
+- **Paquets** : `package.json` et son verrou sont au socle, une app n'en ajoute aucun. Elle ne déclare
+  aucune variable (S22, et C04 à la porte).
+- **Données** (`src/socle/base.ts`) : la portée est tenue par SQLite. Chaque connexion voit, à la
+  place d'une table, une vue temporaire filtrée par la personne ; des déclencheurs jugent les
+  écritures, et l'autorisateur refuse tout accès à la vraie table. `tablePrivee` : chacun ses fiches,
+  `voirTout` ouvre à un rôle celles de tous, en lecture et en écriture ; `tableCommune` : lue par tous,
+  écrite par les rôles d'`ecrireCommun` (`src/metier/acces.ts`). Une page ne peut pas écrire ; une
+  action est une transaction, annulée en cas d'erreur.
+- **Requête** (`src/proxy.ts`, `src/socle/proteger.ts`) : identité, même origine et en-têtes avant tout
+  code de l'app ; CSP à jeton par réponse (B05 l'admet) ; `page()` et `action()` sont les seules formes
+  d'écran et de traitement.
+- **Migrations** : écrites par `npm run migration`, jouées au démarrage sous un autorisateur : ni
+  lignes recopiées d'une table dans une autre, ni vue, ni déclencheur, ni autre base ; les liens sont
+  vérifiés avant de valider. Une migration refusée est annulée en entier et l'app ne démarre pas.
+- **Règles** : socle_check juge le rangement (S01, S02, S03, S05, S22) ; ESLint et TypeScript jugent le
+  code, avec les limites de `.squelette/seuils.toml`. `eslint-disable` est sans effet.
+- **Contrôles** : `scripts/verifier.mjs` fait tout, sur le poste (`npm run verifier`, état de la session
+  et socle_check compris) comme dans l'image de tests (étape `tests` de `controler.sh`), où comptent son
+  code de sortie et ses deux rapports JUnit. J06 lit les `test('…')` de `nextjs/tests/socle`.
+- **Remise en état** : pas de `make remettre`. La garde admet `git restore` sur un fichier du socle quand
+  il rend le contenu du manifeste, et `rm` d'un fichier ajouté.
+
+Témoin : `temoins/nextjs/`, trois tables liées, trois rôles. Pièges, une surcouche du témoin lancée
+depuis sa racine :
+
+- `ecritures.mjs` : 38 écritures, chacune refusée par ESLint avec la règle attendue ;
+- `migrations.mjs` : 8 migrations refusées sans rien écrire, 3 permises ;
+- `defauts.mjs` : 22 défauts mis un à un dans le socle ou le témoin ; le test imposé nommé doit tomber,
+  par le message attendu. Un test imposé qu'aucun défaut ne fait tomber est un écart : un nouveau test
+  imposé demande donc son défaut.
+
+Limites connues : une valeur gardée d'une requête à l'autre par une fonction d'une bibliothèque
+(`Array.from([])`) n'est pas vue ; ESLint refuse les formes directes (`let`, tableau, objet, `new`) et
+l'appel d'une fonction de l'app au niveau du module. Une requête `RETURNING` peut lire la valeur d'un
+lien d'une autre personne (un identifiant au hasard). **Exprès** seulement. Rattrapé : la revue.

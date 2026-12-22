@@ -1,7 +1,7 @@
 # Socle des apps
 
 Le socle est le cadre imposé aux apps que Claude écrit pour des personnes qui ne codent pas :
-modèle de départ, squelette Python, contrôles et seuils. Une app posée ne choisit ni
+modèle de départ, squelettes Python et Next.js, contrôles et seuils. Une app posée ne choisit ni
 son cadre web, ni ses outils, ni ses configurations : elle écrit son code métier dans une liste
 fermée de fichiers, et le socle fait le reste (identité, portée des données, en-têtes, base).
 
@@ -22,11 +22,14 @@ décisions sont dans [ARCHITECTURE.md](ARCHITECTURE.md) : toute dérogation s'y 
 | Dossier | Rôle |
 |---|---|
 | `amorce/` | premier commit d'un projet : de quoi recueillir le besoin dans `docs/`, sans code ni technique |
-| `python/` | squelette posé dans chaque app Python (zone socle figée + fichiers métier initiaux) |
+| `commun/` | posé dans toute app : hooks de la session de Claude, noms de variables réservés |
+| `python/`, `nextjs/` | squelette d'une app de cette technique (zone socle figée + fichiers métier initiaux) |
 | `outillage/` | `socle_check`, configurations des outils, porte (`cadrage.py --porte`) et séquence des contrôles (`controler.sh`), lancées par le deployer |
 | `.github/` | CI du socle, gardée pour référence (les apps n'ont aucun workflow) |
 | `temoins/python/` | app témoin (demandes de dépense avec justificatif, budgets communs, synthèse, bilans par mois et par budget, export CSV, rôles `valideur` et `compta`) : doit passer tous les contrôles |
+| `temoins/nextjs/` | app témoin Next.js (demandes et leurs lignes, budgets communs, synthèse, rôles `valideur`, `compta` et `acheteur`) |
 | `pieges/python/` | surcouches piégées : chacune doit échouer pour la raison de son `ATTENDU` |
+| `pieges/nextjs/` | écritures, migrations et défauts que les contrôles d'une app Next.js doivent refuser |
 | `scripts/` | choisir la technique d'après le besoin, poser le socle, produire le référentiel, assembler, essayer les pièges, publier |
 | `docs/` | ce que le deployer lance sur chaque branche prête d'une app ; ce qu'une session de Claude a, et n'a pas |
 | `tests/` | tests du dépôt (`unittest`, bibliothèque standard) |
@@ -76,6 +79,18 @@ bash outillage/controler.sh statique  . /tmp/temoin   # gitleaks et outils : ré
 bash outillage/controler.sh tests     . /tmp/temoin   # docker ; uv.lock requis
 bash outillage/controler.sh execution . /tmp/temoin   # docker : image lancée comme la plateforme
 ```
+
+Pour Next.js (Node 26 et npm, sans docker) :
+
+```sh
+python3 -B scripts/assembler.py --stack nextjs --sortie /tmp/temoin-next --nom temoin \
+    --surcouche temoins/nextjs --surcouche pieges/nextjs
+cd /tmp/temoin-next && npm ci && npx next build
+node ecritures.mjs && node --conditions=react-server migrations.mjs && node defauts.mjs   # environ 1 min 30
+```
+
+`npm run verifier` se lance sur le témoin assemblé sans `pieges/nextjs`. Un nouveau test imposé
+demande son défaut dans `defauts.mjs`, qui le réclame.
 
 `SOCLE_TRAVAIL=<dossier>` garde gitleaks et les outils d'un lancement à l'autre ;
 `SOCLE_RESUME=<fichier>` y écrit, en Markdown, le résumé des contrôles en échec que le deployer
@@ -335,9 +350,6 @@ avant une app qui en a besoin. La personne ne lance qu'un `make page` à la fois
 
 ## Ce qui manque en v0.1
 
-- **Next.js, reporté après le pilote** : d'ici là, Python est posé même quand Next.js suffirait, et
-  la phrase dite à la personne l'explique. L'ajouter : un dossier `nextjs/`, son nom dans `STACKS`
-  (`scripts/poser_socle.py`), et ses contrôles (`outillage/`). Le parcours ne change pas.
 - Les sorties réseau, les bases autres que SQLite et les tâches sans clic : refusées, elles
   passent par un dev (`make demande-dev`).
 - Ce qui viendra après est listé au §12 d'[ARCHITECTURE.md](ARCHITECTURE.md). Les limites

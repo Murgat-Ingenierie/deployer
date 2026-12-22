@@ -52,6 +52,9 @@ Cas particuliers :
   prévenue dans le chat. Après `git fetch --prune origin`, la raison est dans
   `git show origin/controles/_mise-en-ligne:rapport.md`. Corrige sur une nouvelle branche et reprends
   à l'étape 1.
+- « ENVOI REFUSÉ » : le verrou des données a trouvé un fichier de données dans tes commits. Refais-les
+  sans lui (étape 2 de son message), jamais avec `--no-verify`, même s'il est vide ou inventé, et
+  demande à la personne de le sortir du dossier.
 - `Permission denied (publickey)` : ton accès de 30 jours est fini ; CLAUDE.md donne la phrase à
   dire. Tout autre refus de GitHub : dis à la personne ce qui bloque, en une phrase, sans chercher
   d'autre voie.

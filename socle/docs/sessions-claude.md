@@ -9,7 +9,11 @@ déclarée prête, puis sur le commit fusionné avant la mise en ligne (docs/pre
 
 ## 1. Ce que le socle pose dans chaque dépôt
 
-`.claude/settings.json` (zone socle, figé, vérifié par S03 chez le deployer) contient :
+`.claude/settings.json` (zone socle, figé, vérifié par S03 chez le deployer) contient ce qui suit. Les
+hooks sont les mêmes pour toute app (`socle/commun/`) ; les commandes citées sont celles d'une app
+Python. Pour Next.js, `_technique.py` admet `npm ci`, `npm run …` et `ESSAI_EMAIL=<adresse>` devant
+`npm run essayer`, contrôle un fichier écrit par Prettier et ESLint, et remplace `make remettre` par
+`git restore` :
 
 - **la garde** (`garde.py`, hook `PreToolUse`) : avant chaque Write, Edit
   ou commande, elle refuse l'écriture en zone socle, hors de la liste fermée, hors de l'app, par un
@@ -68,20 +72,19 @@ déclarée prête, puis sur le commit fusionné avant la mise en ligne (docs/pre
   consignes ne suit pas les liens) ; le refus donne le vrai chemin.
 
   Tant qu'un fichier de consignes de Claude est hors de sa place (`app/pages/CLAUDE.md`,
-  `.cache/notes/CLAUDE.md`, `.venv/lib/CLAUDE.md`...), ou qu'un lien symbolique mène à un
-  dossier hors de l'app (`docs/lien -> /tmp/x`, `.venv` entier ; les liens que contiennent
-  `.venv/` et `.cache/`, écrits par uv, peut-être en chemin absolu, ne comptent pas, et la
-  lecture à travers eux reste refusée), elle refuse toute action, lecture comprise
-  (`Read`, `Glob`, `Grep`) : Claude ne le chargera pas, et la personne le supprime. Avant
-  chaque commande, elle revérifie aussi `.git` (crochet actif, réglage qui ferait exécuter un
-  programme, détour de git, voir plus bas) : tant qu'il est abîmé, toute commande est refusée et
-  Claude ne pousse rien. Une seule commande reste admise tant qu'un fichier de consignes ou un
-  lien est hors de sa place : `rm` (`-r`, `-f` permis) des seuls chemins signalés, écrits en
-  toutes lettres (ou entiers entre apostrophes ou guillemets, pour un chemin avec une espace),
-  sans « / » final (`rm -r lien/` viderait le dossier visé) ; Claude le supprime lui-même,
-  puisque la personne n'a pas toujours de terminal. Au-delà de 200 000 entrées (le cache de uv
-  grossit), la recherche s'arrête et tout est refusé de même, sauf vider `.cache` et `.venv`
-  (`rm -rf .cache .venv`), qui se refont seuls.
+  `.cache/notes/CLAUDE.md`, `.venv/lib/CLAUDE.md`...), ou qu'un lien symbolique mène à un dossier
+  hors de l'app (`docs/lien -> /tmp/x`, `.venv` entier ; les liens que contiennent `.venv/` et
+  `.cache/`, écrits par uv, peut-être en chemin absolu, ne comptent pas, et la lecture à travers eux
+  reste refusée), elle refuse toute action, lecture comprise (`Read`, `Glob`, `Grep`) : Claude ne le
+  chargera pas, et la personne le supprime. Avant chaque commande, elle revérifie aussi `.git`
+  (crochet actif autre que le verrou des données, réglage qui ferait exécuter un programme, détour
+  de git, voir plus bas) : tant qu'il est abîmé, toute commande est refusée et Claude ne pousse
+  rien. Une seule commande reste admise tant qu'un fichier de consignes ou un lien est hors de sa
+  place : `rm` (`-r`, `-f` permis) des seuls chemins signalés, écrits en toutes lettres (ou entiers
+  entre apostrophes ou guillemets, pour un chemin avec une espace), sans « / » final (`rm -r lien/`
+  viderait le dossier visé) ; Claude le supprime lui-même, puisque la personne n'a pas toujours de
+  terminal. Au-delà de 200 000 entrées (le cache de uv grossit), la recherche s'arrête et tout est
+  refusé de même, sauf vider `.cache` et `.venv` (`rm -rf .cache .venv`), qui se refont seuls.
 
   Mise en ligne : la garde admet `git push -u origin <branche>`, `git push origin
   HEAD:pret/<sujet>` (« c'est prêt ») et `git push` seul (jamais vers
@@ -99,7 +102,8 @@ déclarée prête, puis sur le commit fusionné avant la mise en ligne (docs/pre
   exactes qui lisent le lien collé, refont la clé et envoient sa moitié publique au tableau. Une
   autre adresse, une autre clé, une option de plus (`curl -o`…), une autre commande dans le même
   bloc : refusé. Changer ces lignes dans `relier.txt`, c'est les changer aussi dans la garde
-  (`RELIER`, `CLE_DU_PROJET`) ; un test le vérifie.
+  (`RELIER`, `CLE_DU_PROJET`) ; un test le vérifie. Les mêmes lignes posent le verrou des données
+  (crochet `pre-push`), reconnu à son empreinte (`VERROUS`, ARCHITECTURE.md §11).
 
   Une panne de la garde (erreur imprévue, Python trop ancien, délai dépassé) laisse passer
   l'action et prévient la personne (`systemMessage`) : une garde absente ne doit pas rendre la
@@ -113,18 +117,18 @@ déclarée prête, puis sur le commit fusionné avant la mise en ligne (docs/pre
   hors de sa place (`app/pages/CLAUDE.md`, `docs/.claude/`...) : du code lancé par la session
   (tests, essais) a pu l'écrire ;
 - **le contrôle de début de session** (`debut_de_session.py`) : signale à la personne un
-  `.claude/settings.local.json` qui toucherait aux protections, un crochet actif dans
-  `.git/hooks`, une configuration git locale qui ferait exécuter un programme (`core.fsmonitor`,
-  `core.hooksPath`, filtres, `include`...), un détour de git (`objects/info/alternates`, distant
-  « à l'ancienne » dans `.git/remotes/` ou un `.git/branches/` non vide, `commondir` ou `gitdir`
-  dans un `.git` ordinaire, `.git` lien symbolique), un fichier de consignes de Claude hors de sa
-  place (fichiers ignorés par git compris ; dans `.venv/` et `.cache/`, seuls `CLAUDE.md`,
-  `CLAUDE.local.md` et `.claude/`), un lien vers un dossier hors de l'app (hors de `.venv/` et
-  `.cache/`), et donne à Claude les fichiers du socle abîmés. Les réglages git que posent gh
-  (`remote.<d>.gh-resolved`, `branch.<b>.gh-merge-base`), VS Code et GitLens
-  (`branch.<b>.vscode-…`, `github-pr-…`, `gk-…`), que git ne lit jamais, ne sont pas
-  signalés ; `remote.<d>.uploadpack`, `receivepack` et `vcs`, qui font exécuter un programme,
-  le sont ;
+  `.claude/settings.local.json` qui toucherait aux protections, un crochet actif (hors verrou des
+  données) dans `.git/hooks`, une configuration git locale qui ferait exécuter un programme
+  (`core.fsmonitor`, `core.hooksPath`, filtres, `include`...), un détour de git
+  (`objects/info/alternates`, distant « à l'ancienne » dans `.git/remotes/` ou un `.git/branches/`
+  non vide, `commondir` ou `gitdir` dans un `.git` ordinaire, `.git` lien symbolique), un fichier de
+  consignes de Claude hors de sa place (fichiers ignorés par git compris ; dans `.venv/` et
+  `.cache/`, seuls `CLAUDE.md`, `CLAUDE.local.md` et `.claude/`), un lien vers un dossier hors de
+  l'app (hors de `.venv/` et `.cache/`), et donne à Claude les fichiers du socle abîmés. Les
+  réglages git que posent gh (`remote.<d>.gh-resolved`, `branch.<b>.gh-merge-base`), VS Code et
+  GitLens (`branch.<b>.vscode-…`, `github-pr-…`, `gk-…`), que git ne lit jamais, ne sont pas
+  signalés ; `remote.<d>.uploadpack`, `receivepack` et `vcs`, qui font exécuter un programme, le
+  sont ;
 - **l'environnement de la session** (`env`) : `CLAUDE_CODE_SHELL=/bin/bash`, car le
   sous-langage de la garde est un sous-langage de bash (zsh, shell par défaut de macOS, lit
   autrement `>!`, `${(e)x}`, `=(...)`, `*(e:...:)`...) ; et `UV_CACHE_DIR=.cache/uv`, le cache

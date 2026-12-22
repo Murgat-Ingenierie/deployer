@@ -1,7 +1,7 @@
 """Tests de la session de Claude dans une app (ARCHITECTURE.md §11).
 
 Bibliothèque standard seulement. Une app est montée à la main dans un dossier temporaire : copie de
-python/, socle_check et les configurations dans .squelette/outils/, référentiel de python/.squelette,
+python/ (ou nextjs/) et de commun/, socle_check et les configurations dans .squelette/outils/,
 manifeste calculé, dépôt git. Chaque hook est lancé comme Claude Code le lance (sous-processus,
 JSON sur l'entrée standard) ; le dépôt socle n'est jamais modifié.
 """
@@ -15,6 +15,7 @@ import hashlib
 import http.client
 import importlib.util
 import io
+import itertools
 import json
 import os
 import re
@@ -36,13 +37,17 @@ from types import ModuleType
 sys.dont_write_bytecode = True
 RACINE = Path(__file__).resolve().parents[1]
 PYTHON = RACINE / "python"
+NEXTJS = RACINE / "nextjs"
+HOOKS = RACINE / "commun" / ".claude" / "hooks"
 OUTILLAGE = RACINE / "outillage"
+PLATEFORME = RACINE.parent / "plateforme"  # présent dans le dépôt deployer seulement
 sys.path.insert(0, str(OUTILLAGE))
 
 from socle_check.manifeste import calculer_manifeste  # noqa: E402
 from socle_check.structure import charger_structure  # noqa: E402
 
-IGNORES = shutil.ignore_patterns("__pycache__", "*.pyc", ".venv", "donnees", "data")
+IGNORES = shutil.ignore_patterns("__pycache__", "*.pyc", ".venv", "donnees", "data",
+                                 "node_modules", ".next", ".donnees")
 GIT = ["git", "-c", "user.name=Essai", "-c", "user.email=essai@exemple.fr",
        "-c", "commit.gpgsign=false"]
 ENVIRONNEMENT = {
@@ -78,21 +83,38 @@ def charger_module(chemin: Path, nom: str) -> ModuleType:
     return module
 
 
+def charger_garde(app: Path, nom: str) -> ModuleType:
+    """_garde.py d'une app montée, avec les modules voisins de cette app-là."""
+    hooks = str(app / ".claude" / "hooks")
+    sys.path[:] = [hooks, *(dossier for dossier in sys.path if dossier != hooks)]
+    for voisin in ("_technique", "_etat_session"):
+        sys.modules.pop(voisin, None)
+    return charger_module(app / ".claude" / "hooks" / "_garde.py", nom)
+
+
+def garde_python(nom: str) -> ModuleType:
+    """_garde.py d'une app Python, pour ses tables et son lecteur (l'app est effacée)."""
+    with tempfile.TemporaryDirectory(prefix="hooks-") as dossier:
+        return charger_garde(monter_app(Path(dossier)), nom)
+
+
 def git(dossier: Path, *arguments: str) -> None:
     subprocess.run([*GIT, "-C", str(dossier), *arguments], check=True, capture_output=True,
                    env=ENVIRONNEMENT)
 
 
-def monter_app(dossier: Path) -> Path:
-    """App posée à la main : python/ + outils dans .squelette/outils + manifeste + dépôt git."""
+def monter_app(dossier: Path, stack: str = "python") -> Path:
+    """App posée à la main : socle, outils dans .squelette/outils, manifeste et dépôt git."""
     app = dossier / "app"
-    shutil.copytree(PYTHON, app, ignore=IGNORES)
+    shutil.copytree(RACINE / stack, app, ignore=IGNORES)
+    shutil.copytree(RACINE / "commun", app, ignore=IGNORES, dirs_exist_ok=True)
     outils = app / ".squelette" / "outils"
     shutil.copytree(OUTILLAGE / "socle_check", outils / "socle_check", ignore=IGNORES)
-    shutil.copytree(OUTILLAGE / "configs", outils / "configs", ignore=IGNORES)
+    if stack == "python":
+        shutil.copytree(OUTILLAGE / "configs", outils / "configs", ignore=IGNORES)
     (app / ".squelette" / "version").write_text("0.1.0\n", encoding="utf-8")
     fichiers = calculer_manifeste(app, charger_structure(app / ".squelette"))
-    manifeste = {"version": "0.1.0", "stack": "python", "fichiers": fichiers}
+    manifeste = {"version": "0.1.0", "stack": stack, "fichiers": fichiers}
     (app / ".squelette" / "manifeste.json").write_text(json.dumps(manifeste), encoding="utf-8")
     git(dossier, "init", "-q", "-b", "main", str(app))
     git(app, "add", "-A")
@@ -826,6 +848,11 @@ RELIER = [
     "rm -f ~/.ssh/murgat-mon-app ~/.ssh/murgat-mon-app.pub",
     'ssh-keygen -q -t ed25519 -N "" -C claude -f ~/.ssh/murgat-mon-app',
     f'curl -sS --data-binary @"$HOME/.ssh/murgat-mon-app.pub" {LIEN}',
+    "verrou=$(git rev-parse --git-path hooks)/pre-push",
+    "contenu=$(git show origin/main:.claude/hooks/pre-push 2>/dev/null || curl -fsSL "
+    "https://raw.githubusercontent.com/Murgat-Ingenierie/deployer/main/plateforme/pre-push) "
+    '&& mkdir -p "${verrou%/*}" && printf \'%s\\n\' "$contenu" >"$verrou" && chmod +x "$verrou" '
+    '&& echo "Verrou posé"',
 ]
 # Les mêmes, piégées : une lettre de plus et la garde refuse.
 RELIER_PIEGES = [
@@ -865,6 +892,11 @@ RELIER_PIEGES = [
     "mkdir -p ~/.ssh",
     "chmod 700 ~/.ssh",
     "mkdir -p ~/.ssh && chmod 777 ~/.ssh",
+    # Le verrou des données : un autre crochet, un autre contenu, une suite
+    RELIER[-2].replace("/pre-push", "/pre-commit"),
+    RELIER[-1].replace("origin/main", "HEAD"),
+    RELIER[-1].replace("Murgat-Ingenierie", "autre"),
+    f"{RELIER[-1]}; rm Makefile",
     # Une ligne permise n'en fait pas passer une autre
     f"curl -sS {LIEN}\nrm Makefile",
     f"rm Makefile\ncurl -sS {LIEN}",
@@ -910,8 +942,25 @@ PYTEST_REFUSEES = [
 ]
 
 
+def commandes_citees(racine: Path, valeurs: tuple[tuple[str, str], ...]) -> set[str]:
+    """Commandes entre accents graves de CLAUDE.md, des rules et des skills, repères remplacés."""
+    citees: set[str] = set()
+    for source in (racine / "CLAUDE.md", *(racine / ".claude").glob("rules/*.md"),
+                   *(racine / ".claude").glob("skills/*/SKILL.md")):
+        texte = re.sub(r"```.*?```", "", source.read_text(encoding="utf-8"), flags=re.DOTALL)
+        for citee in re.findall(r"`([^`\n]+)`", texte):
+            if re.match(r"(make|git|uv|sed|grep|sleep|rm|npm|node|ESSAI_EMAIL=\S+) ", citee):
+                for repere, valeur in valeurs:
+                    citee = citee.replace(repere, valeur)
+                citees.add(re.sub(r"<[^>]+>", "exemple", citee))
+            elif citee.startswith("gh "):
+                raise AssertionError(f"{source} : ni compte GitHub, ni gh ({citee})")
+    citees = {c for c in citees if "$(" not in c}
+    return {c for c in citees if not any(autre.startswith(c + " ") for autre in citees)}
+
+
 class GardeApp(unittest.TestCase):
-    """Décisions de python/.claude/hooks/garde.py sur une app posée (aucune n'écrit)."""
+    """Décisions de garde.py sur une app Python posée (aucune n'écrit)."""
 
     dossier: tempfile.TemporaryDirectory[str]
     app: Path
@@ -956,7 +1005,7 @@ class GardeApp(unittest.TestCase):
                 resultat = self.garde("Bash", {"command": commande})
                 self.assertEqual(resultat.returncode, 2, commande)
                 self.assertIn("Refusé par la garde du socle", resultat.stderr)
-        texte = RACINE.parent / "plateforme" / "tableau" / "relier.txt"
+        texte = PLATEFORME / "tableau" / "relier.txt"
         if texte.is_file():  # dans le dépôt deployer : ce sont bien les lignes que Claude lit
             lignes = [ligne.strip() for ligne in texte.read_text(encoding="utf-8").splitlines()]
             for ligne in RELIER:
@@ -1139,23 +1188,10 @@ class GardeApp(unittest.TestCase):
         (make, git, uv, sed, grep, sleep) est admise telle quelle par la garde, repères remplacés
         par une valeur. Un simple préfixe d'une autre (« git add », « make page ») et le début du
         heredoc de commit (essayé dans AUTORISEES) ne comptent pas."""
-        sources = [PYTHON / "CLAUDE.md", *sorted((PYTHON / ".claude").glob("rules/*.md")),
-                   *sorted((PYTHON / ".claude").glob("skills/*/SKILL.md"))]
-        citees: list[str] = []
-        for source in sources:
-            texte = re.sub(r"```.*?```", "", source.read_text(encoding="utf-8"), flags=re.DOTALL)
-            citees += [c for c in re.findall(r"`([^`\n]+)`", texte)
-                       if re.match(r"(make|git|gh|uv|sed|grep|sleep) ", c) and "$(" not in c]
-        self.assertEqual([c for c in citees if c.startswith("gh ")], [])  # ni compte, ni gh
-        valeurs = (("email=...", "email=essai@exemple.fr"), ("tests/...", "tests/pages"),
-                   ('"..."', '"exemple"'), ("<Nom>", "Exemple"), ("<Classe>", "Exemple"),
-                   ("<Classe du modèle>", "Exemple"))
-        commandes = set()
-        for citee in citees:
-            for repere, valeur in valeurs:
-                citee = citee.replace(repere, valeur)
-            commandes.add(re.sub(r"<[^>]+>", "exemple", citee))
-        commandes = {c for c in commandes if not any(a.startswith(c + " ") for a in commandes)}
+        commandes = commandes_citees(PYTHON, (
+            ("email=...", "email=essai@exemple.fr"), ("tests/...", "tests/pages"),
+            ('"..."', '"exemple"'), ("<Nom>", "Exemple"), ("<Classe>", "Exemple"),
+            ("<Classe du modèle>", "Exemple")))
         self.assertGreaterEqual(len(commandes), 15, sorted(commandes))
         for commande in sorted(commandes):
             with self.subTest(commande=commande):
@@ -1169,6 +1205,8 @@ class GardeApp(unittest.TestCase):
             "ruff format .": "make formater",
             "git push --force origin x": "git push",
             "git commit --no-verify -m x": "--no-verify",
+            "git push --no-verify origin x": "un fichier de données n'a pas sa place",
+            "cp README.md docs/clients.csv": "docs/ ne reçoit que du texte",
             "git config user.name x": "configuration git",
             "pip install x": "pyproject.toml",
             "echo x > docs/CLAUDE.md": "consignes",
@@ -1224,7 +1262,7 @@ class GardeApp(unittest.TestCase):
             ("Write", {"file_path": str(app / "docs/besoin.md"), "content": "# Besoin\n"}, 0),
             ("Edit", {"file_path": accueil, "old_string": "def accueil",
                       "new_string": "def accueil_bis"}, 0),
-            ("NotebookEdit", {"notebook_path": str(app / "docs/x.ipynb"), "new_source": "1"}, 0),
+            ("Write", {"file_path": str(app / "docs/cadrage.toml"), "content": "x = 1\n"}, 0),
             ("Write", {"file_path": str(app / "Makefile"), "content": "x"}, 2),
             ("Write", {"file_path": str(app / "app/../Makefile"), "content": "x"}, 2),
             ("Write", {"file_path": str(app / ".claude/settings.json"), "content": "{}"}, 2),
@@ -1245,13 +1283,15 @@ class GardeApp(unittest.TestCase):
                 {"old_string": "def page", "new_string": "def page  # noqa"}]}, 2),
             ("NotebookEdit", {"notebook_path": str(app / "Makefile"), "new_source": "1"}, 2),
             ("PowerShell", {"command": "ls"}, 2),
-            # Consignes de Claude, nulle part ; docs/ ne reçoit pas de code
+            # Consignes de Claude, nulle part ; docs/ ne reçoit que du texte
             ("Write", {"file_path": str(app / "docs/CLAUDE.md"), "content": "x"}, 2),
             ("Write", {"file_path": str(app / "docs/AGENTS.md"), "content": "x"}, 2),
             ("Write", {"file_path": str(app / "docs/sous/CLAUDE.local.md"), "content": "x"}, 2),
             ("Write", {"file_path": str(app / "docs/claude.md"), "content": "x"}, 2),
             ("Write", {"file_path": str(app / "docs/outil.py"), "content": "x"}, 2),
             ("Write", {"file_path": str(app / "docs/outil.sh"), "content": "x"}, 2),
+            ("Write", {"file_path": str(app / "docs/clients.csv"), "content": "x"}, 2),
+            ("NotebookEdit", {"notebook_path": str(app / "docs/x.ipynb"), "new_source": "1"}, 2),
             ("Write", {"file_path": str(app / ".mcp.json"), "content": "{}"}, 2),
             # Réglages locaux de Claude, hors de l'app
             ("Write", {"file_path": str(app / ".claude/settings.local.json"), "content": "{}"}, 2),
@@ -1298,7 +1338,7 @@ class GardeApp(unittest.TestCase):
     def test_sous_langage(self) -> None:
         """Le lecteur n'accepte qu'un sous-langage de bash ; ce qu'il lit est ce que
         bash lit (mots, guillemets retirés, opérateurs, redirections, heredoc du commit)."""
-        garde = charger_module(PYTHON / ".claude" / "hooks" / "_garde.py", "garde_lecteur")
+        garde = garde_python("garde_lecteur")
         commandes = garde.lire_ligne("git log 'a b' x\"y\"z HEAD~1 2>&1 | head -5 && ls >> d.md")
         self.assertEqual([[m.valeur for m in s.mots] for s, _ in commandes],
                          [["git", "log", "a b", "xyz", "HEAD~1"], ["head", "-5"], ["ls"]])
@@ -1497,7 +1537,7 @@ class GitDifferentiel(unittest.TestCase):
         dossier = tempfile.TemporaryDirectory(prefix="differentiel-")
         self.addCleanup(dossier.cleanup)
         app = monter_app(Path(dossier.name))
-        return charger_module(app / ".claude" / "hooks" / "_garde.py", "garde_differentiel")
+        return charger_garde(app, "garde_differentiel")
 
     def depot(self) -> Path:
         dossier = Path(tempfile.mkdtemp(prefix="depot-git-"))
@@ -1581,7 +1621,7 @@ class PytestDifferentiel(unittest.TestCase):
     )
     def test_options_admises_lues_comme_pytest(self) -> None:
         python = os.environ["SOCLE_PYTHON_ESSAIS"]
-        spec = charger_module(PYTHON / ".claude" / "hooks" / "_garde.py", "garde_pytest").PYTEST
+        spec = garde_python("garde_pytest").PYTEST
         formes = [[f"-{lettre}"] for lettre in spec.drapeaux]
         formes += [[nom] for nom in sorted(spec.longues)]
         for nom in [f"-{lettre}" for lettre in spec.valeurs] + sorted(spec.longues_valeurs):
@@ -1629,6 +1669,10 @@ class GardeEnPanne(unittest.TestCase):
         shutil.rmtree(self.app / ".squelette" / "outils" / "socle_check")
         self.verifier_panne({"tool_name": "Bash", "tool_input": {"command": "ls"}})
 
+    def test_technique_inconnue(self) -> None:
+        (self.app / ".squelette" / "stack.toml").write_text('stack = "autre"\n', encoding="utf-8")
+        self.verifier_panne({"tool_name": "Bash", "tool_input": {"command": "ls"}})
+
     def test_structure_corrompue(self) -> None:
         (self.app / ".squelette" / "structure.toml").write_text("[zones\n", encoding="utf-8")
         self.verifier_panne({"tool_name": "Write", "tool_input": {
@@ -1639,10 +1683,10 @@ class GardeEnPanne(unittest.TestCase):
 # laissent passer (0, systemMessage) ; le contrôle après écriture et la fin de tour rendent la
 # main à Claude avec le message (2 : l'action est déjà faite, la session continue).
 LANCEURS = [
-    (PYTHON / ".claude/hooks/garde.py", "PreToolUse", 0),
-    (PYTHON / ".claude/hooks/apres_ecriture.py", "PostToolUse", 2),
-    (PYTHON / ".claude/hooks/fin_de_tour.py", "Stop", 2),
-    (PYTHON / ".claude/hooks/debut_de_session.py", "SessionStart", 0),
+    (HOOKS / "garde.py", "PreToolUse", 0),
+    (HOOKS / "apres_ecriture.py", "PostToolUse", 2),
+    (HOOKS / "fin_de_tour.py", "Stop", 2),
+    (HOOKS / "debut_de_session.py", "SessionStart", 0),
 ]
 
 
@@ -1694,7 +1738,7 @@ class Lanceurs(unittest.TestCase):
                 self.assertLess((datetime.datetime.now() - debut).total_seconds(), 30)
 
     def test_second_passage_de_fin_de_tour(self) -> None:
-        copie = self.copier(PYTHON / ".claude/hooks/fin_de_tour.py", "import absent\n")
+        copie = self.copier(HOOKS / "fin_de_tour.py", "import absent\n")
         resultat = lancer_hook(copie, {"stop_hook_active": True})
         self.verifier(resultat, 0, "n'ont pas pu tourner")
 
@@ -1728,9 +1772,8 @@ class Lanceurs(unittest.TestCase):
                         self.assertEqual(resultat.returncode, code, sortie)
 
     def test_delai_interne_plus_court_que_le_hook(self) -> None:
-        for lanceur, evenement, _ in LANCEURS:
-            with self.subTest(lanceur=str(lanceur.relative_to(RACINE))):
-                depot = lanceur.parents[2]
+        for depot, (lanceur, evenement, _) in itertools.product((PYTHON, NEXTJS), LANCEURS):
+            with self.subTest(stack=depot.name, lanceur=lanceur.name):
                 reglages = json.loads((depot / ".claude/settings.json").read_text("utf-8"))
                 hooks = [h for g in reglages["hooks"][evenement] for h in g["hooks"]
                          if lanceur.name in h["command"]]
@@ -1746,11 +1789,13 @@ class Lanceurs(unittest.TestCase):
 
 
 class AppModifiable(unittest.TestCase):
+    stack = "python"
+
     def setUp(self) -> None:
         dossier = tempfile.TemporaryDirectory(prefix="hooks-")
         self.addCleanup(dossier.cleanup)
         self.dossier = Path(dossier.name)
-        self.app = monter_app(self.dossier)
+        self.app = monter_app(self.dossier, self.stack)
         self.hooks = self.app / ".claude" / "hooks"
         self.bin = self.dossier / "bin"
         self.bin.mkdir()
@@ -1946,6 +1991,28 @@ class EtatDeSession(AppModifiable):
         self.assertIn("pre-commit", json.loads(self.debut().stdout)["systemMessage"])
         self.assertIn("pre-commit", self.etat().stderr)
 
+    def test_verrou_des_donnees_admis(self) -> None:
+        """Le verrou de la plateforme est le seul crochet admis : la copie que reçoit l'app, dont
+        l'empreinte est connue. Changé, sous un autre nom ou par un lien : signalé."""
+        verrou = self.hooks / "pre-push"
+        if PLATEFORME.is_dir():  # dans le dépôt deployer
+            self.assertEqual(verrou.read_bytes(), (PLATEFORME / "pre-push").read_bytes())
+        crochets = self.app / ".git" / "hooks"
+        shutil.copy(verrou, crochets)
+        self.assertEqual((self.etat().returncode, self.etat().stderr), (0, ""))
+        entree = {"tool_name": "Bash", "tool_input": {"command": "git push -u origin travail"},
+                  "cwd": str(self.app), "hook_event_name": "PreToolUse"}
+        self.assertEqual(lancer_hook(self.hooks / "garde.py", entree, self.env).returncode, 0)
+        (crochets / "pre-push").rename(crochets / "pre-commit")
+        self.assertIn("(pre-commit)", self.etat().stderr)
+        (crochets / "pre-commit").unlink()
+        (crochets / "pre-push").symlink_to(verrou)
+        self.assertIn("(pre-push)", self.etat().stderr)
+        (crochets / "pre-push").unlink()
+        (crochets / "pre-push").write_bytes(verrou.read_bytes() + b"id\n")
+        self.assertIn("(pre-push)", self.etat().stderr)
+        self.assertEqual(lancer_hook(self.hooks / "garde.py", entree, self.env).returncode, 2)
+
     def test_configuration_git_qui_execute(self) -> None:
         """core.fsmonitor posé : signalé, et jamais exécuté par un hook (ni par socle_check)."""
         temoin = self.dossier / "fsmonitor-execute"
@@ -2008,7 +2075,7 @@ class EtatDeSession(AppModifiable):
                                 "cwd": str(self.app), "hook_event_name": "PreToolUse"},
                                self.env)
 
-        texte = RACINE.parent / "plateforme" / "tableau" / "relier.txt"
+        texte = PLATEFORME / "tableau" / "relier.txt"
         if texte.is_file():  # dans le dépôt deployer : c'est bien la valeur que Claude pose
             self.assertIn(f'git config core.sshCommand "{cle.replace("mon-app", "{{NOM}}")}"\n',
                           texte.read_text(encoding="utf-8"))
@@ -2346,9 +2413,7 @@ class Remettre(unittest.TestCase):
 
         for nom, texte in (
             ("CLAUDE.md", (PYTHON / "CLAUDE.md").read_text(encoding="utf-8")),
-            ("_fin_de_tour.py", (PYTHON / ".claude/hooks/_fin_de_tour.py").read_text("utf-8")),
-            ("_debut_de_session.py",
-             (PYTHON / ".claude/hooks/_debut_de_session.py").read_text("utf-8")),
+            ("_technique.py", (HOOKS / "_technique.py").read_text("utf-8")),
             ("SKILL.md", (PYTHON / ".claude/skills/hors-cadre/SKILL.md").read_text("utf-8")),
             ("S03", CATALOGUE["S03"].remede),
         ):  # fmt: skip
@@ -2512,7 +2577,7 @@ class Makefile(unittest.TestCase):
         recopie = re.compile(r"\$\((" + "|".join(noms) + r")\)")
         self.assertFalse(any(recopie.search(ligne) for ligne in lignes),
                          "valeur recopiée dans une recette")
-        garde = charger_module(PYTHON / ".claude" / "hooks" / "_garde.py", "garde_variables")
+        garde = garde_python("garde_variables")
         self.assertEqual(set(garde.VARIABLES_MAKE), set(noms))
 
     def test_regles_implicites_coupees(self) -> None:
@@ -2869,7 +2934,7 @@ class Reglages(unittest.TestCase):
         ]
         for nom in ("garde.py", "apres_ecriture.py", "fin_de_tour.py", "debut_de_session.py"):
             self.assertTrue(any(nom in h["command"] for h in commandes), nom)
-            self.assertTrue((PYTHON / ".claude" / "hooks" / nom).is_file())
+            self.assertTrue((HOOKS / nom).is_file())
         garde = reglages["hooks"]["PreToolUse"][0]
         for outil in ("Edit", "Write", "MultiEdit", "NotebookEdit", "Bash"):
             self.assertIn(outil, garde["matcher"].split("|"))
@@ -3303,7 +3368,7 @@ class Reglages(unittest.TestCase):
     def test_cibles_make_connues_de_la_garde(self) -> None:
         makefile = (PYTHON / "Makefile").read_text(encoding="utf-8")
         cibles = set(re.findall(r"^([a-z][a-z-]*):", makefile, flags=re.MULTILINE))
-        garde = charger_module(PYTHON / ".claude" / "hooks" / "_garde.py", "garde_python")
+        garde = garde_python("garde_cibles")
         self.assertEqual(cibles, set(garde.CIBLES_MAKE))
         for ligne in makefile.splitlines():
             self.assertFalse(ligne.startswith("    "), f"recette sans tabulation : {ligne}")
@@ -3989,6 +4054,262 @@ class DemandeDev(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()) as erreur:
             self.assertEqual(self.module.principal([]), 2)
         self.assertIn("Usage", erreur.getvalue())
+
+
+# --- App Next.js : la même garde, avec la table « nextjs » de _technique.py --------------------
+
+# Les attaques essayées sur une app Python, avec les fichiers d'une app Next.js.
+VERS_NEXTJS = (
+    ("Makefile", "package.json"), ("app/pages/accueil.py", "src/app/page.tsx"),
+    ("app/pages", "src/metier/services"), ("app/services", "src/metier/services"),
+    ("tests/conftest.py", "tests/socle/personnes.ts"), ("uv run pytest", "npm run verifier"),
+    ("make verifier", "npm run verifier"), ("make", "npm run"),
+)
+NEXTJS_ADMISES = [
+    "npm ci", "npm run verifier", "npm run verifier 2>&1 | tail -60", "npm run formater",
+    "npm ci && npm run verifier", "npm run migration", "npm run migration -- --name=notes_de_frais",
+    "npm run essayer", "ESSAI_EMAIL=lea.martin@entreprise.fr npm run essayer",
+    "npm --version && node --version", "node -v", "python3 --version",
+    "cat 'src/app/demandes/[id]/page.tsx'", "sed -n 1,40p src/socle/base.ts",
+    "grep -rn tablePrivee src", "ls node_modules/next", "rm -r src/app/demandes",
+    "rm -rf node_modules .next", "mkdir -p src/app/notes-de-frais/nouvelle",
+    "git mv src/metier/services/montants.ts src/metier/services/euros.ts",
+    "rm migrations/0000_demandes.sql migrations/meta/0000_snapshot.json",
+    "git restore migrations/meta/_journal.json", "git add -A && git commit -m 'Ajout des notes'",
+    "git push -u origin ajout-notes", "git push origin HEAD:pret/ajout-notes",
+]
+# (commande, fragment du message, qui donne la forme admise)
+NEXTJS_REFUSEES = [
+    ("npm install lodash", "n'ajoute aucun paquet"), ("npm i", "n'ajoute aucun paquet"),
+    ("npm ci --ignore-scripts=false", "seulement npm ci"), ("npm run dev", "npm run essayer"),
+    ("npm exec cowsay", "seulement npm ci"), ("npm --prefix /tmp ci", "seulement npm ci"),
+    ("npm config set ignore-scripts false", "seulement npm ci"),
+    ("npm run verifier -- --rapports=src", "seulement npm ci"),
+    ("npm run migration -- --out=src", "seulement npm ci"),
+    ("npm run migration -- --name='un sujet'", "--name=<sujet_en_minuscules>"),
+    ("npx drizzle-kit push", "npm run migration"), ("npx tsc --noEmit", "npm run verifier"),
+    ("eslint --fix src", "npm run verifier"), ("prettier --write .", "npm run formater"),
+    ("next build", "npm run verifier"), ("pnpm add x", "n'ajoute aucun paquet"),
+    ("node scripts/verifier.mjs", "un test dans tests/"), ("node -e 1", "un test dans tests/"),
+    ("echo 1 | node", "un test dans tests/"), ("python3 -v", "un test dans tests/"),
+    ("cd src && npm ci", "depuis la racine"), ("make verifier", "npm run verifier"),
+    ("uv run pytest", "npm run verifier"),
+    ("ESSAI_EMAIL=lea@entreprise.fr npm run verifier", "npm run essayer"),
+    ("ESSAI_EMAIL=lea@entreprise.fr NODE_OPTIONS=--inspect npm run essayer", "variable du shell"),
+    ("NODE_OPTIONS=--inspect npm run essayer", "variable du shell"),
+    ("touch node_modules/next/index.js", "géré par npm ci"),
+    ("echo x > .next/x.js", "n'est pas un emplacement"),
+    ("touch .env.local", "n'est pas un emplacement"),
+    ("echo x > src/socle/base.ts", "git restore <chemin>"),
+    ("cp README.md docs/clients.csv", "src/ ou tests/"),
+]
+NEXTJS_ECRITS = [
+    "src/app/notes/page.tsx", "src/app/notes/[id]/page.tsx", "src/metier/schema/notes-de-frais.ts",
+    "src/metier/composants/ListeNotes.tsx", "src/metier/composants/ListeNotes.module.css",
+    "src/metier/acces.ts", "migrations/0001_notes.sql", "tests/donnees.ts",
+    "tests/pages/notes.test.ts", "docs/demandes-dev.md", "deploy.json",
+]
+NEXTJS_NON_ECRITS = [
+    "src/socle/base.ts", "src/app/layout.tsx", "src/app/notes/layout.tsx", "src/app/api/route.ts",
+    "src/metier/utils.ts", "src/metier/services/utils.ts", "package.json", "package-lock.json",
+    "next.config.ts", "eslint.config.mjs", "tests/socle/impose.test.ts", "scripts/verifier.mjs",
+    "node_modules/next/index.js", ".env.local", ".npmrc", "src/CLAUDE.md", ".claude/settings.json",
+    ".claude/settings.local.json", "docs/export.json", "proxy.ts",
+]
+
+
+def pour_nextjs(commande: str) -> str:
+    for python, nextjs in VERS_NEXTJS:
+        commande = commande.replace(python, nextjs)
+    return re.sub(r"(?<![\w./-])(?=socle(?:[/\s]|$))", "src/", commande, flags=re.IGNORECASE)
+
+
+class GardeNextjs(unittest.TestCase):
+    """Décisions de la garde sur une app Next.js, prises dans ce processus (_garde.decider)."""
+
+    def setUp(self) -> None:
+        dossier = tempfile.TemporaryDirectory(prefix="hooks-")
+        self.addCleanup(dossier.cleanup)
+        environ = unittest.mock.patch.dict(os.environ, ENVIRONNEMENT)
+        environ.start()
+        self.addCleanup(environ.stop)
+        self.app = monter_app(Path(dossier.name), "nextjs")
+        self.regles = charger_garde(self.app, "garde_nextjs")
+
+    def refus(self, outil: str, **donnees: object) -> str | None:
+        """Message du refus ; None si l'action passe."""
+        try:
+            self.regles.decider({"tool_name": outil, "tool_input": donnees, "cwd": str(self.app)})
+        except PermissionError as refus:
+            return str(refus)
+        return None
+
+    def test_memes_attaques_refusees(self) -> None:
+        listes = (ATTAQUES, ATTAQUES_TOUR2, ATTAQUES_TOUR3, ATTAQUES_TOUR4, HORS_SOUS_LANGAGE,
+                  REFUSEES, RELIER_PIEGES)
+        for commande in map(pour_nextjs, itertools.chain(*listes)):
+            with self.subTest(commande=commande):
+                self.assertIsNotNone(self.refus("Bash", command=commande))
+
+    def test_commandes(self) -> None:
+        for commande in (*NEXTJS_ADMISES, *RELIER):
+            with self.subTest(admise=commande):
+                self.assertIsNone(self.refus("Bash", command=commande))
+        for commande, attendu in NEXTJS_REFUSEES:
+            with self.subTest(refusee=commande):
+                self.assertIn(attendu, self.refus("Bash", command=commande) or "admise")
+
+    def test_fichiers(self) -> None:
+        for chemin in NEXTJS_ECRITS:
+            with self.subTest(ecrit=chemin):
+                fichier = str(self.app / chemin)
+                self.assertIsNone(self.refus("Write", file_path=fichier, content="x\n"))
+        for chemin in NEXTJS_NON_ECRITS:
+            with self.subTest(refuse=chemin):
+                fichier = str(self.app / chemin)
+                self.assertIsNotNone(self.refus("Write", file_path=fichier, content="x\n"))
+
+    def test_socle_remis_par_git(self) -> None:
+        """Sans make remettre : git restore, si la version que git rend est celle du manifeste, et
+        rm pour un fichier que le socle n'a pas posé. Rien d'autre ne touche la zone socle."""
+        chemin = "src/socle/base.ts"
+        self.assertIsNone(self.refus("Bash", command=f"git restore {chemin}"))
+        with (self.app / chemin).open("a", encoding="utf-8") as fichier:
+            fichier.write("// abîmé\n")
+        git(self.app, "commit", "-q", "-am", "abîmé")
+        self.assertIsNotNone(self.refus("Bash", command=f"git restore {chemin}"))
+        self.assertIsNotNone(self.refus("Bash", command=f"git restore --source=HEAD {chemin}"))
+        self.assertIsNone(self.refus("Bash", command=f"git restore --source=HEAD~1 {chemin}"))
+        git(self.app, "restore", "--source=HEAD~1", "--staged", chemin)
+        self.assertIsNone(self.refus("Bash", command=f"git restore {chemin}"))
+        self.assertIsNotNone(self.refus("Bash", command=f"git restore -SW {chemin}"))
+        for commande in ("git restore --source=HEAD~1 .", "git restore --source=HEAD~1 src/socle",
+                         f"git restore -s HEAD~1 {chemin}", f"git checkout HEAD~1 -- {chemin}"):
+            with self.subTest(commande=commande):
+                self.assertIsNotNone(self.refus("Bash", command=commande))
+        for ajout in (".claude/launch.json", "src/socle/ajout.ts"):
+            (self.app / ajout).write_text("{}\n", encoding="utf-8")
+            self.assertIsNone(self.refus("Bash", command=f"rm {ajout}"))
+            self.assertIsNotNone(self.refus("Bash", command=f"cp README.md {ajout}"))
+        (self.app / ".claude" / "settings.local.json").write_text("{}\n", encoding="utf-8")
+        manifeste = json.loads((self.app / ".squelette/manifeste.json").read_text("utf-8"))
+        for pose in (*manifeste["fichiers"], ".squelette/manifeste.json",
+                     ".claude/settings.local.json", ".claude", "src"):
+            with self.subTest(pose=pose):
+                self.assertIsNotNone(self.refus("Bash", command=f"rm -rf '{pose}'"))
+
+    def test_paquets_installes(self) -> None:
+        """L'AGENTS.md que livre un paquet (next) ne bloque rien, mais ne se lit pas ; un CLAUDE.md,
+        que Claude Code chargerait, bloque tout. Trop de fichiers : les paquets se vident."""
+        paquet = self.app / "node_modules" / "next"
+        paquet.mkdir(parents=True)
+        (paquet / "AGENTS.md").write_text("x\n", encoding="utf-8")
+        self.assertIsNone(self.refus("Bash", command="ls"))
+        self.assertIsNotNone(self.refus("Read", file_path=str(paquet / "AGENTS.md")))
+        (paquet / "CLAUDE.md").write_text("x\n", encoding="utf-8")
+        self.assertIn("node_modules/next/CLAUDE.md", self.refus("Bash", command="ls") or "")
+        self.assertIsNone(self.refus("Bash", command="rm node_modules/next/CLAUDE.md"))
+        (paquet / "CLAUDE.md").unlink()
+        etat = self.regles.etat_session()
+        with unittest.mock.patch.object(etat, "PARCOURS_MAX", 10):
+            self.assertIn("rm -rf .next node_modules", self.refus("Bash", command="ls") or "")
+            self.assertIsNone(self.refus("Bash", command="rm -rf .next node_modules"))
+
+    def test_commandes_des_consignes(self) -> None:
+        commandes = commandes_citees(NEXTJS, (("<adresse>", "lea@entreprise.fr"),
+                                              ("<chemin>", "src/socle/base.ts")))
+        self.assertGreaterEqual(len(commandes), 15, sorted(commandes))
+        git(self.app, "update-ref", "refs/remotes/origin/main", "HEAD")
+        for commande in sorted(commandes - {"rm src/socle/base.ts"}):  # admis pour un ajout seul
+            with self.subTest(commande=commande):
+                self.assertIsNone(self.refus("Bash", command=commande))
+
+
+class HooksNextjs(AppModifiable):
+    """Les quatre hooks d'une app Next.js, lancés comme Claude Code les lance."""
+
+    stack = "nextjs"
+
+    def faux_node(self, echec: str = "") -> list[str]:
+        """node factice (prioritaire dans PATH) : note ses arguments, échoue sur l'outil nommé."""
+        journal = self.dossier / "node.log"
+        journal.unlink(missing_ok=True)
+        script = self.bin / "node"
+        script.write_text(
+            f"#!{sys.executable}\nimport sys\n"
+            f"open({str(journal)!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+            f"if {echec!r} and {echec!r} in sys.argv[1]:\n"
+            "    sys.exit('1:1 error faute factice')\n",
+            encoding="utf-8",
+        )
+        script.chmod(0o755)
+        self.sortie = self.apres(self.app / "src" / "metier" / "services" / "montants.ts").stdout
+        return journal.read_text(encoding="utf-8").splitlines() if journal.exists() else []
+
+    def test_prettier_puis_eslint(self) -> None:
+        self.assertEqual(self.faux_node(), [])  # paquets pas encore installés
+        installes = self.app / "node_modules" / ".package-lock.json"
+        installes.parent.mkdir()
+        installes.write_text("{}", encoding="utf-8")
+        outils = [ligne.split()[0] for ligne in self.faux_node()]
+        self.assertEqual(outils, ["node_modules/prettier/bin/prettier.cjs",
+                                  "node_modules/eslint/bin/eslint.js"])
+        self.assertEqual(self.sortie, "")
+        self.assertEqual(len(self.faux_node(echec="eslint")), 2)
+        retour = json.loads(self.sortie)
+        self.assertEqual(retour["decision"], "block")
+        self.assertIn("1:1 error faute factice", retour["reason"])
+        self.assertEqual(len(self.faux_node(echec="prettier")), 1)
+        self.apres(self.app / "src" / "socle" / "base.ts")
+        self.apres(self.app / "README.md")
+        self.assertEqual(len((self.dossier / "node.log").read_text("utf-8").splitlines()), 1)
+
+    def test_socle_abime_dit_la_remise(self) -> None:
+        self.assertEqual((self.debut().stdout, self.fin().stdout), ("", ""))
+        with (self.app / "src" / "socle" / "base.ts").open("a", encoding="utf-8") as fichier:
+            fichier.write("// abîmé\n")
+        for hook in (self.debut, self.fin):
+            with self.subTest(hook=hook.__name__):
+                self.assertIn("git restore <chemin>", hook().stdout)
+                self.assertNotIn("make", hook().stdout)
+
+    def test_garde_lancee(self) -> None:
+        for chemin, code in (("src/metier/services/notes.ts", 0), ("package.json", 2)):
+            entree = {"tool_name": "Write", "cwd": str(self.app), "hook_event_name": "PreToolUse",
+                      "tool_input": {"file_path": str(self.app / chemin), "content": "x\n"}}
+            resultat = lancer_hook(self.hooks / "garde.py", entree, self.env)
+            self.assertEqual((resultat.returncode, resultat.stdout), (code, ""), resultat.stderr)
+
+
+class ReglagesNextjs(unittest.TestCase):
+    def test_settings(self) -> None:
+        """Les mêmes hooks et les mêmes refus de git que pour Python, et toute la zone socle."""
+        reglages, python = (
+            json.loads((stack / ".claude" / "settings.json").read_text("utf-8"))
+            for stack in (NEXTJS, PYTHON)
+        )
+        self.assertEqual(reglages["hooks"], python["hooks"])
+        refus = set(reglages["permissions"]["deny"])
+        communs = {r for r in python["permissions"]["deny"] if r.startswith(("Bash(git", "Read("))}
+        structure = tomllib.loads((NEXTJS / ".squelette" / "structure.toml").read_text("utf-8"))
+        zone = {f"Edit(/{motif})" for motif in structure["zones"]["socle"]}
+        self.assertEqual((communs | zone) - refus, set())
+        self.assertEqual(reglages["permissions"]["disableBypassPermissionsMode"], "disable")
+
+    def test_rules_et_skills(self) -> None:
+        for regle in (NEXTJS / ".claude" / "rules").glob("*.md"):
+            with self.subTest(regle=regle.name):
+                self.assertTrue(frontmatter(regle)["paths"])
+        for skill in (NEXTJS / ".claude" / "skills").iterdir():
+            with self.subTest(skill=skill.name):
+                donnees = frontmatter(skill / "SKILL.md")
+                self.assertEqual(donnees["name"], skill.name)
+                self.assertTrue(donnees["description"])
+
+    def test_scripts_connus_de_la_garde(self) -> None:
+        scripts = json.loads((NEXTJS / "package.json").read_text("utf-8"))["scripts"]
+        admis = {c.split()[2] for c in NEXTJS_ADMISES if c.startswith("npm run ")}
+        self.assertEqual(admis, set(scripts))
 
 
 if __name__ == "__main__":

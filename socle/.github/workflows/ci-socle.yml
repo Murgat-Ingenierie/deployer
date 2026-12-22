@@ -10,16 +10,15 @@
 #    ATTENDU faussé). Les essais --local des pièges et leurs contre-épreuves (tests/test_pieges.py
 #    avec SOCLE_PYTHON_ESSAIS, plus de 30 minutes) ne tournent dans aucun job : le job « pieges »
 #    fait les mêmes pièges et mutants en mode complet.
-# 2. Témoin, contrôlé par le socle de ce commit : la porte (cadrage.py --porte --deploy), puis les
-#    quatre étapes de outillage/controler.sh, comme le deployer les lance sur une app.
+# 2. Témoin de chaque technique, contrôlé par le socle de ce commit : la porte (cadrage.py --porte
+#    --deploy), puis les quatre étapes de outillage/controler.sh, comme le deployer sur une app.
 # 3. Pièges et mutants : chaque piège échoue pour la raison de son ATTENDU, tests nommés compris,
 #    et chaque mutant est tué par les tests imposés qu'il nomme, chacun par l'assert que désigne
 #    son motif (scripts/essayer_pieges.py, mode complet avec docker, en 8 tranches parallèles ;
 #    un mutant ne relance que ses tests nommés, dans l'image de tests du témoin). L'inventaire
 #    pieges/python/INVENTAIRE.toml (vérifié à l'étape 1) dit, pour chaque test imposé, les
 #    mutants et les pièges qui le font échouer, ou pourquoi aucun ne le peut.
-# Tant que temoins/python/uv.lock n'est pas versionné, le verrou du témoin est produit par la CI
-# avec l'uv épinglé des outils (réseau) ; le job « temoin » le rappelle en avertissement.
+# 4. Pièges de Next.js (pieges/nextjs/), dans l'image de tests de son témoin, en un job.
 # Le job « verdict » résume les autres.
 name: CI du socle
 
@@ -84,6 +83,10 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [python, nextjs]
     steps:
       - name: Récupérer le socle
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -94,6 +97,8 @@ jobs:
         with:
           python-version: "3.13"
       - name: Témoin contrôlé par le socle de ce commit, comme le deployer contrôle une app
+        env:
+          STACK: ${{ matrix.stack }}
         run: |
           set -euo pipefail
           version="$(tr -d '[:space:]' < VERSION)"
@@ -102,11 +107,9 @@ jobs:
             echo "::error title=Version::VERSION non canonique (X.Y.Z sans zéro de tête)."
             exit 1
           fi
-          if [[ ! -f temoins/python/uv.lock ]]; then
-            echo "::warning title=Verrou du témoin::temoins/python/uv.lock n'est pas versionné : la CI le produit à chaque lancement (uv lock, réseau). Un dev le génère (uv lock --no-build) et le versionne."
-          fi
           app="$RUNNER_TEMP/temoin"
-          python3 scripts/essayer_pieges.py --preparer-temoin "$app"
+          python3 scripts/assembler.py --stack "$STACK" --nom temoin --sortie "$app" \
+            --surcouche "temoins/$STACK" --exiger-verrou
           python3 -I -B outillage/cadrage.py --socle "$GITHUB_WORKSPACE" --app "$app" \
             --porte --deploy --format github
           echec=0
@@ -145,8 +148,38 @@ jobs:
           TRANCHE: ${{ matrix.tranche }}
         run: python3 scripts/essayer_pieges.py --tranche "$TRANCHE/8"
 
+  # Next.js : le témoin et les pièges tiennent dans son image de tests (Node épinglé, aucun paquet à
+  # installer ici), sans réseau. Écritures refusées par ESLint, migrations refusées au démarrage, et un
+  # défaut à la fois que le test imposé nommé doit voir.
+  pieges-nextjs:
+    needs: unitaires
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Récupérer le socle
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Installer Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Chaque piège est refusé, chaque défaut est vu
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/pieges"
+          python3 scripts/assembler.py --stack nextjs --nom temoin --sortie "$app" \
+            --surcouche temoins/nextjs --surcouche pieges/nextjs
+          docker build --target tests --tag pieges-nextjs "$app"
+          for essai in ecritures migrations defauts; do
+            docker run --rm --network none --user 0:0 pieges-nextjs \
+              node --conditions=react-server "$essai.mjs"
+          done
+
   verdict:
-    needs: [unitaires, temoin, pieges]
+    needs: [unitaires, temoin, pieges, pieges-nextjs]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -158,6 +191,7 @@ jobs:
           UNITAIRES: ${{ needs.unitaires.result }}
           TEMOIN: ${{ needs.temoin.result }}
           PIEGES: ${{ needs.pieges.result }}
+          PIEGES_NEXTJS: ${{ needs.pieges-nextjs.result }}
         run: |
           set -euo pipefail
           echec=0
@@ -172,4 +206,5 @@ jobs:
           exiger unitaires "$UNITAIRES" success
           exiger temoin "$TEMOIN" success
           exiger pieges "$PIEGES" success
+          exiger pieges-nextjs "$PIEGES_NEXTJS" success
           exit "$echec"

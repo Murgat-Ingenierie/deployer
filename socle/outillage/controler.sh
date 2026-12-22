@@ -14,9 +14,13 @@
 #              seuls gabarits)
 #   tests      python, dans des conteneurs sans réseau construits depuis uv.lock : mypy ; tests
 #              imposés (tests/socle seul) et tests métier dans deux processus pytest séparés,
-#              chacun avec son rapport JUnit ; couverture des deux ; migrations
-#   execution  python : image finale lancée comme la plateforme, puis boîte noire
-# Toutes les configurations viennent du socle, jamais de l'app.
+#              chacun avec son rapport JUnit ; couverture des deux ; migrations.
+#              nextjs, dans un conteneur sans réseau : « npm run verifier » sur l'app construite
+#              (mise en forme, ESLint, migrations, tests imposés, tests métier et leur couverture),
+#              puis ses deux rapports JUnit
+#   execution  image finale lancée comme la plateforme, puis boîte noire
+# Toutes les configurations viennent du socle, jamais de l'app ; celles de Next.js sont dans la
+# zone socle de l'app, comparée à ce socle par l'étape statique (S03).
 #
 # Variables facultatives :
 #   SOCLE_FORMAT   texte | github (défaut : github sous GitHub Actions, texte sinon)
@@ -122,6 +126,22 @@ resumer() {  # resumer <contrôle> : ajoute au résumé la fin de la sortie gard
     --journal "$JOURNAL" || true
 }
 
+# resumer_verifier <contrôle> : comme resumer, pour scripts/verifier.mjs, qui enchaîne des contrôles
+# (« === a === » avant chacun, « En échec : a ; b » à la fin). Une section par contrôle en échec : la
+# fin de la sortie ne montrerait que le dernier. Arrêté avant cette fin : la sortie telle quelle.
+resumer_verifier() {
+  [[ -n "$RESUME" ]] || return 0
+  local entier="$JOURNAL.entier" echec echecs=()
+  cp -- "$JOURNAL" "$entier" || return 0
+  mapfile -t echecs < <(sed -n 's/^En échec : //p' "$entier" | tail -n 1 | sed 's/ ; /\n/g')
+  [[ ${#echecs[@]} -gt 0 ]] || resumer "$1"
+  for echec in "${echecs[@]}"; do
+    awk -v titre="=== $echec ===" '/^=== .+ ===$/ { garder = $0 == titre } garder' "$entier" \
+      >"$JOURNAL"
+    resumer "$1"
+  done
+}
+
 # La sortie des outils peut citer l'app (code, noms, journaux) : sous GitHub Actions, les
 # commandes de workflow (::…::) y sont suspendues par un jeton aléatoire.
 suspendre_commandes() {
@@ -207,12 +227,12 @@ cadrer() {  # cadrer [--deploy] : remplit STACK, VERSION_APP et, avec --deploy, 
       variable) VARIABLES+=("$valeur") ;;
     esac
   done <<<"$sortie"
-  if [[ "$STACK" != "python" || ! "$VERSION_APP" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  if [[ ! "$STACK" =~ ^(python|nextjs)$ || ! "$VERSION_APP" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     signaler "Cadrage" "réponse inattendue de cadrage.py."
     return 1
   fi
   local motif_nom='^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$'
-  if [[ $# -gt 0 && "$STACK" == "python" && ! "$NOM_APP" =~ $motif_nom ]]; then
+  if [[ $# -gt 0 && ! "$NOM_APP" =~ $motif_nom ]]; then
     signaler "Cadrage" "nom d'app inattendu."
     return 1
   fi
@@ -240,9 +260,9 @@ fichier_ordinaire() {  # écrit par un conteneur : ni lien symbolique ni fichier
 }
 
 # L'image de l'app s'installe depuis uv.lock (Dockerfile du socle : uv sync --locked) : sans
-# verrou, docker build échouerait sur un message obscur.
+# verrou, docker build échouerait sur un message obscur. Celui de Next.js est en zone socle : S03.
 exiger_verrou() {
-  fichier_ordinaire "$APP/uv.lock" && return 0
+  [[ "$STACK" == "nextjs" ]] || fichier_ordinaire "$APP/uv.lock" && return 0
   signaler "uv.lock" "uv.lock absent de l'app : lance « make verrou » dans l'app, puis ajoute \
 uv.lock au dépôt avec pyproject.toml."
   return 1
@@ -367,7 +387,7 @@ etape_statique() {
 
   lancer "gitleaks" chercher_secrets || true
 
-  if [[ "$STACK" == "python" && -n "${SOCLE_DEPOT:-}" ]]; then
+  if [[ -n "${SOCLE_DEPOT:-}" ]]; then
     local depot="${SOCLE_DEPOT##*/}"
     if [[ ! "$depot" =~ ^[A-Za-z0-9._-]{1,100}$ ]]; then
       signaler "socle_check" "SOCLE_DEPOT invalide."
@@ -415,6 +435,22 @@ verifier_junit() {  # verifier_junit <titre> <rapport> <options de junit.py…>
   fi
 }
 
+# Tests d'une app Next.js : son verifier.mjs (zone socle) enchaîne tout sur l'app construite dans
+# l'image ; son code de sortie et les deux rapports doivent être bons.
+tests_nextjs() {  # tests_nextjs <sortie>
+  local sortie="$1" nom="npm run verifier (dans le conteneur, sans réseau)"
+  titre "$nom"
+  if ! sans_commandes docker run "${OPTIONS_CONTENEUR[@]}" --volume "$sortie:/sortie" \
+    --entrypoint node "$IMAGE_TESTS" scripts/verifier.mjs --construite --rapports=/sortie
+  then
+    ECHECS+=("$nom")
+    resumer_verifier "$nom"
+  fi
+  verifier_junit "Rapport JUnit des tests imposés" "$sortie/socle.xml" \
+    --attendus "$SOCLE/nextjs/tests/socle"
+  verifier_junit "Rapport JUnit des tests métier" "$sortie/metier.xml" --metier
+}
+
 etape_tests() {
   cadrer --deploy || return 1
   exiger_verrou || return 1
@@ -423,7 +459,7 @@ etape_tests() {
   local resultats="$TRAVAIL/resultats" configs="$TRAVAIL/configs" variable variables=() dossier
 
   if ! lancer "Image de tests (Dockerfile du socle, cible tests)" docker build \
-    --file "$SOCLE/python/Dockerfile" --target tests --tag "$IMAGE_TESTS" "$APP"; then
+    --file "$SOCLE/$STACK/Dockerfile" --target tests --tag "$IMAGE_TESTS" "$APP"; then
     bilan
     return 1
   fi
@@ -434,7 +470,7 @@ etape_tests() {
   cp -R -- "$CONFIGS" "$configs" || return 1
   ecrire_config_couverture >"$configs/couverture-ci.ini" || return 1
   chmod -R a+rX -- "$configs" || return 1
-  for dossier in socle metier couverture; do
+  for dossier in socle metier couverture nextjs; do
     mkdir -p -- "$resultats/$dossier" || return 1
     chmod 0777 -- "$resultats/$dossier" || return 1
   done
@@ -442,6 +478,7 @@ etape_tests() {
   # PYTEST_DISABLE_PLUGIN_AUTOLOAD : aucun greffon pytest (point d'entrée pytest11 d'un paquet
   # de uv.lock) ne se charge de lui-même, surtout pas dans le processus qui juge les tests imposés.
   # Les tests n'en demandent aucun : coverage enveloppe pytest (python -m coverage run).
+  # Ces réglages de Python et ces configurations sont sans effet pour Next.js.
   OPTIONS_CONTENEUR=(
     --rm --network none --read-only
     --tmpfs /tmp:rw,nosuid,nodev,noexec,size=512m
@@ -450,6 +487,12 @@ etape_tests() {
     --env HOME=/tmp --env PYTHONDONTWRITEBYTECODE=1 --env PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
     --volume "$configs:/socle/configs:ro"
   )
+  if [[ "$STACK" == "nextjs" ]]; then
+    tests_nextjs "$resultats/nextjs"
+    bilan
+    return
+  fi
+
   # tests/conftest.py pose lui-même les variables de deploy.json ; alembic, lancé seul, les attend.
   for variable in "${VARIABLES[@]}"; do
     variables+=(--env "${variable}=${VALEUR_FACTICE}")
@@ -510,6 +553,7 @@ etape_tests() {
 journal_conteneur() {
   titre "Journal de l'app (200 dernières lignes)"
   sans_commandes docker logs --tail 200 "$CONTENEUR" 2>&1 || true
+  resumer "Journal de l'app"
 }
 
 etape_execution() {
@@ -518,7 +562,7 @@ etape_execution() {
   exiger_docker || return 1
   local image="socle-ci-${NOM_APP}:app-${SUFFIXE}"
   if ! lancer "Image finale (Dockerfile du socle)" docker build \
-    --file "$SOCLE/python/Dockerfile" --tag "$image" "$APP"; then
+    --file "$SOCLE/$STACK/Dockerfile" --tag "$image" "$APP"; then
     bilan
     return 1
   fi

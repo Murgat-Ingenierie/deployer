@@ -7,7 +7,7 @@ from .analyse import Analyse, lister_fichiers, relativiser
 from .constats import Constat, ErreurSocleCheck
 from .couverture import regle_s25
 from .manifeste import regle_s03
-from .messages import CODES
+from .messages import CODES, REGLES_PAR_STACK, pour_la_stack
 from .referentiel import Referentiel
 from .regles_echappatoires import regle_s04, regle_s06
 from .regles_gabarits import regle_s15_fichiers, regles_gabarits
@@ -41,11 +41,6 @@ FAMILLES: tuple[tuple[frozenset[str], Regle], ...] = (
     (frozenset({"S24"}), regle_s24),
     (frozenset({"S26"}), regle_s26),
 )
-
-REGLES_PAR_STACK: dict[str, frozenset[str]] = {
-    # S25 se lance par la commande « couverture » (il lui faut le rapport).
-    "python": CODES - {"S25"},
-}
 
 
 def lire_regles(texte: str | None, stack: str) -> frozenset[str]:
@@ -85,7 +80,7 @@ def verifier(analyse: Analyse, regles: frozenset[str]) -> list[Constat]:
             continue
         deja.add(regle)
         constats.update(c for c in regle(analyse) if c.code in regles)
-    return sorted(constats)
+    return sorted(pour_la_stack(c, analyse.referentiel.stack) for c in constats)
 
 
 def couverture(analyse: Analyse, rapport: Path) -> list[Constat]:

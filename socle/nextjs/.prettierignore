@@ -1,0 +1,11 @@
+node_modules
+.next
+.donnees
+.claude
+.squelette
+migrations
+docs
+*.md
+deploy.json
+package-lock.json
+next-env.d.ts

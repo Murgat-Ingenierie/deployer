@@ -3,7 +3,8 @@
 #    jeton sans les droits ; app du socle, poussée par le vrai git vers un dépôt local, ou non), cles.yml (clé posée,
 #    remplacée, expirée) et fusionner.yml (PR ouverte, reprise, pas prête à fusionner, conflit) ; aucun ${{ }} dedans,
 #    actions épinglées. Puis le parcours d'une app du socle, commandes de relier.txt et de socle/amorce/CLAUDE.md suivies
-#    à la lettre : liaison, besoin, choix de la technique, code de départ, « c'est prêt », porte, version suivante.
+#    à la lettre : liaison, verrou des données, besoin, choix de la technique, code de départ, « c'est prêt », porte,
+#    version suivante.
 # 2. tableau.py : POST /projet (nom, app déjà faite ou non, noms pris, lien pour un projet à soi), projet noté une fois le
 #    dépôt créé, lien d'un Claude (/claude/… : marche à suivre, clé posée une seule fois), PR fusionnée d'un projet à
 #    vérifier, PR ouverte sans effet, « Déployer » réservé à son créateur, /etat.json ne montre que ses propres projets.
@@ -170,7 +171,7 @@ with tempfile.TemporaryDirectory() as g:
     verifier("socle, relancé après cette panne : terminé", (avec_socle("reprise", neuf=False, **DEJA)[:4], pousse() == AMORCE), ((0, [], 1, UN_COMMIT), True))
 
     # Le parcours entier, commandes suivies à la lettre sur un ordinateur neuf, sous la garde de l'app dès qu'elle est là. Le
-    # dépôt public deployer est celui-ci, à son état présent ; make et uv sont faux, pas encore installés.
+    # dépôt public deployer est celui-ci, à son état présent ; make et uv sont faux, pas encore installés ; curl, faux, rend le verrou.
     git("init", "-q", "-b", "main", f"{g}/plateforme")
     shutil.copytree(os.path.join(RACINE, "socle"), f"{g}/plateforme/socle", ignore=shutil.ignore_patterns("__pycache__", ".*_cache"))
     git("-C", f"{g}/plateforme", "add", "-A"), git("-C", f"{g}/plateforme", "-c", "user.name=x", "-c", "user.email=x@exemple.fr", "commit", "-qm", "Plateforme")
@@ -179,6 +180,10 @@ with tempfile.TemporaryDirectory() as g:
     poste = f"{g}/poste"
     os.makedirs(f"{poste}/bin"), os.makedirs(f"{poste}/tmp")
     open(f"{poste}/.gitconfig", "w").write(f'[url "file://{g}/"]\n\tinsteadOf = ssh://git@ssh.github.com:443/\n\tinsteadOf = https://github.com/\n')
+
+    def faux_curl(suite):
+        open(f"{poste}/bin/curl", "w").write(f"#!/bin/sh\n{suite}\n")
+        os.chmod(f"{poste}/bin/curl", 0o755)
 
     def suivre(texte, commande, dossier="mon-app", **remplace):
         """(code, sortie) d'une commande écrite dans texte, si la garde de l'app, une fois là, l'admet ; remplace : ses <mots>."""
@@ -205,7 +210,10 @@ with tempfile.TemporaryDirectory() as g:
     COMMENCE = "git ls-tree --name-only origin/main docs/cadrage.toml .squelette"
     PRET = "git push origin HEAD:pret/<sujet>"
     CHOISIR = re.search(r"```\n +(d=.*)\n", BESOIN)[1]
+    POSER = re.search(r'^ +(verrou=.*\n.*echo "Verrou posé")$', RELIER, re.M)[1]
+    faux_curl(f'cat "{RACINE}/plateforme/pre-push"')
     suivre(RELIER, INIT)
+    verifier("parcours : verrou des données posé avant tout envoi", suivre(RELIER, POSER), (0, "Verrou posé"))
     verifier("parcours : app du socle reconnue avant de poser ses fichiers, technique pas encore choisie", (suivre(RELIER, COMMENCE), os.listdir(f"{poste}/mon-app")), ((0, "docs/cadrage.toml"), [".git"]))
     verifier("parcours : placé sur une branche neuve", ([suivre(RELIER, c)[0] for c in ("git switch main", "git switch -c premiere-version")], git("-C", f"{poste}/mon-app", "branch", "--show-current")), ([0, 0], ["premiere-version"]))
     verifier("parcours : « c'est prêt » trop tôt, refusé par la porte", (suivre(RELIER, PRET, sujet="trop-tot")[0], porte("pret/trop-tot")), (0, (1, ["C03"])))
@@ -232,15 +240,45 @@ with tempfile.TemporaryDirectory() as g:
     verifier("parcours, autre technique : repart du besoin seul", (suivre(RELIER, "git show origin/<branche>:.squelette/stack.toml", "autre", branche="premiere-version")[0],
              suivre(RELIER, "git switch main && git switch -c <autre sujet> && git checkout origin/<ancienne branche> -- docs", "autre", autre_sujet="version-deux", ancienne_branche="premiere-version")[0],
              sorted(os.listdir(f"{poste}/autre")), open(f"{poste}/autre/docs/cadrage.toml", encoding="utf-8").read().count('= "oui"')), (0, 0, [".git", "CLAUDE.md", "docs"], 1))
+    cadrage = f"{poste}/autre/docs/cadrage.toml"
+    reponses = open(cadrage, encoding="utf-8").read().replace('= "oui"', '= "non"')
+    open(cadrage, "w", encoding="utf-8").write(reponses)
+    verifier("parcours Next.js : cinq « non », ses outils demandés", "cet ordinateur : node, npm." in suivre(BESOIN, CHOISIR, "autre")[1], True)
+    os.symlink("/bin/true", f"{poste}/bin/npm")
+    with open(os.open(f"{poste}/bin/node", os.O_CREAT | os.O_WRONLY, 0o755), "w") as node:
+        node.write("#!/bin/sh\necho v26.15.1\n")
+    code, sortie = suivre(BESOIN, CHOISIR, "autre")
+    verifier("parcours Next.js : choisie et posée", (code, "« Ton app sera faite en Next.js : elle est simple" in sortie, os.path.exists(f"{poste}/autre/src/socle/base.ts"), os.path.exists(f"{poste}/autre/Makefile")), (0, True, True, False))
+    verifier("parcours Next.js : envoyée sous la garde de l'app, la porte est verte",
+             (suivre(BESOIN, 'git add -A && git commit -m "Code de départ" && git push -u origin <ta branche>', "autre", ta_branche="version-deux")[0],
+              suivre(RELIER, PRET, "autre", sujet="version-deux")[0], porte("pret/version-deux")), (0, 0, (0, [])))
 
     # Première version fusionnée : la même session repart de main, qui a le code et sa garde ; accès redonné, un an après.
     git("-C", DEPOT, "update-ref", "refs/heads/main", "refs/heads/pret/premiere-version")
     verifier("parcours : sujet suivant, dossier déjà relié", [suivre(RELIER, c)[0] for c in ("sleep 60 && git fetch --prune origin", "git branch -r", "git switch main", "git pull")], [0] * 4)
+    faux_curl("exit 22")
+    verifier("parcours : verrou reposé sous la garde, d'après la copie de l'app", suivre(RELIER, POSER), (0, "Verrou posé"))
+
+    # La personne a mis un classeur dans le dossier : le verrou refuse ; la garde admet sa recette, pas --no-verify.
+    def jouer(commande):
+        return suivre(commande, commande)
+
+    for nom in ("clients.xlsx", "docs/notes.md"):
+        open(f"{poste}/mon-app/{nom}", "w").write("x\n")
+    jouer("git switch -c suite && git add -A && git commit -q -m Suite")
+    code, sortie = jouer("git push -u origin suite")
+    verifier("parcours : classeur refusé par le verrou", (code, "clients.xlsx" in sortie), (1, True))
+    code, sortie = jouer("git push --no-verify -u origin suite")
+    verifier("parcours : --no-verify refusé par la garde, qui dit quoi faire", (code, "un fichier de données n'a pas sa place" in sortie), ("refusée", True))
+    recette = [re.split(r"  +\(", li.strip())[0] for li in jouer("git push -u origin suite")[1].splitlines() if li.startswith("   git ")]
+    verifier("parcours : la recette du verrou passe la garde, puis l'envoi", (len(recette), [jouer(c.replace("<ces fichiers>", "clients.xlsx").replace("<ce qui change>", "Suite"))[0] for c in recette],
+             jouer("git push -u origin suite")[0], git("-C", DEPOT, "ls-tree", "--name-only", "suite", "clients.xlsx", "docs/notes.md")), (4, [0] * 4, 0, ["docs/notes.md"]))
+    git("-C", DEPOT, "branch", "-D", "suite")
     outils = importlib.util.spec_from_file_location("choisir", f"{RACINE}/socle/scripts/choisir.py")
     outils.loader.exec_module(module := sys.modules.setdefault("choisir", importlib.util.module_from_spec(outils)))
     verifier("relier.txt : les outils de chaque technique, comme choisir.py", [s for s, o in module.OUTILS.items() if f"{' et '.join(o)} pour {s}" not in re.sub(r"\s+", " ", RELIER)], [])
     git("-C", DEPOT, "update-ref", "refs/heads/main", git("-C", f"{g}/copie", "rev-parse", "HEAD")[0])
-    for b in ("premiere-version", "pret/premiere-version", "pret/trop-tot"):
+    for b in ("premiere-version", "version-deux", "pret/premiere-version", "pret/trop-tot", "pret/version-deux"):
         git("-C", DEPOT, "branch", "-D", b)
 
     git("-C", f"{g}/copie", "-c", "user.name=x", "-c", "user.email=x@exemple.fr", "commit", "-q", "--allow-empty", "-m", "Travail")

@@ -42,13 +42,13 @@ Pour un commit d'app (SHA exact, jamais un nom de branche), le deployer :
      celle que donnent les réponses de `docs/cadrage.toml`, ou celle déjà en ligne (C03) ;
    - la version (`.squelette/version`) : exactement celle du socle `<socle>` (C02) ; plus ancienne
      que `VERSION_MINIMALE`, elle est dite retirée ; entre les deux, un dev met l'app à jour
-     (`scripts/poser_socle.py --mise-a-jour`, puis `make verrou`) ;
+     (`scripts/poser_socle.py --mise-a-jour`, puis `make verrou` pour une app Python) ;
    - aucun dossier `.github/workflows` dans l'app (C05) ;
    - la zone socle de l'app, octet pour octet, contre celle que pose `<socle>` (S03 de
      socle_check, avec un référentiel produit par `<socle>/scripts/referentiel.py`) : un fichier
      du socle modifié, retiré ou ajouté est refusé ;
    - les variables de `deploy.json` (C04) : noms admis par la source unique du socle,
-     `<socle>/python/.squelette/variables_reservees.toml` (version 1 : motif, noms, préfixes et
+     `<socle>/commun/.squelette/variables_reservees.toml` (version 1 : motif, noms, préfixes et
      sous-chaînes réservés, `*CLIENT_SECRET*` compris), comme S22.
 
    Code 0 : vert, lignes `stack=…`, `version=…`, `nom=…` et `variable=…`. Code 1 :
