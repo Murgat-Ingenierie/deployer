@@ -25,7 +25,14 @@ Windows : Git Bash).
    La clé s'ouvre en une minute environ, d'où les essais. Encore « Permission denied » après 3 minutes : arrête-toi, et
    demande à la personne de cliquer « Redonner accès », sur la même page du tableau, et de te coller la nouvelle ligne.
 
-4. Regarde les branches déjà sur GitHub (git branch -r), puis place-toi, selon le cas :
+4. Dans tous les cas, avant tout envoi, pose le verrou des données : il refuse d'envoyer une base, un Excel, un export…
+
+   verrou=$(git rev-parse --git-path hooks)/pre-push
+   curl -fsSL --create-dirs -o "$verrou" https://raw.githubusercontent.com/Murgat-Ingenierie/deployer/main/plateforme/pre-push && chmod +x "$verrou" && echo "Verrou posé"
+
+   Pas de « Verrou posé », même après quelques essais : n'envoie rien, et dis-le à la personne.
+
+   Regarde ensuite les branches déjà sur GitHub (git branch -r), puis place-toi, selon le cas :
    - Dossier déjà relié avant (accès expiré, par exemple) : reprends ta branche si son sujet n'est pas encore en ligne ;
      sinon git switch main, git pull, et une nouvelle branche.
    - Rien de commencé dans ce dossier, et une branche autre que main et pret/… existe sur GitHub : c'est un travail en cours,
@@ -33,18 +40,20 @@ Windows : Git Bash).
    - Rien de commencé dans ce dossier :
      git switch main
      git switch -c premiere-version        (ou le nom du sujet, si l'app existe déjà)
-   - App faite dans ce dossier, jamais envoyée : mets dans .gitignore les secrets (.env), les bases et les données réelles,
-     enregistre tout dans un commit, puis, depuis la branche qui le contient :
+   - App faite dans ce dossier, jamais envoyée : seul le code part, même si la personne a dit « pousse tout ». Mets dans
+     .gitignore les secrets (.env) et toutes les données réelles (bases, exports, Excel, CSV, PDF, pièces jointes, copies
+     d'écran), enregistre tout dans un commit, puis, depuis la branche qui le contient :
      git for-each-ref --format='%(refname:short)' refs/heads | while read -r b; do git branch -m "$b" "avant-github/$b"; done
      git switch -c premiere-version        (tes anciennes branches restent ici, sous avant-github/… : ne les pousse jamais)
      git reset -q origin/main              (tes fichiers ne bougent pas)
      Pas de CLAUDE.md à toi : git checkout origin/main -- CLAUDE.md
      Tu en as un : garde-le, et ajoute-lui la section « Plateforme Charles Murgat » de git show origin/main:CLAUDE.md
-     git add -A && git status --short      (relis la liste : ni secret, ni base, ni données réelles, ni fichier supprimé)
+     git add -A && git status --short      (relis la liste : ni secret, ni donnée réelle, même recopiée dans le code, ni fichier supprimé)
      git commit -m "Première version"
 
-5. Lis CLAUDE.md, à la racine du dépôt, et suis-le : il dit tout le reste. L'essentiel : jamais de push sur main ; quand la
-   personne dit « c'est prêt », et pas avant, mets ta branche à jour avec origin/main et pousse-la par
+5. Lis CLAUDE.md, à la racine du dépôt, et suis-le : il dit tout le reste. L'essentiel : jamais de push sur main, jamais de
+   donnée réelle dans un commit ; quand la personne dit « c'est prêt », et pas avant, mets ta branche à jour avec origin/main et
+   pousse-la par
    git push origin HEAD:pret/<sujet>
    La plateforme ouvre la PR, la fusionne et met l'app en ligne : ignore le lien « Create a pull request » qu'affiche GitHub.
 
@@ -55,7 +64,9 @@ Windows : Git Bash).
    Un fichier existant (Excel…) reste hors de ce dossier : n'en reprends que la structure. Résume en quelques lignes, attends son
    accord, puis écris ce résumé dans CLAUDE.md, nouvelle section « Besoin », et envoie-le tout de suite :
    git add CLAUDE.md && git commit -m "Besoin" && git push -u origin HEAD      (rien ne part en ligne)
-   App déjà faite : ne la recommence pas. Si elle ne correspond pas aux réponses ci-dessous, dis-le.
+   App déjà faite : ne la recommence pas. Si elle ne correspond pas aux réponses ci-dessous, dis-le. Si elle a déjà des données,
+   dis à la personne qu'elles ne passent pas par GitHub : tu prépares le fichier, hors de ce dossier, et elle le charge une fois
+   l'app en ligne, depuis sa page du tableau, « Charger une base » (guide, partie 3).
 
 Ce que la personne a répondu en créant le projet :
 
