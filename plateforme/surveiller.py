@@ -25,15 +25,26 @@
 # ligne, échec, ou rien au bout de 45 minutes), en message privé du compte « tableau » (route
 # /relais/message du chat, jeton du relais) : le compte GitHub étant partagé, c'est la trace de ce
 # qui part en ligne sans lui.
+#
+# Projets (« Nouveau projet » du tableau, notés « projet » dans deployeurs.json par demandes.py) : pas encore
+# d'app, mais la même règle. La première PR fusionnée met l'app en ligne, une fois par commit ; après un
+# échec, la PR qui corrige la relance.
+#
+# Sans compte GitHub, le Claude d'une app ne peut ni ouvrir ni fusionner une PR : il pousse « pret/<sujet> » avec
+# la clé du dépôt, et le workflow « Fusionner » le fait pour lui, au nom de claude-murgat.
 import base64, datetime, fcntl, glob, http.client, json, os, re, subprocess, sys, time, unicodedata, urllib.error, urllib.request
+from functools import cache
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SECRETS, SUIVI = "/etc/deployer/secrets", "/var/lib/deployer/auto"
+DEPLOYEURS, NOMS = "/var/lib/deployer/deployeurs.json", "/var/lib/deployer/noms"  # projets ; noms déjà publiés (synchro.sh)
 LANCEMENTS = "/var/lib/deployer/lancements"  # <nom>.json : dernière mise en ligne automatique et son issue
+FUSIONS = "/var/lib/deployer/fusions"  # <nom>.json : branches « pret/… » confiées au workflow « Fusionner »
 VERROU = "/run/lock/deployer-surveiller.lock"  # synchro.sh et une demande du tableau en même temps
 API = "https://api.github.com"
 DEPOT_PLATEFORME = "Murgat-Ingenierie/deployer"
 PAGES_MAX = 10  # 1 000 commits d'écart au plus : au-delà, un administrateur regarde
+FUSION_MAX, FUSION_ESSAIS = 10 * 60, 2  # branche « pret/… » toujours là au-delà : fusion relancée, puis le gestionnaire est prévenu
 DELAI_MAX = 45 * 60  # mise en ligne automatique sans issue au-delà : le gestionnaire est prévenu
 RELECTURES, PAUSE = 3, 10  # webhook : le commit de fusion relu jusqu'à 3 fois, 10 s d'écart
 ATTENTE_MAX = 60 * 60  # changements pas déclarés prêts depuis plus longtemps : le gestionnaire est prévenu, une fois
@@ -64,19 +75,24 @@ def lire_json(chemin):
         return {}
 
 
-def tete(depot, jeton):  # dernier commit de la branche principale
+@cache  # une lecture par dépôt et par passage
+def references(depot, jeton):  # {"HEAD": dernier commit de la branche principale, "refs/heads/pret/…": …}, {} si illisible
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_COUNT": "0"}
     if jeton:
         entete = "Authorization: Basic " + base64.b64encode(f"x-access-token:{jeton}".encode()).decode()
         env.update({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.extraHeader", "GIT_CONFIG_VALUE_0": entete})
-    r = subprocess.run(["git", "ls-remote", f"https://github.com/{depot}.git", "HEAD"],
+    r = subprocess.run(["git", "ls-remote", f"https://github.com/{depot}.git", "HEAD", "refs/heads/pret/*"],
                        env=env, capture_output=True, text=True, timeout=30)
-    sortie = r.stdout.split()
-    if not sortie:  # jeton expiré ou sans accès, GitHub injoignable : dit à chaque passage, sinon rien ne le montre
+    refs = {ref: commit for commit, ref in (l.split("\t", 1) for l in r.stdout.splitlines() if "\t" in l)}
+    if not refs:  # jeton expiré ou sans accès, GitHub injoignable : dit à chaque passage, sinon rien ne le montre
         raison = (r.stderr.strip().splitlines() or ["réponse vide"])[-1][:200]
         print(f"{depot} : dernier commit illisible ({raison}) ; nouvelles versions pas suivies"
               + ("" if jeton else " (pas de jeton de lecture)"), flush=True)
-    return sortie[0] if sortie else None
+    return refs
+
+
+def tete(depot, jeton):  # dernier commit de la branche principale
+    return references(depot, jeton).get("HEAD")
 
 
 class SansRedirection(urllib.request.HTTPRedirectHandler):  # le jeton ne suit pas une redirection
@@ -186,9 +202,9 @@ def prevenir(email, texte, lien=None):  # message privé dans le chat, du compte
     return False
 
 
-def lien_tableau(nom):
+def lien_tableau(nom, page=None):  # page de l'app, ou une autre tant qu'elle n'en a pas
     domaine = lire_env(f"{RACINE}/plateforme/config.env").get("DOMAINE_INTERNE")
-    return f"https://tableau.{domaine}/#/apps/{nom}" if domaine else None
+    return f"https://tableau.{domaine}/#/{page or f'apps/{nom}'}" if domaine else None
 
 
 def titres(prs):  # « Titre 1 », « Titre 2 » : ce qui part en ligne, dit avec les mots de la PR
@@ -242,7 +258,7 @@ def lancer_auto(fiche, commit, verif, jeton_actions, apps):
     if code != 204:
         return print(f"{nom} : mise en ligne automatique refusée par GitHub ({code or 'injoignable'}), réessayée au passage suivant", flush=True)
     ecrire(chemin, {"commit": commit, "depot": depot, "avant": fiche.get("commit"), "quand": time.time(), "prs": verif.get("prs") or []})
-    print(f"{nom} : {commit[:12]} prête (PR {', '.join('#' + str(p['numero']) for p in verif.get('prs') or [])}), "
+    print(f"{nom} : {commit[:12]} prête (PR {', '.join('#' + str(p['numero']) for p in verif.get('prs') or []) or 'fusionnée'}), "
           "mise en ligne automatique lancée", flush=True)
 
 
@@ -295,19 +311,31 @@ def suivre_lancement(fiche, jeton_actions, apps):
     en_ligne, pause = fiche.get("commit"), fiche.get("active") is False
     # Publiée = sa fiche est au catalogue : la VM a remplacé l'ancien conteneur, ou va le faire.
     publiee = isinstance(en_ligne, str) and en_ligne != lancement.get("avant")
+    premiere, lien = lancement.get("avant") is None, lien_tableau(nom)
     image, etat_conteneur = conteneur(nom)
     if publiee and (pause or (image == f"local/{nom}:{en_ligne[:12]}" and etat_conteneur == "running" and repond(nom))):
         fin, texte = "en ligne", f"Nouvelle version de {nom} en ligne" + (f", avec {titres(lancement.get('prs'))}" if titres(lancement.get("prs")) else "") \
             + ". Elle est partie automatiquement après la fusion de la PR." + (" L'app reste en pause." if pause else "")
+        if premiere:
+            texte = f"{nom} est en ligne. Pour choisir qui peut l'ouvrir : sa page du tableau, « Gérer »."
     elif echec_github(lancement, jeton_actions):
         # Publiée, la version a quitté GitHub : c'est le serveur qui a échoué. synchro.sh ne retire
         # l'ancien conteneur qu'une fois la nouvelle image construite et sa base lancée.
-        if not publiee:
+        if not publiee and premiere:  # pas encore d'app, donc pas de page : la liste des déploiements dit la raison
+            texte = (f"La première mise en ligne de {nom} a échoué. Il suffit de dire à Claude, dans la conversation où l'app est faite : "
+                     "« La mise en ligne a échoué, regarde pourquoi et corrige par une PR. » La fusion de cette PR la relance.")
+            lien = lien_tableau(nom, "deployer")
+        elif not publiee:
             texte = (f"La mise en ligne automatique de {nom} a échoué : l'ancienne version reste en ligne. "
                      f"Les administrateurs sont prévenus ; {apres_echec(nom, lancement)}")
         elif image == f"local/{nom}:{en_ligne[:12]}":
             # (pas d'alerte aux administrateurs ici : le serveur n'a rien vu d'anormal)
-            texte = f"La nouvelle version de {nom} a été installée, mais elle ne répond pas : l'app est peut-être hors service. Prévenir un administrateur."
+            app = apps.get(nom) or {}
+            manquent = [v["nom"] for v in app.get("variables") or [] if v.get("obligatoire") and v["nom"] not in (app.get("renseignees") or [])]
+            texte = (f"{nom} est installée, mais il lui manque : {', '.join(manquent)}. À renseigner dans sa page du tableau, "
+                     "« Clés et réglages » : elle redémarre ensuite toute seule."
+                     if manquent else
+                     f"La nouvelle version de {nom} a été installée, mais elle ne répond pas : l'app est peut-être hors service. Prévenir un administrateur.")
         elif image:
             texte = f"La nouvelle version de {nom} n'a pas pu être installée sur le serveur : l'ancienne version reste en ligne. Les administrateurs sont prévenus."
         else:
@@ -317,12 +345,16 @@ def suivre_lancement(fiche, jeton_actions, apps):
         fin, texte = "sans issue", (f"La nouvelle version de {nom} n'est toujours pas en service au bout de 45 minutes. "
                                     "Voir le tableau de bord, ou prévenir un administrateur."
                                     if publiee else
+                                    f"La première mise en ligne de {nom} n'a pas abouti en 45 minutes : prévenir un administrateur."
+                                    if premiere else
                                     f"La mise en ligne automatique de {nom} n'a pas abouti en 45 minutes : l'ancienne version "
                                     "est peut-être encore en ligne. Voir le tableau de bord, ou prévenir un administrateur.")
     else:
         return
+    if premiere and nom not in apps:
+        return  # publiée à l'instant : etat.json, refait chaque minute, dira qui la gère
     gestionnaire = (apps.get(nom) or {}).get("gestionnaire")
-    livre = prevenir(gestionnaire, texte, lien_tableau(nom))
+    livre = prevenir(gestionnaire, texte, lien)
     if not livre and fin == "en ligne" and titres(lancement.get("prs")):  # un titre de PR refusé par le chat (adresse…)
         livre = prevenir(gestionnaire, f"Nouvelle version de {nom} en ligne, partie automatiquement après la fusion de la PR.", lien_tableau(nom))
     ecrire(chemin, {**lancement, "fin": fin, "fini": time.time(), "prevenu": gestionnaire if livre else None})
@@ -399,6 +431,76 @@ def suivre(fiche, jeton, jeton_actions=None, apps=None, insister=False):
         signaler_attente(fiche, suivi, note, apps)
 
 
+def fusionner(fiche, jeton, jeton_actions, apps):
+    """Branches « pret/<sujet> » du dépôt : confiées au workflow « Fusionner », FUSION_ESSAIS fois par commit au plus
+    (GitHub en panne, jeton pas encore posé). Une branche qui reste (conflit avec la branche principale, souvent) ou au
+    nom refusé est dite une fois au gestionnaire (chat injoignable : réessayé, 3 fois au plus)."""
+    nom, refs = fiche["nom"], references(fiche["depot"], jeton)
+    if not refs or not jeton_actions:
+        return
+    chemin, notes = f"{FUSIONS}/{nom}.json", {}
+    deja = lire_json(chemin)
+    for ref, commit in refs.items():
+        if not ref.startswith("refs/heads/pret/"):
+            continue
+        branche = ref.removeprefix("refs/heads/")
+        note = deja.get(branche) or {}
+        if note.get("commit") != commit:
+            note = {"commit": commit}
+        notes[branche] = note
+        permis = re.fullmatch(r"pret/[A-Za-z0-9._/-]{1,100}", branche)
+        if permis and time.time() - note.get("quand", 0) <= FUSION_MAX:
+            continue
+        essais = note.get("essais", 0)
+        if permis and essais < FUSION_ESSAIS:
+            code, _ = api(f"/repos/{DEPOT_PLATEFORME}/actions/workflows/fusionner.yml/dispatches", jeton_actions,
+                          {"ref": "main", "inputs": {"depot": fiche["depot"], "branche": branche, "commit": commit}})
+            if code == 204:
+                notes[branche] = {**note, "essais": essais + 1, "quand": time.time()}
+                print(f"{nom} : {branche} prête, fusion lancée{' de nouveau' if essais else ''}", flush=True)
+            else:
+                print(f"{nom} : fusion de {branche} refusée par GitHub ({code or 'injoignable'}), réessayée au passage suivant", flush=True)
+        elif not note.get("prevenu"):
+            gestionnaire = (apps.get(nom) or {}).get("gestionnaire")
+            phrase = (f"La branche {branche} n'a pas été fusionnée : mets-la à jour avec main (ajoute un commit vide s'il n'y a rien à reprendre) et renvoie-la."
+                      if permis else f"Le nom de la branche {branche} est refusé : renvoie-la sous un nom sans accent ni signe spécial, et supprime l'ancienne.")
+            envois = note.get("envois", 0) + 1
+            livre = prevenir(gestionnaire, f"Les derniers changements de {nom} n'ont pas pu être pris. Il suffit de dire à Claude, dans la "
+                             f"conversation où l'app est faite : « {phrase} »", lien_tableau(nom) if fiche.get("commit") else lien_tableau(nom, "projet"))
+            notes[branche] = {**note, "envois": envois, "prevenu": livre or not gestionnaire or envois >= 3}
+            print(f"{nom} : {branche} pas fusionnée, {gestionnaire if livre else 'personne'} prévenu", flush=True)
+    if notes != deja:
+        ecrire(chemin, notes)
+
+
+def projets():  # nom -> e-mail de qui l'a créé, tant que l'app n'a jamais été publiée (même règle qu'etat.py)
+    return {d.split("/", 1)[1]: q["email"] for d, q in lire_json(DEPLOYEURS).items()
+            if isinstance(q, dict) and q.get("projet") and re.fullmatch(r"claude-murgat/[a-z0-9][a-z0-9-]{0,40}", d)
+            and not any(os.path.exists(c) for c in (f"{RACINE}/catalogue/{d.split('/', 1)[1]}.json", f"{NOMS}/{d.split('/', 1)[1]}"))}
+
+
+def suivre_projet(nom, jeton, jeton_actions, apps, insister=False):
+    """Projet jamais publié : sa première PR fusionnée met l'app en ligne, comme toute version prête. Une app
+    poussée sans PR est signalée comme les autres (le commit de départ du dépôt, seul, n'en est pas une)."""
+    fiche, suivi = {"nom": nom, "depot": f"claude-murgat/{nom}"}, f"{SUIVI}/{nom}.json"
+    commit = tete(fiche["depot"], jeton)
+    if commit and lire_json(f"{LANCEMENTS}/{nom}.json").get("commit") != commit:
+        for essai in range(RELECTURES if insister else 1):
+            if essai:
+                attendre()
+            if issu_de_pr(fiche["depot"], commit, jeton):
+                lancer_auto(fiche, commit, {}, jeton_actions, apps)
+                break
+        else:
+            note = lire_json(suivi)
+            if note.get("commit") != commit and (api(f"/repos/{fiche['depot']}/commits/{commit}", jeton)[1] or {}).get("parents"):
+                note = {"attente_depuis": time.time(), **note, "commit": commit, "quand": time.time(), "valide": False}
+                ecrire(suivi, note)
+            if not insister and note.get("commit") == commit:
+                signaler_attente(fiche, suivi, note, apps)
+    suivre_lancement(fiche, jeton_actions, apps)
+
+
 def signaler_attente(fiche, chemin, note, apps):
     """Changements pas déclarés prêts depuis plus d'ATTENTE_MAX (le Claude de l'app a poussé sans PR,
     souvent parce que son CLAUDE.md date d'avant la règle) : rien ne part, et seul le tableau le montre.
@@ -419,7 +521,7 @@ def signaler_attente(fiche, chemin, note, apps):
              f"« {PHRASE_PRET} » "
              + ("Ils sont alors enregistrés tout seuls (l'app reste en pause)." if fiche.get("active") is False
                 else "Ils partent alors en ligne tout seuls.") + " Sinon, rien à faire.")
-    livre = prevenir(gestionnaire, texte, lien_tableau(nom))
+    livre = prevenir(gestionnaire, texte, lien_tableau(nom) if fiche.get("commit") else lien_tableau(nom, "projet"))
     essais = (note.get("attente_essais") or 0) + 1
     fini = livre or not gestionnaire or essais >= 3
     ecrire(chemin, {**note, "attente_depuis": depuis, **({"attente_prevenue": time.time()} if fini else {"attente_essais": essais})})
@@ -431,6 +533,7 @@ def signaler_attente(fiche, chemin, note, apps):
 def main(noms=()):
     os.makedirs(SUIVI, mode=0o755, exist_ok=True)
     os.makedirs(LANCEMENTS, mode=0o755, exist_ok=True)
+    os.makedirs(FUSIONS, mode=0o755, exist_ok=True)
     jeton = lire_jeton()
     jeton_actions = lire_env(f"{SECRETS}/tableau.env").get("GITHUB_TOKEN")  # Actions en écriture sur la plateforme
     apps = {a.get("nom"): a for a in lire_json("/var/lib/deployer/etat/etat.json").get("apps") or [] if isinstance(a, dict)}
@@ -444,8 +547,19 @@ def main(noms=()):
                 suivre(fiche, jeton, jeton_actions, apps, insister=bool(noms))
                 if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", fiche.get("nom") or ""):
                     suivre_lancement(fiche, jeton_actions, apps)
+                    if str(fiche.get("depot") or "").startswith("claude-murgat/"):
+                        fusionner(fiche, jeton, jeton_actions, apps)
             except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
                 print(f"{os.path.basename(chemin)} : nouvelle version illisible ({e})", flush=True)
+        for nom, email in projets().items():
+            if noms and nom not in noms:
+                continue
+            try:
+                createur = {nom: {"gestionnaire": email}}
+                fusionner({"nom": nom, "depot": f"claude-murgat/{nom}"}, jeton, jeton_actions, createur)
+                suivre_projet(nom, jeton, jeton_actions, createur, insister=bool(noms))
+            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
+                print(f"projet {nom} : illisible ({e})", flush=True)
 
 
 if __name__ == "__main__":

@@ -120,6 +120,8 @@ jobs:
           # Ligne « Mise à jour : une branche et une PR par sujet » du CLAUDE.md, posée mot pour mot
           # sans dépendre de Claude : sans elle, le Claude de l'app pousse sur main et rien ne part.
           python3 -I plateforme/consigne_claude_md.py "$APP/CLAUDE.md" CONSIGNE.md >>"$GITHUB_STEP_SUMMARY" || true
+          # deploy.json illisible : verifier.sh le dit à l'étape suivante.
+          python3 -I plateforme/nom_du_depot.py "$APP/deploy.json" "$DEPOT" >>"$GITHUB_STEP_SUMMARY" || true
 
       - name: Vérification indépendante
         run: |
@@ -128,7 +130,10 @@ jobs:
           set -o pipefail # sans lui, le code de sortie serait celui de tee et un échec passerait
           if ! ./verifier.sh "$APP" 2>&1 | tee "$RUNNER_TEMP/verif.txt"; then
             raison=$(tail -n 1 "$RUNNER_TEMP/verif.txt")
-            echo "::error::${raison//%/%25}"
+            # Avec la fin du journal : sans compte GitHub, le Claude de l'app ne peut lire que cette annotation.
+            detail="$raison"$'\n\n'"$(tail -n 20 "$RUNNER_TEMP/verif.txt" | cut -c1-180 | iconv -c -f utf-8 -t utf-8 || true)"
+            detail=${detail//%/%25}
+            echo "::error::${detail//$'\n'/%0A}"
             echo "## Échec de la vérification : $raison" >>"$GITHUB_STEP_SUMMARY"
             exit 1
           fi

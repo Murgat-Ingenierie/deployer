@@ -7,9 +7,12 @@
 # comptes DEPOTS_OUVERTS (claude-murgat) ; elle se gère (mise à jour, pause, suppression, réglages,
 # base, qui peut l'ouvrir) par son gestionnaire (qui l'a déployée depuis le tableau quand elle était
 # nouvelle, ou désigné par un administrateur) et par les administrateurs.
+# Tout compte Keycloak crée aussi un projet (POST /projet) : le workflow « Nouveau projet » crée son dépôt privé
+# sous claude-murgat, puis la personne donne à son Claude un lien à usage unique (/claude/…, sans Keycloak), par
+# lequel il obtient l'accès à ce seul dépôt. La première PR fusionnée publie l'app sans autre clic (surveiller.py).
 # Pour une app réservée à quelques comptes, Traefik lui demande avant chaque requête si le compte est
 # dans la liste (GET /autoriser) ; aux autres, il montre à qui demander l'accès.
-import datetime, hashlib, hmac, html, json, os, re, shutil, string, time, urllib.error, urllib.parse, urllib.request, uuid
+import datetime, hashlib, hmac, html, json, os, re, secrets, shutil, string, threading, time, urllib.error, urllib.parse, urllib.request, uuid
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 ETAT = "/etat/etat.json"
@@ -30,6 +33,12 @@ DOMAINE = os.environ.get("DOMAINE", "")  # tableau.<DOMAINE> : liens de la page 
 # pour choisir qui peut ouvrir une app. Relue au plus une fois par minute.
 ANNUAIRE = {k: os.environ.get(k, "") for k in ("KEYCLOAK_URL", "KEYCLOAK_REALM", "KEYCLOAK_CLIENT_ID", "KEYCLOAK_CLIENT_SECRET")}
 COMPTES = [0.0, []]  # relevé : heure, liste
+PROJET = re.compile(r"(?!(?:auth|relue|tableau)$)[a-z][a-z0-9-]{0,39}[a-z0-9]")  # mêmes règles que nouveau-projet.yml
+PAUSE_PROJET = 5  # secondes entre deux relectures de la création d'un projet
+CLE = re.compile(r"ssh-ed25519 [A-Za-z0-9+/]{68}")
+PROJETS_LANCES, PROJETS_CREES = {}, set()  # dépôt -> e-mail : créations lancées d'ici, et celles réussies, le temps qu'etat.py les relève
+# Liens donnés à un Claude : code -> {nom, fin}. En mémoire : tableau relancé, la personne en redemande un.
+LIENS, VERROU_LIENS, DUREE_LIEN = {}, threading.Lock(), 3600
 EMAIL = re.compile(r"[a-z0-9._+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+")  # même règle que demandes.py
 # Étapes du workflow « Déployer une app », dans l'ordre : la page les suit en direct (GET /suivi).
 ETAPES = ["Récupérer l'app", "Chercher des secrets dans le code", "Claude prépare l'app",
@@ -96,16 +105,22 @@ def signature_valide(secret, corps, signature):  # X-Hub-Signature-256 : HMAC-SH
     return hmac.compare_digest(attendu.encode(), signature.encode())
 
 
-def depot_fusionne(evenement, charge):
-    """Dépôt dont une PR vient d'être fusionnée dans la branche principale, d'après un webhook signé ;
-    sinon None. Ce n'est qu'un signal : surveiller.py revérifie tout sur GitHub avec son propre jeton."""
-    if evenement != "pull_request" or not isinstance(charge, dict) or charge.get("action") != "closed":
+def depot_a_verifier(evenement, charge):
+    """Dépôt dont une PR vient d'être fusionnée dans la branche principale, ou dont une branche « pret/… » vient
+    d'être poussée, d'après un webhook signé ; sinon None. Ce n'est qu'un signal : surveiller.py revérifie tout
+    sur GitHub avec son propre jeton."""
+    depot = charge.get("repository") if isinstance(charge, dict) else None
+    if not isinstance(depot, dict):
         return None
-    pr, depot = charge.get("pull_request"), charge.get("repository")
-    if not isinstance(pr, dict) or not isinstance(depot, dict) or pr.get("merged") is not True:
-        return None
-    if not isinstance(pr.get("base"), dict) or pr["base"].get("ref") != depot.get("default_branch"):
-        return None
+    if evenement == "push":
+        if not str(charge.get("ref")).startswith("refs/heads/pret/") or charge.get("deleted") is True:
+            return None
+    else:
+        pr = charge.get("pull_request")
+        if evenement != "pull_request" or charge.get("action") != "closed" or not isinstance(pr, dict) or pr.get("merged") is not True:
+            return None
+        if not isinstance(pr.get("base"), dict) or pr["base"].get("ref") != depot.get("default_branch"):
+            return None
     nom = depot.get("full_name")
     return nom if isinstance(nom, str) and re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", nom) else None
 
@@ -203,11 +218,11 @@ def raison_exacte(job):  # première erreur posée par le workflow (::error::) d
                  if "##[error]" in l and "Process completed with exit code" not in l), "")
 
 
-def suivre(depot, depuis):
-    """Où en est le déploiement de « depot » lancé vers « depuis » : étapes, issue, raison d'un échec."""
+def suivre(titre, depuis, workflow="deployer.yml"):
+    """Où en est le passage de ce workflow, de ce titre, lancé vers « depuis » : étapes, issue, raison d'un échec."""
     apres = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(depuis - 120))
-    runs = github(f"actions/workflows/deployer.yml/runs?event=workflow_dispatch&per_page=20&created=%3E%3D{apres}")["workflow_runs"]
-    run = next((r for r in runs if r.get("display_title") == f"Déployer {depot}"), None)  # le plus récent
+    runs = github(f"actions/workflows/{workflow}/runs?event=workflow_dispatch&per_page=20&created=%3E%3D{apres}")["workflow_runs"]
+    run = next((r for r in runs if r.get("display_title") == titre), None)  # le plus récent
     if not run:
         return {"statut": "en-attente", "etapes": []}
     jobs = github(f"actions/runs/{run['id']}/jobs")["jobs"]
@@ -243,13 +258,17 @@ class Tableau(SimpleHTTPRequestHandler):
         return self.admin() or bool(moi) and any(a.get("gestionnaire") == moi for a in ([app] if app else lire_etat()["apps"]))
 
     def json(self, code, corps):
-        data = json.dumps(corps, ensure_ascii=False).encode()
+        return self.envoyer(code, "application/json", json.dumps(corps, ensure_ascii=False))
+
+    def envoyer(self, code, type_mime, texte):
+        data = texte.encode()
         self.send_response(code)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Type", f"{type_mime}; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+        return True  # « if erreur := self.lancer(…) » : une réponse est déjà partie
 
     def sante(self):
         """Pour un superviseur (healthchecker) : 200 si l'app, ou toutes, sont en ligne ou en pause, 503 en
@@ -292,13 +311,8 @@ class Tableau(SimpleHTTPRequestHandler):
         demande = (f"Pour y avoir accès, demande-le à <strong>{h(gest)}</strong>, qui gère cette app." if gest
                    else "Pour y avoir accès, demande-le à un administrateur du tableau de bord.")
         page = REFUS.substitute(nom=h(nom), moi=h(moi or "ce compte"), demande=demande,
-                                tableau=h(f"https://tableau.{DOMAINE}/")).encode()
-        self.send_response(403)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(page)))
-        self.end_headers()
-        self.wfile.write(page)
+                                tableau=h(f"https://tableau.{DOMAINE}/"))
+        return self.envoyer(403, "text/html", page)
 
     def do_GET(self):
         if self.path.startswith("/autoriser?"):
@@ -307,6 +321,8 @@ class Tableau(SimpleHTTPRequestHandler):
             return self.json(200, {"ok": True})
         if urllib.parse.urlsplit(self.path).path.rstrip("/") == "/api/sante" or self.path.startswith("/api/sante/"):
             return self.sante()
+        if self.path.startswith("/claude/"):  # le Claude d'une personne, sans Keycloak : code du lien vérifié (relier())
+            return self.relier()
         if self.path == "/jeton-sante":  # derrière Keycloak, comme le reste du tableau
             if not self.admin():
                 return self.json(403, {"erreur": "réservé aux administrateurs du tableau de bord"})
@@ -322,6 +338,8 @@ class Tableau(SimpleHTTPRequestHandler):
             etat = lire_etat()
             if not self.admin():
                 etat.pop("depots_retires", None)
+            etat.pop("noms_pris", None)
+            etat["projets"] = sorted(d for d, e in (etat.get("projets") or {}).items() if e == self.email())  # les siens
             for a in etat.get("apps", []):
                 a["peut_gerer"], a["restreinte"] = self.gere(a), bool(a.get("acces"))
                 a["peut_ouvrir"] = not a["restreinte"] or self.email() in a["acces"]
@@ -329,6 +347,8 @@ class Tableau(SimpleHTTPRequestHandler):
                     a.pop("acces", None)  # la liste des comptes : pour qui gère l'app seulement
                     if isinstance(a.get("nouvelle_version"), dict):  # titres des PR et commits : idem
                         a["nouvelle_version"] = {k: v for k, v in a["nouvelle_version"].items() if k in ("commit", "quand", "valide", "en_attente", "auto")}
+            miens = {a["nom"] for a in etat.get("apps", []) if a["peut_gerer"]} | {d.split("/", 1)[1] for d in etat["projets"]}
+            etat["relies"] = {n: quand for n, quand in (etat.get("relies") or {}).items() if n in miens}
             return self.json(200, {**etat, "moi": moi})
         if self.path == "/comptes":  # comptes Keycloak, pour choisir qui ouvre une app
             if not self.gere():
@@ -398,27 +418,30 @@ class Tableau(SimpleHTTPRequestHandler):
         print(f"{self.email()} charge {nom_fichier} ({taille} octets) dans la base {moteur} de {nom}", flush=True)
         return self.json(202, {"ok": True})
 
-    def suivi(self):  # déploiement lancé depuis la page, suivi en direct
+    def suivi(self):  # déploiement ou création de projet lancés depuis la page, suivis en direct
         if not self.email():
             return self.json(403, {"erreur": "connexion Keycloak requise"})
         q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
-        depot, depuis = q.get("depot", [""])[0], q.get("depuis", [""])[0]
-        if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*", depot) or not depuis.isdigit() \
+        depot, projet, depuis = q.get("depot", [""])[0], q.get("projet", [""])[0], q.get("depuis", [""])[0]
+        if not (re.fullmatch(r"[a-z][a-z0-9-]{1,40} [0-9a-f]{12}", projet) if projet else re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*", depot)) or not depuis.isdigit() \
                 or not 0 <= time.time() - int(depuis) < 7200:
             return self.json(400, {"erreur": "suivi invalide"})
         if not JETON:
             return self.json(503, {"erreur": "le tableau n'est pas encore relié à GitHub (jeton à poser)"})
-        cle = (depot, int(depuis))
+        cle = (projet or depot, int(depuis))
         if (deja := SUIVIS.get(cle)) and time.time() - deja[0] < 3:
             return self.json(200, deja[1])
         try:
-            reponse = suivre(depot, int(depuis))
+            reponse = (suivre(f"Nouveau projet {projet}", int(depuis), "nouveau-projet.yml") if projet
+                       else suivre(f"Déployer {depot}", int(depuis)))
         except (OSError, ValueError, KeyError) as e:
-            print(f"suivi de {depot} impossible : {e}", flush=True)
+            print(f"suivi de {projet or depot} impossible : {e}", flush=True)
             return self.json(502, {"erreur": "GitHub injoignable"})
         for vieux in [k for k, (quand, _) in SUIVIS.items() if time.time() - quand > 7200]:
             SUIVIS.pop(vieux, None)
         SUIVIS[cle] = (time.time(), reponse)
+        if projet and reponse.get("conclusion") == "success":
+            PROJETS_CREES.add(f"claude-murgat/{projet.split()[0]}")
         return self.json(200, reponse)
 
     def end_headers(self):
@@ -451,8 +474,8 @@ class Tableau(SimpleHTTPRequestHandler):
         return None
 
     def github(self):
-        """Webhook de la GitHub App : une PR fusionnée dans la branche principale d'une app publiée fait
-        vérifier sa nouvelle version tout de suite (demandes.py lance surveiller.py), qui part alors en
+        """Webhook de la GitHub App : une PR fusionnée dans la branche principale d'une app publiée, ou
+        d'un projet, ou une branche « pret/… » poussée, fait vérifier sa nouvelle version tout de suite (demandes.py lance surveiller.py), qui part alors en
         ligne si elle est prête. Rien d'autre n'est cru du message, signé par GitHub."""
         try:
             longueur = int(self.headers.get("Content-Length") or 0)
@@ -469,15 +492,18 @@ class Tableau(SimpleHTTPRequestHandler):
         if evenement == "ping":
             return self.json(200, {"ok": True})
         try:
-            depot = depot_fusionne(evenement, json.loads(corps))
+            depot = depot_a_verifier(evenement, json.loads(corps))
         except ValueError:
             return self.json(400, {"erreur": "message illisible"})
         if not depot:
             return self.json(202, {"ok": True, "suite": "rien à faire"})
         try:
-            app = next((a for a in lire_etat()["apps"] if (a.get("depot") or "").lower() == depot.lower()), None)
+            etat = lire_etat()
+            app = next((a for a in etat["apps"] if (a.get("depot") or "").lower() == depot.lower()), None)
         except (OSError, ValueError, KeyError, TypeError):
             return self.json(503, {"erreur": "état des apps indisponible"})
+        if not app and depot.lower() in (etat.get("projets") or {}):  # « Nouveau projet » : sa première mise en ligne
+            app = {"nom": depot.lower().split("/", 1)[1]}
         if not app:
             return self.json(202, {"ok": True, "suite": "pas une app publiée"})
         try:
@@ -485,13 +511,15 @@ class Tableau(SimpleHTTPRequestHandler):
         except OSError as e:
             print(f"vérification de {app['nom']} non demandée : {e}", flush=True)
             return self.json(500, {"erreur": "demande non enregistrée"})
-        print(f"GitHub : PR fusionnée sur {depot}, vérification de {app['nom']} demandée", flush=True)
+        print(f"GitHub : du nouveau sur {depot}, vérification de {app['nom']} demandée", flush=True)
         return self.json(202, {"ok": True, "suite": f"vérification de {app['nom']}"})
 
     def do_POST(self):
         if self.path == "/github":  # GitHub, sans Keycloak : signature vérifiée (github())
             return self.github()
-        if self.path not in ("/action", "/secret", "/acces", "/deployer") and not self.path.startswith("/importer?"):
+        if self.path.startswith("/claude/"):
+            return self.relier(envoi=True)
+        if self.path not in ("/action", "/secret", "/acces", "/deployer", "/projet") and not self.path.startswith("/importer?"):
             return self.json(404, {"erreur": "introuvable"})
         # Une page d'un autre site ne peut ni poser cet en-tête sans pré-vérification CORS (jamais
         # acceptée ici) ni se faire passer pour la même origine.
@@ -504,10 +532,10 @@ class Tableau(SimpleHTTPRequestHandler):
             assert isinstance(demande, dict)
         except (ValueError, TypeError, AssertionError):
             return self.json(400, {"erreur": "demande illisible"})
-        if self.path == "/deployer":  # tout compte Keycloak, puis selon le dépôt (deployer())
+        if self.path in ("/deployer", "/projet"):  # tout compte Keycloak, puis selon le dépôt
             if not self.email():
                 return self.json(403, {"erreur": "connexion Keycloak requise"})
-            return self.deployer(demande)
+            return self.deployer(demande) if self.path == "/deployer" else self.projet(demande)
         nom = demande.get("nom")
         app = trouver(nom) if isinstance(nom, str) else None
         if not app:
@@ -555,6 +583,8 @@ class Tableau(SimpleHTTPRequestHandler):
             # Dépôt d'une app supprimée : ses données sont gardées sur le serveur, la republier les rouvrirait.
             if depot.lower() in {d.lower() for d in etat.get("depots_retires") or []}:
                 return self.json(403, {"erreur": "ce dépôt est celui d'une app supprimée, dont les données sont gardées : seul un administrateur du tableau la republie"})
+            if (etat.get("projets") or {}).get(depot.lower(), self.email()) != self.email():
+                return self.json(403, {"erreur": "ce projet est celui d'un autre compte : il part en ligne tout seul quand il est prêt"})
             if depot.split("/", 1)[0].lower() not in DEPOTS_OUVERTS:
                 return self.json(403, {"erreur": f"seuls les dépôts de {', '.join(sorted(DEPOTS_OUVERTS))} se publient depuis le tableau ; pour un autre, voir un administrateur"})
         if app:
@@ -576,6 +606,99 @@ class Tableau(SimpleHTTPRequestHandler):
             except OSError as e:
                 print(f"gestionnaire de {depot} non enregistré : {e}", flush=True)
         return self.json(202, {"ok": True, "depot": depot, "depuis": int(time.time())})
+
+    def a_moi(self, etat, nom):  # projet que la personne a créé, ou app publiée (du nom de son dépôt) qu'elle gère
+        # Gestionnaire désigné seulement : « Déployer » le dépôt d'un autre ne doit pas en ouvrir le code.
+        depot = f"claude-murgat/{nom}"
+        app = next((a for a in etat["apps"] if a["nom"] == nom and (a.get("depot") or "").lower() == depot), None)
+        if app:
+            return self.admin() or app.get("designe") is True and self.gere(app)
+        cree = depot in PROJETS_CREES and nom not in etat["noms_pris"]  # pas l'app publiée puis supprimée depuis
+        return (etat["projets"].get(depot) or cree and PROJETS_LANCES.get(depot)) == self.email()
+
+    def projet(self, demande):
+        """Nouveau projet : le workflow crée le dépôt privé claude-murgat/<nom> ; il n'est à la personne qu'une fois
+        créé (noter_projet). Pour un projet créé ou une app qu'elle gère : un lien qui y relie son Claude (relier())."""
+        nom = demande.get("nom")
+        if not isinstance(nom, str) or not PROJET.fullmatch(nom):
+            return self.json(400, {"erreur": "nom invalide : minuscules, chiffres et tirets, une lettre au début, 41 caractères au plus"})
+        etat, depot = lire_etat(), f"claude-murgat/{nom}"
+        age = age_etat(etat)
+        if age is None or age > 180 or etat.get("projets") is None or etat.get("noms_pris") is None:  # rien à l'aveugle
+            return self.json(503, {"erreur": "état des apps indisponible sur le serveur : réessayer dans une minute"})
+        if self.a_moi(etat, nom):
+            code, maintenant = secrets.token_urlsafe(24), time.time()
+            with VERROU_LIENS:  # un seul lien en cours par projet
+                for vieux in [c for c, l in LIENS.items() if l["nom"] == nom or l["fin"] < maintenant]:
+                    del LIENS[vieux]
+                LIENS[code] = {"nom": nom, "fin": maintenant + DUREE_LIEN}
+            print(f"{self.email()} demande un lien pour relier un Claude à {nom}", flush=True)
+            return self.json(200, {"ok": True, "nom": nom, "lien": f"https://tableau.{DOMAINE}/claude/{nom}/{code}"})
+        # Un dépôt qui existe sans être une app ni un projet : le workflow le voit à l'instant même, et refuse.
+        pris, deja = nom in {*etat["noms_pris"], *(a["nom"] for a in etat["apps"])}, depot in PROJETS_LANCES
+        # Réservé avant d'appeler GitHub : deux personnes au même instant n'auront pas le même nom.
+        if pris or (etat["projets"].get(depot) or PROJETS_LANCES.setdefault(depot, self.email())) != self.email():
+            return self.json(409, {"erreur": f"« {nom} » est déjà pris : choisir un autre nom"})
+        reference, depuis = uuid.uuid4().hex[:12], int(time.time())
+        if erreur := self.lancer("nouveau-projet.yml", {"nom": nom, "reference": reference}):
+            if not deja:
+                PROJETS_LANCES.pop(depot, None)
+            return erreur
+        print(f"{self.email()} crée le projet {nom}", flush=True)
+        threading.Thread(target=self.noter_projet, args=(nom, self.email(), reference, depuis), daemon=True).start()
+        return self.json(202, {"ok": True, "nom": nom, "suivi": f"{nom} {reference}", "depuis": depuis})
+
+    def relier(self, envoi=False):
+        """Lien collé à un Claude, sans Keycloak : son code fait foi. GET : la marche à suivre (relier.txt). POST : la
+        clé publique qu'il vient de créer, posée sur le dépôt par le workflow « Clés » ; le lien ne sert alors plus."""
+        nom, _, code = self.path.removeprefix("/claude/").partition("/")
+        with VERROU_LIENS:
+            lien = LIENS.get(code)
+        if not lien or lien["nom"] != nom or lien["fin"] < time.time():
+            return self.envoyer(410, "text/plain", "Lien expiré ou déjà utilisé. Demande à la personne d'ouvrir "
+                                f"https://tableau.{DOMAINE}/#/projet, de cliquer « Redonner accès » (« Donner accès » la première fois), et de te coller la nouvelle ligne.\n")
+        if not envoi:
+            with open(os.path.join(self.directory, "relier.txt"), encoding="utf-8") as f:
+                return self.envoyer(200, "text/plain", f.read().replace("{{NOM}}", nom).replace("{{LIEN}}", f"https://tableau.{DOMAINE}{self.path}"))
+        longueur = self.headers.get("Content-Length") or ""
+        corps = self.rfile.read(min(int(longueur), 1024)) if longueur.isdecimal() else b""
+        cle = " ".join(corps.decode("ascii", "replace").split()[:2])
+        if not CLE.fullmatch(cle):
+            return self.envoyer(400, "text/plain", "Clé refusée : envoie le fichier .pub d'une clé ed25519. Le lien reste valable.\n")
+        with VERROU_LIENS:
+            lien = LIENS.pop(code, None)
+        if not lien:  # deux envois en même temps
+            return self.envoyer(410, "text/plain", "Lien déjà utilisé.\n")
+        reference, depuis = uuid.uuid4().hex[:12], int(time.time())
+        if erreur := self.lancer("cles.yml", {"nom": nom, "cle": cle, "reference": reference}):
+            LIENS[code] = lien
+            return erreur
+        print(f"un Claude se relie à {nom}", flush=True)
+        # Clé posée : sa date, pour que la page dise quand l'accès a expiré.
+        threading.Thread(target=self.noter, args=(f"Clé de {nom} {reference}", "cles.yml", depuis, {"action": "relie", "nom": nom}), daemon=True).start()
+        return self.envoyer(202, "text/plain", "Clé reçue : le dépôt s'ouvre dans une minute environ. Passe à l'étape 3.\n")
+
+    def noter(self, titre, workflow, depuis, demande):
+        """Attend l'issue de ce passage (sa référence le distingue) et, s'il a réussi, dépose cette demande. Rend
+        l'issue, None au bout de 15 minutes."""
+        issue = None
+        while not issue and time.time() - depuis < 900:
+            time.sleep(PAUSE_PROJET)
+            try:
+                issue = suivre(titre, depuis, workflow).get("conclusion")
+                if issue == "success":
+                    self.deposer(demande)
+            except (OSError, ValueError, KeyError) as e:
+                print(f"{titre} : issue pas encore lue ({e})", flush=True)
+                issue = None
+        print(f"{titre} : {issue or 'pas d’issue en 15 minutes, non noté'}", flush=True)
+        return issue
+
+    def noter_projet(self, nom, email, reference, depuis):
+        """Le projet n'est noté que si le dépôt a été créé. Noté dès le clic, un nom refusé par GitHub serait pris, et un
+        dépôt fait à la main, volé. Tableau relancé entre-temps : redemander le même projet le note."""
+        if self.noter(f"Nouveau projet {nom} {reference}", "nouveau-projet.yml", depuis, {"action": "projet", "nom": nom, "email": email}) != "success":
+            PROJETS_LANCES.pop(f"claude-murgat/{nom}", None)
 
     def acces(self, app, demande):
         """Qui peut ouvrir l'app : les comptes Keycloak listés, ou tous (liste vide). Un administrateur

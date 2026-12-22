@@ -11,6 +11,56 @@ Stratégie : [document partagé](https://claude.ai/artifact/5SdrWhAVJyC9ZmNaBusm
 > quelle). Ne modifie pas ce dépôt : il sert à toutes les apps ; s'il y manque quelque chose,
 > dis-le à la personne, qui préviendra un administrateur.
 
+## Nouveau projet
+
+Dans le [tableau de bord](https://tableau.apps.charlesmurgat.com/#/projet), **Nouveau projet** (tout
+compte Keycloak) : il suffit d'un nom. Le workflow
+[Nouveau projet](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/nouveau-projet.yml) crée
+le dépôt privé `claude-murgat/<nom>`, avec un `CLAUDE.md` qui dit à Claude tout ce qu'il doit savoir
+(`plateforme/CLAUDE-projet.md`). La page donne alors une ligne à coller au Claude de la personne : un lien
+du tableau, `/claude/<nom>/<code>`, sans Keycloak, valable une heure et une seule fois. Claude y lit la
+marche à suivre (`plateforme/tableau/relier.txt`), crée une clé sur l'ordinateur de la personne et en envoie
+la moitié publique ; le workflow
+[Clés](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/cles.yml) la pose sur ce seul dépôt
+(clé de déploiement GitHub, en écriture). Aucun secret ne passe donc par la conversation, et ce Claude n'a
+besoin d'aucun compte GitHub. La clé est retirée au bout de 30 jours (même workflow, chaque nuit) : l'app
+reste en ligne, mais Claude ne peut plus la modifier. Le tableau le montre à qui gère l'app (« Accès
+expiré », d'après `/var/lib/deployer/relies.json`), et « Redonner accès » donne un nouveau lien. Pour une
+app déployée autrement, un administrateur confirme d'abord qui la gère (« Qui la gère ») : avoir cliqué
+« Déployer » n'ouvre pas le code. Une app a une seule clé : la nouvelle remplace la précédente.
+
+Quand la personne dit « c'est prêt », Claude pousse `pret/<sujet>`, et `claude-murgat` ouvre la PR et la
+fusionne (workflow [Fusionner](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/fusionner.yml),
+lancé par `surveiller.py`). La première PR fusionnée met l'app en ligne sans autre clic, sous le nom de son
+dépôt : au webhook ou à la synchro (5 minutes). Qui a créé le projet en est prévenu dans le chat ; il gère
+l'app, et il est seul à pouvoir l'ouvrir au début. Un dépôt fait autrement est refusé. Qui a créé quoi reste
+sur la VM (`/var/lib/deployer/deployeurs.json`) ; pour rendre le nom d'un projet abandonné, y effacer son
+entrée, et `acces/<nom>.json` à côté, après avoir supprimé le dépôt sur GitHub (sinon la personne suivante
+reçoit l'ancien code). Essais : `python3 -I essais/nouveau_projet.py`.
+
+**Jeton `PROJETS_TOKEN`.** Jeton fine-grained du compte `claude-murgat`, « All repositories », sans date de fin,
+en écriture sur « Administration » (créer les dépôts et leurs clés), « Contents » (leur `CLAUDE.md`) et « Pull
+requests » (fusionner). Il se range dans un environnement limité à `main`, pour qu'un workflow poussé sur une
+autre branche ne puisse pas le lire. À faire une fois, par un administrateur du dépôt :
+
+1. [Settings > Environments](https://github.com/Murgat-Ingenierie/deployer/settings/environments) : `projets`
+   (s'il existe déjà, créé tout seul par un premier passage, il n'a aucune limite : la régler quand même).
+2. Deployment branches and tags : « Selected branches and tags », règle `main`. Pas « Protected branches
+   only » : sans protection de branche classique, elle laisse passer toutes les branches.
+3. Ensuite seulement, « Add environment secret » : `PROJETS_TOKEN`. Jamais dans les secrets du dépôt, que
+   toutes les branches lisent ; s'il y est, l'y supprimer.
+
+Vérifier : `curl -s https://api.github.com/repos/Murgat-Ingenierie/deployer/environments/projets/deployment-branch-policies`
+montre une seule règle, `main`.
+
+Il ouvre tous les dépôts de `claude-murgat`. Peuvent s'en servir : les personnes qui écrivent dans ce
+dépôt-ci (en poussant sur `main`, ou en lançant un des trois workflows à la main) et le tableau, qui les lance
+sans lire le jeton. Une de ces personnes s'en va : « Regenerate token » dans les réglages de `claude-murgat`,
+puis coller la nouvelle valeur ; les accès des Claude restent. Fuite soupçonnée : supprimer le jeton et en refaire un ;
+GitHub retire alors toutes les clés posées avec lui, et chaque personne clique « Redonner accès ». Dans les
+deux cas les apps restent en ligne. Il est séparé d'`APPS_TOKEN`, qui sert près du code des apps ; sans lui,
+les trois workflows essaient avec `APPS_TOKEN` et disent quel droit manque.
+
 ## Déployer une app
 
 1. L'app est dans un dépôt GitHub, par exemple `claude-murgat/heure-beaufort`.
@@ -124,7 +174,8 @@ Plusieurs sujets à la fois : une PR chacun, on fusionne celle qui est prête. C
 dit au Claude de chaque app comment travailler ainsi.
 
 **Webhook : la fusion, tout de suite.** Une GitHub App du compte `claude-murgat` (installée sur tous
-ses dépôts, permission « Pull requests » en lecture, événement « Pull request ») envoie chaque
+ses dépôts, permission « Pull requests » en lecture, événement « Pull request » ; avec « Contents » en
+lecture et l'événement « Push », une branche `pret/…` est prise tout de suite, sinon à la synchro) envoie chaque
 événement de PR à `https://tableau.<domaine>/github`, route sans Keycloak. Le tableau vérifie la
 signature (secret `GITHUB_WEBHOOK_SECRET` dans `/etc/deployer/secrets/github-webhook.env`, le même
 que dans la GitHub App) ; pour une PR fusionnée dans la branche principale d'une app publiée, il
@@ -250,17 +301,17 @@ configurée (le relais répond alors 502 à l'app).
 ## Faire publier une app par Claude
 
 `GUIDE-CLAUDE.md` est la consigne à donner au Claude de la personne qui a fait l'app : il prépare
-le dépôt (README, `.env.example`, `.gitignore`, aucun secret), le crée dans `claude-murgat`, puis
-explique le bouton « Déployer » et les réglages à renseigner.
+le dépôt (README, `.env.example`, `.gitignore`, aucun secret), fait cliquer « Nouveau projet », envoie
+l'app par une PR, puis explique les réglages à renseigner.
 
-- Claude Code (recommandé, il peut créer le dépôt lui-même) : si ce Claude peut lire ce dépôt, il
+- Claude Code (recommandé, il peut envoyer l'app lui-même) : si ce Claude peut lire ce dépôt, il
   suffit de lui demander « installe la skill publier-app depuis GUIDE-CLAUDE.md du dépôt
   Murgat-Ingenierie/deployer » ; sinon, copier le fichier en `~/.claude/skills/publier-app/SKILL.md`.
   Le guide lui dit ensuite de relire la version du dépôt à chaque usage et de mettre sa copie à
   jour : une modification du guide arrive seule. Il sert dès la création de l'app, puis il suffit
-  de demander « publie mon app ». `gh` doit être connecté au compte claude-murgat sur ce poste.
+  de demander « publie mon app ».
 - claude.ai : coller son contenu dans les instructions d'un projet « Publier une app » ; Claude y
-  prépare les fichiers, mais il faut un connecteur GitHub qui écrit pour qu'il crée le dépôt.
+  prépare les fichiers, mais il faut un connecteur GitHub qui écrit pour qu'il envoie l'app.
 
 Sa partie 3 explique la base de données à l'agent de la personne : déclaration dans `deploy.json`,
 variables de connexion, schéma créé au démarrage, export puis « Charger une base », migration d'une

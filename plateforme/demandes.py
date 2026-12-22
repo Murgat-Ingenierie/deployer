@@ -8,7 +8,11 @@
 #   GitHub (dépôt public) ; synchro.sh en tire la route de l'app ;
 # - qui lance le déploiement d'un nouveau dépôt (« deployeur ») : /var/lib/deployer/deployeurs.json ;
 #   etat.py en fait le gestionnaire de l'app, faute d'un autre désigné ;
-# - PR fusionnée dans le dépôt d'une app (« verifier », webhook GitHub reçu par le tableau) :
+# - nouveau projet (« projet ») : même fichier, noté « projet » (surveiller.py met l'app en ligne à sa première
+#   PR fusionnée, sans clic) ; seule la personne qui l'a créé peut ouvrir l'app, jusqu'à ce qu'elle l'ouvre à d'autres ;
+# - accès donné au Claude d'une app ou d'un projet (« relie ») : sa date, dans /var/lib/deployer/relies.json ; le tableau
+#   dit quand il a expiré ;
+# - PR fusionnée dans le dépôt d'une app ou d'un projet (« verifier », webhook GitHub reçu par le tableau) :
 #   surveiller.py vérifie sa nouvelle version tout de suite, et la met en ligne si elle est prête.
 # Lancé par deployer-demandes.path, en root. Le tableau (sans droits) ne fait que déposer des
 # fichiers JSON dans /var/lib/deployer/demandes ; tout est revérifié ici.
@@ -16,7 +20,8 @@ import glob, json, os, re, subprocess, time
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEMANDES, FORCAGES, SECRETS = "/var/lib/deployer/demandes", "/var/lib/deployer/forcages", "/etc/deployer/secrets"
-ACCES, DEPLOYEURS = "/var/lib/deployer/acces", "/var/lib/deployer/deployeurs.json"
+ACCES, DEPLOYEURS, NOMS = "/var/lib/deployer/acces", "/var/lib/deployer/deployeurs.json", "/var/lib/deployer/noms"
+RELIES = "/var/lib/deployer/relies.json"
 EMAIL = re.compile(r"[a-z0-9._+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+")  # e-mail d'un compte Keycloak (en minuscules)
 
 
@@ -56,20 +61,52 @@ def poser_acces(nom, demande):
     os.replace(f"{chemin}.tmp", chemin)
 
 
-def poser_deployeur(depot, email):
+def lire_deployeurs():
+    return json.load(open(DEPLOYEURS)) if os.path.exists(DEPLOYEURS) else {}
+
+
+def projet_de(nom):  # e-mail de qui a créé ce projet, None si ce n'en est pas un
+    qui = lire_deployeurs().get(f"claude-murgat/{nom}")
+    return qui.get("email") if isinstance(qui, dict) and qui.get("projet") else None
+
+
+def poser_deployeur(depot, email, projet=False):
     if not isinstance(depot, str) or not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", depot) \
             or not isinstance(email, str) or not EMAIL.fullmatch(email):
         raise ValueError("déploiement invalide")
-    table = json.load(open(DEPLOYEURS)) if os.path.exists(DEPLOYEURS) else {}
+    table = lire_deployeurs()
     deja = table.get(depot.lower())
     # Le premier qui lance une nouvelle app la gère : un second clic pendant son déploiement ne la lui
-    # prend pas. Au bout de 24 h, un dépôt jamais publié redevient libre.
-    if isinstance(deja, dict) and deja.get("email") != email and time.time() - float(deja.get("quand") or 0) < 86400:
-        raise ValueError(f"{depot} déjà lancé par un autre compte il y a moins de 24 h")
-    table[depot.lower()] = {"email": email, "quand": time.time()}
+    # prend pas. Au bout de 24 h, un dépôt jamais publié redevient libre ; un projet reste à qui l'a créé.
+    deja = deja if isinstance(deja, dict) else {}
+    if deja.get("email", email) != email and (deja.get("projet") or time.time() - float(deja.get("quand") or 0) < 86400):
+        raise ValueError(f"{depot} déjà lancé par un autre compte")
+    table[depot.lower()] = {"email": email, "quand": time.time(), **({"projet": True} if projet or deja.get("projet") else {})}
     with open(f"{DEPLOYEURS}.tmp", "w") as f:
         json.dump(table, f)
     os.replace(f"{DEPLOYEURS}.tmp", DEPLOYEURS)
+
+
+def poser_projet(nom, email):
+    """Projet créé depuis le tableau : son dépôt porte son nom. L'app partira en ligne sans que personne ne
+    clique : elle ne s'ouvre d'abord qu'à qui l'a créée, jamais d'office à tous les comptes."""
+    if not isinstance(nom, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,39}[a-z0-9]", nom) \
+            or os.path.exists(f"{RACINE}/catalogue/{nom}.json") or os.path.exists(f"{NOMS}/{nom}"):
+        raise ValueError("projet invalide, ou nom d'une app déjà publiée")
+    nouveau = projet_de(nom) != email
+    poser_deployeur(f"claude-murgat/{nom}", email, projet=True)
+    if nouveau:  # redemandé par la même personne : ses choix restent
+        poser_acces(nom, {"acces": [email], "gestionnaire": email})
+
+
+def noter_relie(nom):
+    try:
+        table = dict(json.load(open(RELIES)))
+    except (OSError, ValueError, TypeError):  # absent ou abîmé : seules des dates affichées se perdent
+        table = {}
+    with open(f"{RELIES}.tmp", "w") as f:
+        json.dump({**table, nom: int(time.time())}, f)
+    os.replace(f"{RELIES}.tmp", RELIES)
 
 
 os.makedirs(FORCAGES, mode=0o755, exist_ok=True)
@@ -85,8 +122,16 @@ for chemin in glob.glob(f"{DEMANDES}/*.json"):
         if action == "deployeur":  # pas encore d'app : seulement son dépôt
             poser_deployeur(demande.get("depot"), demande.get("email"))
             print(f"{demande['depot']} : déploiement lancé depuis le tableau, qui l'a lancé gérera l'app", flush=True)
-        elif not isinstance(nom, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", nom) or not os.path.isfile(fiche):
+        elif action == "projet":  # pas encore d'app non plus
+            poser_projet(nom, demande.get("email"))
+            print(f"{nom} : nouveau projet, l'app partira en ligne à sa première PR fusionnée", flush=True)
+        elif not isinstance(nom, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", nom) \
+                or not (os.path.isfile(fiche) or action in ("verifier", "relie") and projet_de(nom)):
             raise ValueError("app inconnue")
+        elif action == "relie":
+            noter_relie(nom)
+            print(f"{nom} : accès donné à un Claude", flush=True)
+            continue  # rien à publier : le relevé d'une minute suffit
         elif action == "secret":
             poser_secret(nom, fiche, demande.get("variable"), demande.get("valeur"))
             print(f"{nom} : {demande['variable']} renseignée (valeur masquée)", flush=True)

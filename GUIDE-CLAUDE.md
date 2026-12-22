@@ -1,6 +1,6 @@
 ---
 name: publier-app
-description: Faire et mettre en ligne une app web pour l'équipe Charles Murgat — connexion Keycloak et serveur de base de données fournis par la plateforme (n'en coder ni n'en installer aucun, rien à créer dans Keycloak), dépôt GitHub privé dans claude-murgat, documenté, sans aucun secret, puis bouton « Déployer » ; données existantes chargées par le tableau de bord. À utiliser dès que la personne crée, modifie, publie, met en ligne ou partage une app pour l'équipe, ou veut y brancher, migrer ou charger une base de données.
+description: Faire et mettre en ligne une app web pour l'équipe Charles Murgat — connexion Keycloak et serveur de base de données fournis par la plateforme (n'en coder ni n'en installer aucun, rien à créer dans Keycloak), dépôt GitHub privé créé par « Nouveau projet » dans le tableau de bord, documenté, sans aucun secret, puis mise en ligne à la fusion de la première PR ; données existantes chargées par le tableau de bord. À utiliser dès que la personne crée, modifie, publie, met en ligne ou partage une app pour l'équipe, ou veut y brancher, migrer ou charger une base de données.
 ---
 
 # Publier une app sur la plateforme Charles Murgat
@@ -340,11 +340,24 @@ reste celui qui tourne :
 
 ## 5. Créer le dépôt sur GitHub
 
-- Compte `claude-murgat`, dépôt **privé**.
-- Nom court, en minuscules et tirets : il devient l'adresse de l'app,
+- **La personne clique « Nouveau projet »** dans le tableau de bord,
+  https://tableau.apps.charlesmurgat.com/#/projet, avec le nom de l'app. La plateforme crée le dépôt
+  privé `claude-murgat/<nom>`, avec sa branche `main` et un `CLAUDE.md` à garder, et la page donne une
+  ligne à te coller : un lien qui sert une seule fois, dans l'heure. Ouvre-le avec `curl -sS` et suis ce
+  qu'il dit : tu crées une clé sur cet ordinateur, qui n'ouvre que ce dépôt. Ni compte GitHub, ni `gh`,
+  ni mot de passe à demander.
+- La clé reste dans `~/.ssh` : ne l'affiche pas, ne la copie nulle part. L'accès dure 30 jours, pour un
+  ordinateur à la fois, et ne sert qu'à modifier l'app : sans lui, elle reste en ligne. Quand GitHub
+  répond « Permission denied (publickey) », dis à la personne : « Mon accès au projet s'est arrêté, c'est
+  normal : les 30 jours sont passés, ou un autre ordinateur a pris le relais. Ouvre
+  https://tableau.apps.charlesmurgat.com/#/projet, clique « Redonner accès » à côté du nom de l'app, et
+  colle-moi la ligne affichée. L'app, elle, n'est pas touchée. » (Elle n'est pas sur cette page : même
+  bouton sur sa page du tableau, pour qui la gère.) Puis reprends ton travail où il en était.
+- Nom court, en minuscules, chiffres et tirets : il devient l'adresse de l'app,
   `https://<nom>.apps.charlesmurgat.com`.
-- Avec Claude Code, connecté au compte claude-murgat :
-  `gh repo create claude-murgat/<nom> --private --source . --push`.
+- Tout arrive par des PR vers `main`, dès la première version : la fusion de la première PR met l'app
+  en ligne toute seule. Avec la clé du projet, tu n'ouvres pas la PR toi-même : tu pousses
+  `pret/<sujet>`, et la plateforme l'ouvre et la fusionne (étape 3 ci-dessous).
 - Messages de commit courts et clairs, en français.
 - Pour une mise à jour d'une app déjà en ligne : **une PR par sujet**, jamais de push direct sur
   la branche principale. Fusionner une PR veut dire « c'est prêt » : le tableau de bord ne propose
@@ -354,18 +367,24 @@ reste celui qui tourne :
   1. Repartir de `main` à jour (`git switch main && git pull`) : au déploiement, la plateforme y
      ajoute parfois un commit « Préparation pour la plateforme ».
   2. Une branche par sujet : `git switch -c <sujet>`, les commits, `git push -u origin <sujet>`,
-     puis `gh pr create --fill`. Deux sujets en même temps : deux branches, deux PR, chacune de
+     puis, si tu as `gh`, `gh pr create --fill`. Deux sujets en même temps : deux branches, deux PR, chacune de
      son côté.
-  3. Quand la personne dit que c'est prêt, et pas avant : `gh pr merge <numéro> --squash
-     --delete-branch`. Si GitHub signale un conflit (deux sujets qui touchent les mêmes lignes),
-     mettre la branche à jour (`git merge origin/main`, régler, pousser), puis fusionner.
+  3. Quand la personne dit que c'est prêt, et pas avant : vérifier que tout est enregistré et poussé
+     (`git status` : un commit resté sur le poste ne partirait pas), mettre la branche à jour
+     (`git fetch origin`, `git merge origin/main`, régler les conflits), puis :
+     - avec la clé du projet : `git push origin HEAD:pret/<sujet>` (minuscules sans accent, chiffres et
+       tirets). La plateforme ouvre la PR (titre : première ligne du dernier commit) et la fusionne en
+       quelques minutes ; la branche `pret/<sujet>` disparaît alors de GitHub. Toujours là après
+       20 minutes : règle le conflit avec `main`, ou, s'il n'y en a pas, ajoute un commit vide
+       (`git commit --allow-empty`), et repousse ;
+     - avec `gh` : `git push`, puis `gh pr merge <numéro> --squash --delete-branch`.
   4. Correction urgente : pareil, une petite branche partie de `main` et sa PR fusionnée tout de
      suite. Les sujets en cours, sur leurs branches, ne la bloquent pas.
   5. Des changements ont déjà été poussés directement sur `main` (le tableau dit « pas encore
      déclarée prête ») : quand la personne dit que c'est prêt, une PR fusionnée les emporte. S'il
      n'y a rien d'autre à y mettre, une branche partie de `main` avec un commit vide
-     (`git commit --allow-empty -m "Prêt : <ce qui est prêt>"`), sa PR, puis
-     `gh pr merge <numéro> --merge --delete-branch`. Ne réécris jamais l'historique de `main`.
+     (`git commit --allow-empty -m "Prêt : <ce qui est prêt>"`), puis `git push origin HEAD:pret/<sujet>`
+     (ou sa PR, et `gh pr merge <numéro> --merge --delete-branch`). Ne réécris jamais l'historique de `main`.
 
   Le tableau dit à la personne la phrase à te dire quand c'est prêt : « C'est prêt : fais passer
   ces changements par une PR et fusionne-la. » Elle veut dire : étape 3 (ou 5).
@@ -380,7 +399,14 @@ reste celui qui tourne :
 
 ## 6. Dire à la personne ce qui reste à faire
 
-1. **Déployer** : le premier déploiement d'une nouvelle app se lance dans le tableau de bord,
+1. **Mettre en ligne** : une app créée par « Nouveau projet » (partie 5) part en ligne toute seule à la
+   fusion de sa première PR, en 5 à 15 minutes. La personne la gère, et elle est seule à pouvoir
+   l'ouvrir au début : elle choisit qui d'autre y a accès dans la page de l'app (« Gérer »), avant d'y
+   charger des données sensibles. Elle est prévenue dans le chat. En cas d'échec, corrige par une
+   nouvelle PR ; la raison se lit sans compte GitHub, sous
+   `https://api.github.com/repos/Murgat-Ingenierie/deployer` : `/actions/runs?per_page=20` (le passage
+   « Déployer claude-murgat/<nom> »), `/actions/runs/<id>/jobs`, puis `/check-runs/<id du job>/annotations`.
+   Pour un dépôt créé autrement, le premier déploiement se lance dans le tableau de bord,
    https://tableau.apps.charlesmurgat.com/#/deployer, par la personne, connectée avec son compte
    Keycloak (tout compte peut déployer une nouvelle app d'un dépôt `claude-murgat/…`) : elle gère
    ensuite l'app (mises à jour, qui peut l'ouvrir, pause, suppression, réglages). Une app déjà en

@@ -496,6 +496,13 @@ $(tls "$DOMAINE_INTERNE")
       service: tableau
       middlewares: [securite]
 $(tls "$DOMAINE_INTERNE")
+    tableau-claude:
+      # Lien donné à un Claude pour le relier à son dépôt, sans Keycloak : le tableau vérifie son code, à usage unique.
+      rule: "Host(\`tableau.$DOMAINE_INTERNE\`) && PathPrefix(\`/claude/\`)"
+      entryPoints: [websecure]
+      service: tableau
+      middlewares: [securite]
+$(tls "$DOMAINE_INTERNE")
 $sortie_tableau
   services:
     tableau:
