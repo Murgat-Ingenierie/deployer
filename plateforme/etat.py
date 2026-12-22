@@ -218,6 +218,7 @@ for chemin in sorted(glob.glob(os.path.join(RACINE, "catalogue", "*.json"))):
         app.update({k: v for k, v in json.load(open(f"/var/lib/deployer/acces/{nom}.json")).items() if k in ("acces", "gestionnaire")})
     except (OSError, ValueError, AttributeError):
         pass
+    app["designe"] = "gestionnaire" in app  # choisi par un administrateur, ou créateur du projet : peut y relier un Claude
     if "gestionnaire" not in app:  # par défaut : qui l'a déployée depuis le tableau quand elle était nouvelle
         qui = deployeurs.get(str(fiche.get("depot") or "").lower())
         app["gestionnaire"] = qui.get("email") if isinstance(qui, dict) else qui  # ancien format : l'e-mail seul
@@ -381,6 +382,22 @@ def depots_retires():  # dépôts des apps supprimées (registre des noms de syn
     return sorted(d for d in liste if re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", d))
 
 
+def noms_pris():  # registre des noms (synchro.sh) : un nom reste à son dépôt, même après suppression de l'app
+    return sorted(os.path.basename(c) for c in glob.glob("/var/lib/deployer/noms/*"))
+
+
+def projets():  # dépôt -> e-mail de qui l'a créé (« Nouveau projet »), tant que l'app n'a jamais été publiée
+    connus = {*noms_pris(), *(a["nom"] for a in apps)}
+    return {d: q["email"] for d, q in deployeurs.items() if isinstance(q, dict) and q.get("projet") and d.split("/", 1)[1] not in connus}
+
+
+def relies():  # nom -> date du dernier accès donné à un Claude (demandes.py)
+    try:
+        return {n: q for n, q in json.load(open("/var/lib/deployer/relies.json")).items() if isinstance(q, (int, float))}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
 # Publication arrêtée : ce relevé tourne sur son propre minuteur, il voit donc la synchronisation
 # ne plus finir de passage (minuteur arrêté, script cassé…) et prévient support-dev, puis la reprise.
 def surveiller_publication():
@@ -422,6 +439,6 @@ with open(temporaire, "w") as f:
                "apps": apps, "plateforme": plateforme, "evenements": evenements[::-1],
                "serveur": serveur, "reglages": reglages,
                "deploiements": passages, "depots": depots(),
-               "depots_retires": depots_retires()}, f, ensure_ascii=False)
+               "depots_retires": depots_retires(), "projets": projets(), "noms_pris": noms_pris(), "relies": relies()}, f, ensure_ascii=False)
 os.chmod(temporaire, 0o644)
 os.replace(temporaire, SORTIE)

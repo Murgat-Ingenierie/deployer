@@ -11,6 +11,58 @@ Stratégie : [document partagé](https://claude.ai/artifact/5SdrWhAVJyC9ZmNaBusm
 > quelle). Ne modifie pas ce dépôt : il sert à toutes les apps ; s'il y manque quelque chose,
 > dis-le à la personne, qui préviendra un administrateur.
 
+## Nouveau projet
+
+Dans le [tableau de bord](https://tableau.apps.charlesmurgat.com/#/projet), **Nouveau projet** (tout
+compte Keycloak) : il suffit d'un nom. Trois questions facultatives (ce que fait l'app, pour qui, quelles
+données) : les réponses restent dans le navigateur, puis passent à Claude par le lien ci-dessous, qui les
+résume dans le `CLAUDE.md` du dépôt ; jamais par un workflow, dont le journal est public. Le workflow
+[Nouveau projet](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/nouveau-projet.yml) crée
+le dépôt privé `claude-murgat/<nom>`, avec un `CLAUDE.md` qui dit à Claude tout ce qu'il doit savoir
+(`plateforme/CLAUDE-projet.md`). La page donne alors une ligne à coller au Claude de la personne : un lien
+du tableau, `/claude/<nom>/<code>`, sans Keycloak, valable une heure et une seule fois. Claude y lit la
+marche à suivre (`plateforme/tableau/relier.txt`), crée une clé sur l'ordinateur de la personne et en envoie
+la moitié publique ; le workflow
+[Clés](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/cles.yml) la pose sur ce seul dépôt
+(clé de déploiement GitHub, en écriture). Aucun secret ne passe donc par la conversation, et ce Claude n'a
+besoin d'aucun compte GitHub. La clé est retirée au bout de 30 jours (même workflow, chaque nuit) : l'app
+reste en ligne, mais Claude ne peut plus la modifier. Le tableau le montre à qui gère l'app (« Accès
+expiré », d'après `/var/lib/deployer/relies.json`), et « Redonner accès » donne un nouveau lien. Pour une
+app déployée autrement, un administrateur confirme d'abord qui la gère (« Qui la gère ») : avoir cliqué
+« Déployer » n'ouvre pas le code. Une app a une seule clé : la nouvelle remplace la précédente.
+
+Quand la personne dit « c'est prêt », Claude pousse `pret/<sujet>`, et `claude-murgat` ouvre la PR et la
+fusionne (workflow [Fusionner](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/fusionner.yml),
+lancé par `surveiller.py`). La première PR fusionnée met l'app en ligne sans autre clic, sous le nom de son
+dépôt : au webhook ou à la synchro (5 minutes). Qui a créé le projet en est prévenu dans le chat ; il gère
+l'app, et il est seul à pouvoir l'ouvrir au début. Un dépôt fait autrement est refusé. Qui a créé quoi reste
+sur la VM (`/var/lib/deployer/deployeurs.json`) ; pour rendre le nom d'un projet abandonné, y effacer son
+entrée, et `acces/<nom>.json` à côté, après avoir supprimé le dépôt sur GitHub (sinon la personne suivante
+reçoit l'ancien code). Essais : `python3 -I essais/nouveau_projet.py`.
+
+**Jeton `PROJETS_TOKEN`.** Jeton fine-grained du compte `claude-murgat`, « All repositories », sans date de fin,
+en écriture sur « Administration » (créer les dépôts et leurs clés), « Contents » (leur `CLAUDE.md`) et « Pull
+requests » (fusionner). Il se range dans un environnement limité à `main`, pour qu'un workflow poussé sur une
+autre branche ne puisse pas le lire. À faire une fois, par un administrateur du dépôt :
+
+1. [Settings > Environments](https://github.com/Murgat-Ingenierie/deployer/settings/environments) : `projets`
+   (s'il existe déjà, créé tout seul par un premier passage, il n'a aucune limite : la régler quand même).
+2. Deployment branches and tags : « Selected branches and tags », règle `main`. Pas « Protected branches
+   only » : sans protection de branche classique, elle laisse passer toutes les branches.
+3. Ensuite seulement, « Add environment secret » : `PROJETS_TOKEN`. Jamais dans les secrets du dépôt, que
+   toutes les branches lisent ; s'il y est, l'y supprimer.
+
+Vérifier : `curl -s https://api.github.com/repos/Murgat-Ingenierie/deployer/environments/projets/deployment-branch-policies`
+montre une seule règle, `main`.
+
+Il ouvre tous les dépôts de `claude-murgat`. Peuvent s'en servir : les personnes qui écrivent dans ce
+dépôt-ci (en poussant sur `main`, ou en lançant un des trois workflows à la main) et le tableau, qui les lance
+sans lire le jeton. Une de ces personnes s'en va : « Regenerate token » dans les réglages de `claude-murgat`,
+puis coller la nouvelle valeur ; les accès des Claude restent. Fuite soupçonnée : supprimer le jeton et en refaire un ;
+GitHub retire alors toutes les clés posées avec lui, et chaque personne clique « Redonner accès ». Dans les
+deux cas les apps restent en ligne. Il est séparé d'`APPS_TOKEN`, qui sert près du code des apps ; sans lui,
+les trois workflows essaient avec `APPS_TOKEN` et disent quel droit manque.
+
 ## Déployer une app
 
 1. L'app est dans un dépôt GitHub, par exemple `claude-murgat/heure-beaufort`.
@@ -23,7 +75,7 @@ Stratégie : [document partagé](https://claude.ai/artifact/5SdrWhAVJyC9ZmNaBusm
    `https://<nom du dépôt>.apps.charlesmurgat.com`, toujours derrière Keycloak (depuis Internet, sans
    VPN) : pour tous les comptes, ou ceux que choisit la personne qui la gère (voir Tableau de bord).
 3. Le code est d'abord passé à gitleaks (un secret écrit dans le code bloque le déploiement).
-   Claude prépare ensuite l'app, `verifier.sh` la teste, la VM la construit et la publie : elle est
+   `verifier.sh` construit ensuite l'app et l'essaie, la VM la construit et la publie : elle est
    en ligne 5 à 10 minutes plus tard, sans demande à valider.
 
 Chaque app a 1 CPU et 512 Mo de mémoire ; `"memoire"` dans son `deploy.json` (en Mo, 4096 au plus) lui en
@@ -35,11 +87,11 @@ Toutes les technos qui tournent dans un conteneur Linux passent : site statique 
 Node, Python… Les WebSockets passent par le port de l'app. Toutes les réponses reçoivent des
 en-têtes de sécurité (HTTPS imposé, pas d'intégration dans un site tiers).
 
-Claude Haiku 5.5 prépare l'app (environ 0,005 $ par app d'essai) ; Claude Sonnet 5.5 reprend
-seulement si le vérificateur échoue encore.
+Aucune IA dans les mises en ligne, donc ni crédit ni quota qui les bloquerait : le Claude de la personne
+écrit `Dockerfile`, `.dockerignore` et `deploy.json` avec l'app, selon `CONSIGNE.md`, avec son abonnement
+habituel. Sans `Dockerfile` ou `deploy.json`, ou si l'app ne démarre pas, la mise en ligne s'arrête et la raison lui est lisible.
 
-Secrets du dépôt (Settings → Secrets and variables → Actions) : `ANTHROPIC_API_KEY` (clé avec
-plafond de dépense), `APPS_TOKEN` (jeton du compte qui héberge les apps, contenu en lecture et
+Secrets du dépôt (Settings → Secrets and variables → Actions) : `APPS_TOKEN` (jeton du compte qui héberge les apps, contenu en lecture et
 écriture) et `JETON_SANTE` (jeton du tableau, page Réglages : « Attendre la mise en ligne » vérifie
 que la nouvelle version tourne ; sans lui, seulement que l'adresse répond). Pour les dépôts privés, la VM lit le code avec `/etc/deployer/secrets/github-lecture.token`
 (jeton fine-grained en lecture seule : « Contents » et « Pull requests », voir « Mettre à jour une
@@ -57,11 +109,11 @@ fait tourner (`plateforme/base.py`) :
   `COUCHDB_URL`) ; la base porte le nom de l'app ;
 - `sqlite:<chemin dans /data>` : un fichier dans les données de l'app.
 
-Personne n'a à le demander : au déploiement, `plateforme/detecter_base.py` relève les indices du
+Le Claude de l'app la déclare (`CONSIGNE.md`). Au déploiement, `plateforme/detecter_base.py` relève les indices du
 projet (dépendances, `docker-compose.yml`, `Dockerfile`, scripts, adresses de connexion, fichiers
-`.sql`/`.dump`/`.db` et montages `docker-entrypoint-initdb.d`), les donne au Claude qui prépare
-l'app et les affiche dans le résumé du workflow ; Claude confirme dans le code et déclare la base ; une app qui lançait son propre serveur (comme nemo) est passée sur celui de la plateforme,
-et le vérificateur refuse toute image qui embarque encore `mysqld`, `mariadbd`, `postgres`, `mongod`,
+`.sql`/`.dump`/`.db` et montages `docker-entrypoint-initdb.d`) et les affiche dans le résumé du workflow,
+pour comprendre un échec. Une app qui lançait son propre serveur (comme nemo) est passée sur celui de la
+plateforme, et le vérificateur refuse toute image qui embarque encore `mysqld`, `mariadbd`, `postgres`, `mongod`,
 `redis-server` ou `couchdb`. Une app branchée sur une base existante ailleurs garde son réglage.
 
 **Base fournie par le projet** : `"base_initiale"` (deploy.json) liste, dans l'ordre, les fichiers
@@ -101,10 +153,11 @@ elle est en ligne 5 à 10 minutes plus tard, et le gestionnaire de l'app reçoit
 dans le chat (compte « tableau ») quand c'est fait, si ça a échoué, ou si rien n'a abouti en 45
 minutes. Le compte GitHub `claude-murgat` étant partagé, ce message est la trace de ce qui part en
 ligne. Un échec avant la publication laisse l'ancienne version en ligne : le bouton « Mettre en ligne la
-nouvelle version » de la page de l'app relance, si elle est toujours la dernière et prête. Après la
+nouvelle version » de la page de l'app relance après une panne passagère, si elle est toujours la
+dernière et prête ; sinon, le Claude de l'app corrige. Après la
 publication (image construite, ou app qui ne répond pas), un administrateur regarde.
 Des changements poussés sans PR (version « pas prête ») qui attendent depuis plus d'une heure sont
-signalés une fois au gestionnaire, avec la phrase à dire à Claude ; la préparation pose d'office, dans
+signalés une fois au gestionnaire, avec la phrase à dire à Claude ; `deployer.yml` pose d'office, dans
 le `CLAUDE.md` de l'app, la ligne « Mise à jour : une branche et une PR par sujet »
 (`plateforme/consigne_claude_md.py`). « En ligne » n'est annoncé qu'une fois la nouvelle version
 répondant sur `/healthz`.
@@ -124,7 +177,8 @@ Plusieurs sujets à la fois : une PR chacun, on fusionne celle qui est prête. C
 dit au Claude de chaque app comment travailler ainsi.
 
 **Webhook : la fusion, tout de suite.** Une GitHub App du compte `claude-murgat` (installée sur tous
-ses dépôts, permission « Pull requests » en lecture, événement « Pull request ») envoie chaque
+ses dépôts, permission « Pull requests » en lecture, événement « Pull request » ; avec « Contents » en
+lecture et l'événement « Push », une branche `pret/…` est prise tout de suite, sinon à la synchro) envoie chaque
 événement de PR à `https://tableau.<domaine>/github`, route sans Keycloak. Le tableau vérifie la
 signature (secret `GITHUB_WEBHOOK_SECRET` dans `/etc/deployer/secrets/github-webhook.env`, le même
 que dans la GitHub App) ; pour une PR fusionnée dans la branche principale d'une app publiée, il
@@ -150,7 +204,7 @@ sinon des contrôles). Les autres apps suivent le chemin décrit plus haut, sans
   Une app publiée comme app du socle dont la PR retire `.squelette/` reçoit un statut en échec qui
   le dit. La run n'échoue que pour un souci de la plateforme (dépôt illisible, contrôles pas allés au
   bout, statut ou commentaire non écrit), et `alertes.py` le dit dans support-dev.
-- **À la mise en ligne** (fusion d'une PR, ou bouton) : pas de préparation par Claude ni de commit
+- **À la mise en ligne** (fusion d'une PR, ou bouton) : pas de commit
   « Préparation pour la plateforme » (le socle fournit déjà `Dockerfile`, `deploy.json` et
   `CLAUDE.md`). À la place, la porte refait les mêmes contrôles sur le commit à publier ; en échec,
   rien n'est publié, et la raison va en commentaire sur la PR fusionnée :
@@ -294,17 +348,17 @@ configurée (le relais répond alors 502 à l'app).
 ## Faire publier une app par Claude
 
 `GUIDE-CLAUDE.md` est la consigne à donner au Claude de la personne qui a fait l'app : il prépare
-le dépôt (README, `.env.example`, `.gitignore`, aucun secret), le crée dans `claude-murgat`, puis
-explique le bouton « Déployer » et les réglages à renseigner.
+le dépôt (README, `.env.example`, `.gitignore`, aucun secret), fait cliquer « Nouveau projet », envoie
+l'app par une PR, puis explique les réglages à renseigner.
 
-- Claude Code (recommandé, il peut créer le dépôt lui-même) : si ce Claude peut lire ce dépôt, il
+- Claude Code (recommandé, il peut envoyer l'app lui-même) : si ce Claude peut lire ce dépôt, il
   suffit de lui demander « installe la skill publier-app depuis GUIDE-CLAUDE.md du dépôt
   Murgat-Ingenierie/deployer » ; sinon, copier le fichier en `~/.claude/skills/publier-app/SKILL.md`.
   Le guide lui dit ensuite de relire la version du dépôt à chaque usage et de mettre sa copie à
   jour : une modification du guide arrive seule. Il sert dès la création de l'app, puis il suffit
-  de demander « publie mon app ». `gh` doit être connecté au compte claude-murgat sur ce poste.
+  de demander « publie mon app ».
 - claude.ai : coller son contenu dans les instructions d'un projet « Publier une app » ; Claude y
-  prépare les fichiers, mais il faut un connecteur GitHub qui écrit pour qu'il crée le dépôt.
+  prépare les fichiers, mais il faut un connecteur GitHub qui écrit pour qu'il envoie l'app.
 
 Sa partie 3 explique la base de données à l'agent de la personne : déclaration dans `deploy.json`,
 variables de connexion, schéma créé au démarrage, export puis « Charger une base », migration d'une
@@ -347,8 +401,7 @@ Actions en écriture).
 
 ## Contenu
 
-- `CONSIGNE.md` : la consigne donnée à Claude pour préparer une app.
-- `preparer.sh <dossier>` : lance Claude sur une app avec cette consigne, sans interaction.
+- `CONSIGNE.md` : ce que le Claude d'une app écrit pour qu'elle s'installe (`Dockerfile`, `deploy.json`…).
 - `verifier.sh <dossier>` : construit l'app et la lance avec les contraintes du serveur.
 - `controler_socle.sh porte|pr <dossier> <dépôt> <rapport.md>` : contrôles du socle sur une app faite
   avec le socle (voir « Apps faites avec le socle ») ; `socle/` : le socle de référence.

@@ -225,16 +225,17 @@ with tempfile.TemporaryDirectory() as dossier:
     # main() : insiste pour une app nommée (demande du webhook), pas pour la synchro (toutes les apps).
     os.makedirs(os.path.join(dossier, "racine", "catalogue"))
     json.dump(fiche, open(os.path.join(dossier, "racine", "catalogue", "essai.json"), "w"))
-    vrais = (s.RACINE, s.VERROU, s.LANCEMENTS, s.lire_jeton, s.lire_env, s.lire_json, s.suivre, s.suivre_lancement)
-    s.RACINE, s.VERROU, s.LANCEMENTS = os.path.join(dossier, "racine"), os.path.join(dossier, "verrou"), os.path.join(dossier, "lancements")
+    vrais = (s.RACINE, s.VERROU, s.LANCEMENTS, s.FUSIONS, s.references, s.lire_jeton, s.lire_env, s.lire_json, s.suivre, s.suivre_lancement)
+    s.RACINE, s.VERROU, s.LANCEMENTS, s.FUSIONS = (os.path.join(dossier, x) for x in ("racine", "verrou", "lancements", "fusions"))
     s.lire_jeton, s.lire_env, s.lire_json = (lambda: "j"), (lambda c: {}), (lambda c: {})
     vus = []
+    s.references = lambda depot, jeton: {}
     s.suivre = lambda fiche, jeton, jeton_actions=None, apps=None, insister=False: vus.append((fiche["nom"], insister))
     s.suivre_lancement = lambda *a: None
     s.main(["essai"])
     s.main(["autre"])
     s.main()
-    (s.RACINE, s.VERROU, s.LANCEMENTS, s.lire_jeton, s.lire_env, s.lire_json, s.suivre, s.suivre_lancement) = vrais
+    (s.RACINE, s.VERROU, s.LANCEMENTS, s.FUSIONS, s.references, s.lire_jeton, s.lire_env, s.lire_json, s.suivre, s.suivre_lancement) = vrais
     verifier("main : webhook insiste, synchro non", vus, [("essai", True), ("essai", False)])
     s.attendre = lambda: None
 
@@ -474,6 +475,8 @@ with tempfile.TemporaryDirectory() as dossier:
         verifier(f"échec, tableau {note or 'vide'} : message", (attendu in dit(), "ancienne version reste en ligne" in dit()), (True, True))
         verifier(f"échec, tableau {note or 'vide'} : bouton promis seulement s'il est là",
                  "« Mettre en ligne la nouvelle version »" in dit(), note.get("commit") == sha(1))
+        verifier(f"échec, tableau {note or 'vide'} : phrase à dire à Claude quand c'est à corriger",
+                 "regarde pourquoi et corrige" in dit(), note.get("commit") == sha(1))
         verifier(f"échec, tableau {note or 'vide'} : sans jargon", [m for m in (" PR", "commit", "push", "main") if m in dit()], [])
 
     # Le dernier run du dépôt fait foi : un run plus ancien en échec (fusion précédente arrêtée, clic sur
@@ -536,13 +539,13 @@ verifier("signature fausse, absente, ou sans secret", (t.signature_valide("secre
          t.signature_valide("", corps, bonne), t.signature_valide("secret", corps, bonne.replace("sha256=", "sha1="))), (False, False, False, False))
 charge = lambda **pr: {"action": "closed", "pull_request": {"merged": True, "base": {"ref": "main"}, **pr},  # noqa: E731
                        "repository": {"full_name": DEPOT, "default_branch": "main"}}
-verifier("PR fusionnée dans main", t.depot_fusionne("pull_request", charge()), DEPOT)
-verifier("PR fermée sans fusion", t.depot_fusionne("pull_request", charge(merged=False)), None)
-verifier("PR fusionnée ailleurs", t.depot_fusionne("pull_request", charge(base={"ref": "dev"})), None)
-verifier("PR ouverte", t.depot_fusionne("pull_request", {**charge(), "action": "opened"}), None)
-verifier("autre événement", t.depot_fusionne("push", charge()), None)
-verifier("dépôt au nom bizarre", t.depot_fusionne("pull_request", {**charge(), "repository": {"full_name": "a/b c", "default_branch": "main"}}), None)
-verifier("charge illisible", (t.depot_fusionne("pull_request", None), t.depot_fusionne("pull_request", {"action": "closed", "pull_request": "x"})), (None, None))
+verifier("PR fusionnée dans main", t.depot_a_verifier("pull_request", charge()), DEPOT)
+verifier("PR fermée sans fusion", t.depot_a_verifier("pull_request", charge(merged=False)), None)
+verifier("PR fusionnée ailleurs", t.depot_a_verifier("pull_request", charge(base={"ref": "dev"})), None)
+verifier("PR ouverte", t.depot_a_verifier("pull_request", {**charge(), "action": "opened"}), None)
+verifier("autre événement", t.depot_a_verifier("push", charge()), None)
+verifier("dépôt au nom bizarre", t.depot_a_verifier("pull_request", {**charge(), "repository": {"full_name": "a/b c", "default_branch": "main"}}), None)
+verifier("charge illisible", (t.depot_a_verifier("pull_request", None), t.depot_a_verifier("pull_request", {"action": "closed", "pull_request": "x"})), (None, None))
 # PR ouverte, mise à jour ou rouverte vers la branche principale : contrôles du socle sur son dernier commit.
 ouverte = lambda action="opened", depot=DEPOT, source=None, **pr: {  # noqa: E731
     "action": action, "repository": {"full_name": depot, "default_branch": "main"},
@@ -558,7 +561,7 @@ for titre, donnees in (("PR fermée", ouverte("closed")), ("PR éditée (titre)"
                       ("tête sans dépôt", ouverte(head={"sha": "f" * 40})),
                       ("autre événement", None), ("charge illisible", {"action": "opened", "pull_request": "x"})):
     verifier(f"{titre} : rien à contrôler", t.pr_a_controler("pull_request" if donnees is not None else "push", donnees or ouverte()), None)
-verifier("PR fusionnée : pas un contrôle, une vérification", (t.pr_a_controler("pull_request", charge()), t.depot_fusionne("pull_request", charge())), (None, DEPOT))
+verifier("PR fusionnée : pas un contrôle, une vérification", (t.pr_a_controler("pull_request", charge()), t.depot_a_verifier("pull_request", charge())), (None, DEPOT))
 ETAT = {"apps": [{"nom": "essai", "depot": DEPOT}], "depots": ["claude-murgat/nouvelle", "Claude-Murgat/Retiree", "autre-compte/app"],
         "depots_retires": ["claude-murgat/retiree"]}
 for depot, attendu in ((DEPOT, True), ("Claude-Murgat/Essai", True), ("claude-murgat/nouvelle", True), ("claude-murgat/retiree", False),

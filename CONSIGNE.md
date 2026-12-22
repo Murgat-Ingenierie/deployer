@@ -1,6 +1,6 @@
 # Consigne : préparer une app pour la plateforme
 
-Tu prépares l'app du dossier courant pour qu'elle tourne sur notre plateforme. Tu ne changes pas ce que fait l'app : seulement ce qu'il faut pour qu'elle s'installe et démarre.
+Tu es le Claude de la personne qui fait l'app. Avec la première version, écris dans son dépôt ce qu'il faut pour qu'elle s'installe et démarre sur notre plateforme ; ensuite, tiens-le à jour dans la PR de chaque changement (nouveau réglage, base, dépendance, façon de démarrer). La plateforme n'écrit rien à ta place : elle vérifie, puis met en ligne. Rien de tout cela ne change ce que fait l'app.
 
 ## Ce que la plateforme impose
 
@@ -13,7 +13,7 @@ Chaque app est lancée exactement ainsi :
 - l'app écoute en HTTP sur le port 8080, et la variable `PORT` vaut 8080 ; les WebSockets passent par ce même port ;
 - la variable `APP_URL` vaut l'adresse publique de l'app (https) ; comme `PORT`, la plateforme la fournit : ne la déclare pas ;
 - `GET /healthz` répond 200 quand l'app est prête ;
-- l'app joint Internet, mais aucune machine du réseau du bureau (ni le serveur lui-même) : une machine du bureau dont elle a besoin (une passerelle, par exemple) n'est ouverte qu'à cette app, par un administrateur, et l'app perd alors Internet sauf les ports qu'il rouvre ; signale-la dans ton résumé, avec les services Internet que l'app appelle ;
+- l'app joint Internet, mais aucune machine du réseau du bureau (ni le serveur lui-même) : une machine du bureau dont elle a besoin (une passerelle, par exemple) n'est ouverte qu'à cette app, par un administrateur, et l'app perd alors Internet sauf les ports qu'il rouvre ; signale-la à la personne, avec les services Internet que l'app appelle ;
 - aucun serveur de base de données dans l'image : la plateforme les fait tourner à côté de l'app (champ `base`), et le vérificateur refuse une image qui en embarque un.
 
 HTTPS, nom de domaine, connexion des utilisateurs et routage sont gérés par la plateforme. N'ajoute ni certificat, ni écran de connexion, ni étiquette `traefik`.
@@ -21,21 +21,27 @@ HTTPS, nom de domaine, connexion des utilisateurs et routage sont gérés par la
 La personne est déjà connectée par Keycloak quand elle atteint l'app. Chaque requête porte ces en-têtes, posés par la plateforme et impossibles à imiter :
 
 - `X-Auth-Request-Email` : son e-mail ;
-- `X-Auth-Request-Groups` : ses rôles Keycloak, `role:<rôle>` pour un rôle du realm et `role:<client>:<rôle>` pour un rôle de client (ex. `role:compta`). L'en-tête peut être répété ou réunir plusieurs valeurs séparées par des virgules : lis toutes ses valeurs et découpe-les sur les virgules.
+- `X-Auth-Request-Groups` : ses rôles Keycloak, `role:<rôle>` pour un rôle du realm et `role:<client>:<rôle>` pour un rôle de client (ex. `role:compta`). L'en-tête peut être répété ou réunir plusieurs valeurs séparées par des virgules : lis toutes ses valeurs et découpe-les sur les virgules. Ces rôles servent à une app qui en vérifie déjà ; sinon, une partie réservée l'est par une liste d'e-mails dans l'app.
 
 Dans le navigateur, `fetch('/oauth2/userinfo')` renvoie `{"email": …, "groups": […]}` pour la même personne. Un lien vers `/oauth2/sign_out` la déconnecte de la plateforme et de Keycloak.
 
-Une app qui lit les comptes Keycloak (API d'administration) utilise exactement les variables `KEYCLOAK_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID` et `KEYCLOAK_CLIENT_SECRET`, déclarées avec la description « fourni par la plateforme » : la plateforme les remplit avec un compte de service en lecture seule, une fois qu'un administrateur a ajouté l'app à `ANNUAIRE_APPS` (`plateforme/config.env`) : signale-le dans ton résumé.
-
-## Base de données repérée dans ce projet
-
-Repérée automatiquement avant toi (indices à confirmer en lisant le code ; une mention isolée, dans une documentation par exemple, ne suffit pas) :
-
-{{INDICES}}
+Une app qui lit les comptes Keycloak (API d'administration) utilise exactement les variables `KEYCLOAK_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID` et `KEYCLOAK_CLIENT_SECRET`, déclarées avec la description « fourni par la plateforme » : la plateforme les remplit avec un compte de service en lecture seule, une fois qu'un administrateur a ajouté l'app à `ANNUAIRE_APPS` (`plateforme/config.env`) : dis-le à la personne.
 
 ## Ce que tu produis
 
-1. **`Dockerfile`** : image officielle avec une version précise (jamais `latest`), plusieurs étapes si utile, aucune dépendance de développement dans l'image finale, aucun secret.
+1. **`Dockerfile`** : image officielle avec une version précise (jamais `latest`), plusieurs étapes si utile, aucune dépendance de développement dans l'image finale, aucun secret. Bibliothèques aux versions fixées (fichier de verrou, ou versions exactes dans `requirements.txt`). Pour une petite app Python sans dépendance :
+
+   ```dockerfile
+   FROM python:3.13.1-slim
+   WORKDIR /app
+   COPY main.py .
+   ENV PYTHONUNBUFFERED=1 DATA_DIR=/data
+   RUN mkdir /data && chown 1000:1000 /data
+   USER 1000
+   EXPOSE 8080
+   CMD ["python3", "main.py"]
+   ```
+
 2. **`.dockerignore`** : exclut au moins `.git`, les dépendances installées localement, les bases de données et les fichiers de données.
 3. **`deploy.json`**, exactement de cette forme (JSON valide, sans commentaire). S'il existe déjà, complète-le en gardant ses valeurs, notamment `memoire` :
 
@@ -56,16 +62,16 @@ Repérée automatiquement avant toi (indices à confirmer en lisant le code ; un
    }
    ```
 
-   - `nom` : le nom du dossier de l'app, ramené aux minuscules, chiffres et tirets (il donne l'adresse de l'app).
+   - `nom` : le nom du dépôt, ramené aux minuscules, chiffres et tirets (il donne l'adresse de l'app).
    - `donnees` : `true` si l'app écrit des données à garder ; elles vont alors dans `/data`.
-   - `variables` : toutes les variables d'environnement que l'app lit, `[]` s'il n'y en a pas. La `description` dit à quoi sert la valeur et où l'obtenir (« clé de l'API OpenWeatherMap, compte gratuit sur openweathermap.org ») : un administrateur la colle ensuite dans le tableau de bord.
-   - `donnees_personnelles` : `true` si l'app stocke ou affiche des informations sur des personnes (noms, e-mails, RH, clients…). Dans le doute, `true`.
+   - `variables` : toutes les variables d'environnement que l'app lit, `[]` s'il n'y en a pas ; sauf celles que la plateforme fournit (`PORT`, `APP_URL`, connexion à la base) et celles que ton `Dockerfile` fixe (`DATA_DIR`…). Une variable non déclarée ne peut pas être renseignée. `obligatoire` : l'app ne sert à rien sans elle ; la vérification lui donne une valeur d'essai, l'app doit donc démarrer avec une valeur fausse. La `description` dit à quoi sert la valeur et où l'obtenir (« clé de l'API OpenWeatherMap, compte gratuit sur openweathermap.org ») : la personne qui gère l'app la colle elle-même dans le tableau de bord, jamais dans une conversation.
+   - `donnees_personnelles` : `true` si l'app stocke ou affiche des informations sur des personnes (noms, e-mails, RH, clients…), `justification` dit lesquelles (vide sinon). Dans le doute, `true`.
    - `sorties_reseau` : les services externes que l'app appelle, `[]` sinon.
-   - `base` : les bases de données de l'app, ou `null` : un moteur (`"postgres"`) ou une liste (`["mysql", "redis"]`) parmi `mariadb`, `mysql`, `postgres`, `mongodb`, `redis`, `couchdb`, et `"sqlite:<chemin dans /data>"` pour un fichier SQLite (`donnees` à `true`). Pars des indices ci-dessus et confirme-les dans le code : pilote ou ORM (mysql2, PDO MySQL, pymysql, SQLAlchemy `mysql+` → `mysql`, ou `mariadb` si l'app vise MariaDB ; pg, psycopg, Prisma `postgresql` → `postgres` ; mongoose, pymongo → `mongodb` ; redis, ioredis → `redis` ; nano → `couchdb` ; sqlite3, better-sqlite3 → `sqlite:`), `docker-compose.yml`, `.env.example`. La plateforme fait tourner chaque serveur à côté de l'app (nom d'hôte : le moteur ; la base porte le nom de l'app, tirets changés en `_`) et donne à l'app les variables de connexion usuelles, à ne pas déclarer dans `variables` : pour la base SQL `DATABASE_URL`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` (aussi `DB_PASS`, `DB_USERNAME`, `DB_DATABASE`, et `MYSQL_*` ou `PGHOST`, `PGUSER`…), puis `MONGODB_URI`, `REDIS_URL`, `COUCHDB_URL`. L'utilisateur a tous les droits sur son serveur : l'app peut créer d'autres bases.
+   - `base` : les bases de données de l'app, ou `null` : un moteur (`"postgres"`) ou une liste (`["mysql", "redis"]`) parmi `mariadb`, `mysql`, `postgres`, `mongodb`, `redis`, `couchdb`, et `"sqlite:<chemin dans /data>"` pour un fichier SQLite (`donnees` à `true`). Repère-les dans le code (une mention isolée, dans une documentation par exemple, ne suffit pas) : pilote ou ORM (mysql2, PDO MySQL, pymysql, SQLAlchemy `mysql+` → `mysql`, ou `mariadb` si l'app vise MariaDB ; pg, psycopg, Prisma `postgresql` → `postgres` ; mongoose, pymongo → `mongodb` ; redis, ioredis → `redis` ; nano → `couchdb` ; sqlite3, better-sqlite3 → `sqlite:`), `docker-compose.yml`, `.env.example`. La plateforme fait tourner chaque serveur à côté de l'app (nom d'hôte : le moteur ; la base porte le nom de l'app, tirets changés en `_`) et donne à l'app les variables de connexion usuelles, à ne pas déclarer dans `variables` : pour la base SQL `DATABASE_URL`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` (aussi `DB_PASS`, `DB_USERNAME`, `DB_DATABASE`, et `MYSQL_*` ou `PGHOST`, `PGUSER`…), puis `MONGODB_URI`, `REDIS_URL`, `COUCHDB_URL`. L'utilisateur a tous les droits sur son serveur : l'app peut créer d'autres bases.
      - **L'app lance elle-même un serveur de base** (installé dans son image, démarré par son script, ou service d'un `docker-compose.yml`) : remplace-le par celui de la plateforme, sans attendre qu'on te le demande. Déclare-le dans `base`, retire le serveur de l'image et du démarrage, et fais lire à l'app les variables ci-dessus (souvent l'app lit déjà `DB_HOST`… : vérifie seulement leurs noms). Les fichiers qu'il chargeait dans la base (schéma, données de départ) vont dans `base_initiale` ; ce qu'il y faisait autrement (requêtes écrites dans le script, autre base nommée par un réglage…), l'app le fait elle-même au démarrage, seulement si c'est absent (`CREATE DATABASE IF NOT EXISTS`…), avec l'utilisateur fourni ; les utilisateurs et mots de passe qu'il créait disparaissent.
      - **L'app se connecte à une base qui existe déjà ailleurs** (adresse donnée par un réglage pointant vers un serveur de l'entreprise, comme `AQ_DB_HOST` ou `COUCHDB_URL` vers une machine existante) : ne déclare rien pour elle, ses données sont là-bas.
      - Au premier lancement la base est vide, sauf ce que charge `base_initiale` : l'app crée ce qui manque encore (tables, collections) si besoin. Les données réelles volumineuses ne vont pas dans le dépôt : un administrateur les charge depuis le tableau (bouton « Charger une base »).
-   - `base_initiale` : la base fournie par le projet, `[]` sinon : la liste ordonnée des fichiers du dépôt qui la créent ou la remplissent, chargés une seule fois, quand la base est créée sur la plateforme (et d'abord dans les serveurs jetables du vérificateur, qui s'arrête sur l'erreur exacte). Ce sont les fichiers que le projet chargeait lui-même : contenu d'un dossier monté dans `/docker-entrypoint-initdb.d` par un `docker-compose.yml` (dans l'ordre alphabétique, comme l'image officielle), fichiers qu'un script envoie à la base (`mysql … < schema.sql`, `psql -f …`), export ou fichier SQLite livré dans le dépôt pour démarrer. Extensions : `.sql` ou `.sql.gz` (MariaDB, MySQL ou PostgreSQL), `.dump` (pg_dump -Fc), `.archive` (mongodump), `.db`, `.sqlite`, `.sqlite3` (posé à l'emplacement de la base SQLite s'il n'y en a pas encore). Un fichier coupé en morceaux (`x.sql.gz.00`, `.01`…) se déclare sous son nom entier (`x.sql.gz`) : la plateforme les remet bout à bout. Pas les migrations que l'app applique elle-même, pas un script `.sh`, et n'ajoute aucun fichier de données au dépôt. `recharger_base` (valeur qui, changée, fait recharger `base_initiale` dans la base en service) appartient à la personne : ne le crée pas, ne le change pas, garde-le s'il existe.
+   - `base_initiale` : la base fournie par le projet, `[]` sinon : la liste ordonnée des fichiers du dépôt qui la créent ou la remplissent, chargés une seule fois, quand la base est créée sur la plateforme (et d'abord dans les serveurs jetables de la vérification, qui s'arrête sur l'erreur exacte). Ce sont les fichiers que le projet chargeait lui-même : contenu d'un dossier monté dans `/docker-entrypoint-initdb.d` par un `docker-compose.yml` (dans l'ordre alphabétique, comme l'image officielle), fichiers qu'un script envoie à la base (`mysql … < schema.sql`, `psql -f …`), export ou fichier SQLite livré dans le dépôt pour démarrer. Extensions : `.sql` ou `.sql.gz` (MariaDB, MySQL ou PostgreSQL), `.dump` (pg_dump -Fc), `.archive` (mongodump), `.db`, `.sqlite`, `.sqlite3` (posé à l'emplacement de la base SQLite s'il n'y en a pas encore). Un fichier coupé en morceaux (`x.sql.gz.00`, `.01`…) se déclare sous son nom entier (`x.sql.gz`) : la plateforme les remet bout à bout. Pas les migrations que l'app applique elle-même, pas un script `.sh`, et n'ajoute aucun fichier de données au dépôt. `recharger_base` (valeur qui, changée, fait recharger `base_initiale` dans la base en service) appartient à la personne : ne le crée pas, ne le change pas, garde-le s'il existe.
    - `memoire` : la mémoire maximale de l'app, en Mo. 512 sauf besoin réel (Java, traitement d'images ou de gros fichiers, modèle chargé en mémoire…), 4096 au plus ; dis pourquoi dans `remarques`. Le serveur a 8 Go pour toutes les apps.
 4. **Les modifications minimales du code** : écouter sur `PORT` (8080 par défaut), ajouter `/healthz`, écrire les données dans `DATA_DIR` (défaut `/data`), lire les secrets dans des variables d'environnement, désactiver tout mode debug. Une clé ou un mot de passe écrit en dur dans le code passe dans une variable d'environnement, déclarée dans `variables`. Si l'app a sa propre connexion (OIDC, Keycloak, page de login…), garde-la mais fais-lui accepter l'en-tête : quand `X-Auth-Request-Email` est présent, la personne est connectée avec cet e-mail et les rôles de `X-Auth-Request-Groups` (une vérification de rôle porte sur eux), sans redirection ni appel à Keycloak, et son bouton de déconnexion mène à `/oauth2/sign_out` ; sans l'en-tête, rien ne change. Une connexion faite dans le navigateur (keycloak-js, oidc-client…) se retire : l'identité vient de `/oauth2/userinfo`. Les variables propres à cette connexion (client OIDC, adresse de redirection…) deviennent facultatives, avec la description « inutile derrière la plateforme ».
 5. **La documentation du dépôt**, en français et courte, sans rien inventer :
@@ -88,19 +94,21 @@ Repérée automatiquement avant toi (indices à confirmer en lisant le code ; un
      Cette app est mise en ligne par la plateforme du dépôt `Murgat-Ingenierie/deployer` : avant de toucher à la connexion, à la base de données ou au déploiement, lis son `GUIDE-CLAUDE.md` (ne modifie pas ce dépôt-là).
      - Connexion : fournie par la plateforme (en-têtes `X-Auth-Request-Email` et `X-Auth-Request-Groups`) ; ne code aucune connexion et ne crée rien dans Keycloak (ni client, ni rôle) : les personnes à qui une partie de l'app est réservée sont listées par e-mail dans l'app.
      - Base de données : MariaDB fournie par la plateforme (variables `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`) ; n'installe aucun serveur de base dans l'app. Les fichiers de départ de la base sont listés dans `base_initiale` (deploy.json) et chargés à sa création ; les données réelles volumineuses passent par le tableau de bord (README, « Base de données »), jamais par une commande sur le serveur.
-     - Mise à jour : une branche et une PR par sujet, jamais de push direct sur `main` (repartir de `main` à jour, la plateforme y ajoute ses commits de préparation). Quand la personne dit que c'est prêt, fusionne la PR (`gh pr merge --squash --delete-branch`) ; correction urgente : une petite PR fusionnée tout de suite. La fusion d'une PR met l'app en ligne toute seule (avec ce qui aurait été poussé directement avant elle), et la personne qui gère l'app en est prévenue dans le chat : ne fusionne jamais une PR que la personne n'a pas déclarée prête. Détails : partie 5 de `GUIDE-CLAUDE.md`.
+     - Mise à jour : une branche et une PR par sujet, jamais de push direct sur `main` (repartir de `main` à jour, la plateforme y ajoute parfois un commit). Quand la personne dit que c'est prêt, fusionne la PR (`gh pr merge --squash --delete-branch`) ; sans `gh`, avec la clé du projet : `git push origin HEAD:pret/<sujet>`, et la plateforme ouvre la PR et la fusionne ; correction urgente : pareil, tout de suite. Un changement de réglage (variable d'environnement), de base, de dépendance ou de démarrage met aussi à jour `deploy.json` et le `Dockerfile`, dans la même PR, selon `CONSIGNE.md` du dépôt `Murgat-Ingenierie/deployer` : la plateforme ne les écrit pas. La fusion d'une PR met l'app en ligne toute seule (avec ce qui aurait été poussé directement avant elle), et la personne qui gère l'app en est prévenue dans le chat : ne fusionne jamais une PR que la personne n'a pas déclarée prête. Détails : partie 5 de `GUIDE-CLAUDE.md`.
      ```
-   - `.env.example` : une ligne `NOM=` par variable de `variables`, sans valeur, précédée d'un commentaire qui reprend sa description ;
-   - `.gitignore` : ajoute `.env` et les dépendances installées localement s'ils n'y sont pas.
+   - `.env.example` : une ligne `NOM=` par variable de `variables`, sans valeur, précédée d'un commentaire qui reprend sa description (pas de fichier si `variables` est vide) ;
+   - `.gitignore` : ajoute `.env`, les dépendances installées localement et les données de l'app (`data/`, `*.db`…) s'ils n'y sont pas.
    Ne recopie jamais une vraie valeur trouvée dans un fichier `.env` : seulement le nom de la variable.
-
-## Tes outils
-
-Tu lis et modifies les fichiers avec les outils de fichiers. Dans le shell, seules passent `{{VERIFIER}} .` et des lectures d'une seule commande (`ls`, `find .`, `grep`, `cat`), sans `&&`, `;`, `|`, redirection ni script : toute autre commande est refusée, inutile d'essayer.
 
 ## Comment tu vérifies
 
-Lance `{{VERIFIER}} .` depuis le dossier de l'app. Il construit l'image, la lance avec les contraintes ci-dessus (et les serveurs de base déclarés, vides), puis vérifie l'absence de serveur de base dans l'image, `/healthz`, `/` (aussi avec les en-têtes d'identité de la plateforme : aucun renvoi vers une connexion), l'absence de connexion Keycloak dans le navigateur et un redémarrage. Il affiche `OK`, ou `ECHEC : raison` suivi des journaux du conteneur. Corrige et relance jusqu'à `OK`, en 5 tentatives au plus.
+À chaque mise en ligne, la plateforme construit l'image et la lance avec les contraintes ci-dessus (et les serveurs de base déclarés, vides), puis vérifie l'absence de serveur de base dans l'image, `/healthz`, `/` (aussi avec les en-têtes d'identité de la plateforme : aucun renvoi vers une connexion), l'absence de connexion Keycloak dans le navigateur et un redémarrage. Avant d'envoyer l'app (`GUIDE-CLAUDE.md`, partie 5), tout étant enregistré dans git :
+
+- `git ls-files` montre `Dockerfile`, `.dockerignore` et `deploy.json`, et `deploy.json` est un JSON valide ;
+- si l'ordinateur a de quoi la lancer, l'app, avec `PORT=8080` et `DATA_DIR` vers un dossier temporaire, répond 200 sur `/healthz`, et s'ouvre sur `/` avec un en-tête `X-Auth-Request-Email` d'essai ;
+- si Docker est déjà installé, clone `https://github.com/Murgat-Ingenierie/deployer.git` dans un dossier temporaire et lance son `verifier.sh <dossier de l'app>` jusqu'à `OK` (il affiche sinon `ECHEC : raison`, et les journaux). N'installe ni Docker ni langage sans l'accord de la personne : la plateforme fait ce contrôle.
+
+En cas d'échec, l'ancienne version reste en ligne, et la raison se lit sans compte GitHub (`GUIDE-CLAUDE.md`, partie 6).
 
 ## Interdits
 
@@ -110,6 +118,6 @@ Lance `{{VERIFIER}} .` depuis le dossier de l'app. Il construit l'image, la lanc
 - Modifier un fichier hors du dossier de l'app.
 - Si l'app n'est pas une app web capable de tourner dans un conteneur Linux (app mobile, de bureau, besoin d'un GPU…), ne produis rien et explique pourquoi.
 
-## Ta réponse finale
+## Ce que tu dis à la personne
 
-En français et courte : techno détectée, fichiers créés ou modifiés, résultat du vérificateur, variables à fournir, données personnelles (oui ou non, et pourquoi), points d'attention pour le relecteur.
+En français et court : les réglages à renseigner (nom, à quoi ça sert, où l'obtenir), si l'app garde des données personnelles, et ce qu'un administrateur doit faire, s'il y a quelque chose.

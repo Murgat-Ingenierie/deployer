@@ -1,0 +1,71 @@
+# Crée le dépôt privé d'une nouvelle app sous claude-murgat, avec un CLAUDE.md qui dit à Claude tout ce qu'il doit
+# savoir. Lancé par le tableau de bord (« Nouveau projet », tout compte Keycloak). Le Claude de la personne s'y relie
+# ensuite par un lien à usage unique (tableau.py, cles.yml), puis pousse des branches « pret/… », que claude-murgat
+# fait passer par une PR (fusionner.yml). Un dépôt fait autrement est refusé.
+# Le journal est public : il ne montre que le nom du projet, jamais un e-mail.
+name: Nouveau projet
+run-name: Nouveau projet ${{ inputs.nom }} ${{ inputs.reference }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      nom:
+        description: "Nom du projet, qui donne son adresse (exemple : heure-beaufort)"
+        required: true
+        type: string
+      reference:
+        description: "Rempli par le tableau de bord, pour suivre ce passage"
+        type: string
+
+permissions:
+  contents: read # le catalogue : noms déjà pris
+
+concurrency:
+  group: nouveau-projet-${{ inputs.nom }}
+  cancel-in-progress: false
+
+jobs:
+  creer:
+    runs-on: ubuntu-latest
+    environment: { name: projets, deployment: false } # le jeton n'est lisible que depuis main (README)
+    timeout-minutes: 5
+    env:
+      NOM: ${{ inputs.nom }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Créer le dépôt
+        env:
+          GH_TOKEN: ${{ secrets.PROJETS_TOKEN || secrets.APPS_TOKEN }}
+        run: |
+          refuser() { echo "::error::$1"; echo "## $1" >>"$GITHUB_STEP_SUMMARY"; exit 1; }
+          droit="le jeton PROJETS_TOKEN (dépôt deployer, Settings > Environments > projets) doit être celui de claude-murgat, avec « Administration » et « Contents » en écriture sur tous ses dépôts"
+          # Même règle que le tableau et verifier.sh (noms réservés compris).
+          [[ "$NOM" =~ ^[a-z][a-z0-9-]{0,39}[a-z0-9]$ && ! "$NOM" =~ ^(auth|relue|tableau)$ ]] ||
+            refuser "Nom de projet invalide : minuscules, chiffres et tirets, une lettre au début, 41 caractères au plus"
+          [ ! -e "catalogue/$NOM.json" ] || refuser "« $NOM » est déjà le nom d'une app publiée : en choisir un autre"
+          [ "$(gh api user --jq .login)" = claude-murgat ] || refuser "Création impossible : $droit"
+
+          depot="claude-murgat/$NOM" marque="Projet créé depuis le tableau de bord"
+          if trouve=$(gh api "repos/$depot" --jq '.full_name + " " + (.description // "")' 2>"$RUNNER_TEMP/erreur"); then
+            # GitHub suit les dépôts renommés : le nom rendu doit être le nom demandé. Déjà créé d'ici : le tableau,
+            # qui sait à qui est chaque projet, ne le redemande que pour cette personne.
+            [ "$trouve" = "$depot $marque" ] || refuser "Le dépôt $depot existe déjà : choisir un autre nom"
+          elif grep -q "HTTP 404" "$RUNNER_TEMP/erreur"; then
+            gh api user/repos -f name="$NOM" -f description="$marque" -F private=true --silent ||
+              refuser "GitHub refuse de créer $depot : $droit"
+          else
+            cat "$RUNNER_TEMP/erreur"
+            refuser "GitHub injoignable : réessayer dans quelques minutes"
+          fi
+
+          # Premier commit : main existe tout de suite, tout le code peut donc arriver par des PR.
+          if ! gh api "repos/$depot/contents/CLAUDE.md" --silent 2>/dev/null; then
+            sed "s/{{NOM}}/$NOM/g" plateforme/CLAUDE-projet.md >"$RUNNER_TEMP/CLAUDE.md"
+            python3 -I plateforme/consigne_claude_md.py "$RUNNER_TEMP/CLAUDE.md" CONSIGNE.md >/dev/null # sa ligne « Mise à jour »
+            gh api -X PUT "repos/$depot/contents/CLAUDE.md" -f message="Consignes de la plateforme" -f content="$(base64 -w0 "$RUNNER_TEMP/CLAUDE.md")" --silent ||
+              refuser "Dépôt $depot créé, mais GitHub refuse d'y écrire : $droit"
+          fi
+          echo "## $NOM prêt : dépôt privé $depot" >>"$GITHUB_STEP_SUMMARY"

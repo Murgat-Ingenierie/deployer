@@ -9,17 +9,20 @@ dir=$(cd "${1:?usage : verifier.sh <dossier-de-l-app>}" && pwd)
 racine=$(cd "$(dirname "$0")" && pwd)
 echec() { echo "ECHEC : $*"; exit 1; }
 
-[ -f "$dir/Dockerfile" ] || echec "Dockerfile manquant"
-[ -f "$dir/deploy.json" ] || echec "deploy.json manquant"
+manquants=""
+for fichier in Dockerfile deploy.json; do [ -f "$dir/$fichier" ] || manquants+="${manquants:+ et }$fichier"; done
+[ -z "$manquants" ] || echec "manque à la racine du dépôt : $manquants. Le Claude de l'app l'écrit, selon https://raw.githubusercontent.com/Murgat-Ingenierie/deployer/main/CONSIGNE.md"
 grep -qiE '^[[:space:]]*LABEL[[:space:]].*traefik' "$dir/Dockerfile" && echec "étiquette traefik interdite dans le Dockerfile"
 
 # deploy.json : nom, besoin de /data, variables obligatoires (valeurs de test injectées).
 vars=$(python3 -I - "$dir/deploy.json" <<'PY'
-import json, re, shlex, sys
+import json, os, re, shlex, sys
 try:
     d = json.load(open(sys.argv[1]))
 except Exception as e:
     sys.exit(f"ECHEC : deploy.json illisible ({e})")
+if not isinstance(d, dict) or not all(isinstance(v, dict) for v in d.get("variables") or []):
+    sys.exit("ECHEC : deploy.json : un objet, dont 'variables' est une liste d'objets {nom, secret, obligatoire, description} (CONSIGNE.md)")
 nom = d.get("nom", "")
 if not isinstance(nom, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", nom) or nom in ("auth", "relue", "tableau"):
     sys.exit("ECHEC : 'nom' doit être en minuscules, chiffres et tirets (auth, relue et tableau sont réservés)")
@@ -31,6 +34,15 @@ if not isinstance(d.get("variables"), list) or not isinstance(d.get("sorties_res
 envs = [v.get("nom", "") for v in d["variables"] if v.get("obligatoire")]
 if any(not re.fullmatch(r"[A-Z_][A-Z0-9_]*", e) for e in envs):
     sys.exit("ECHEC : nom de variable invalide dans 'variables'")
+# Réglages que le tableau ne proposera pas : signalés, sans arrêter la mise en ligne.
+valides = {str(v.get("nom")) for v in d["variables"] if re.fullmatch(r"[A-Z_][A-Z0-9_]{0,63}", str(v.get("nom")))}
+exemple = os.path.join(os.path.dirname(sys.argv[1]), ".env.example")
+lues = re.findall(r"^\s*(?:export\s+)?(\w+)\s*=", open(exemple, encoding="utf-8", errors="replace").read(), re.M) if os.path.isfile(exemple) else []
+fournies = r"PORT|APP_URL|DATA_DIR|DATABASE_URL|(DB|MYSQL|MARIADB|PG|POSTGRES|MONGO|REDIS|COUCHDB).*"  # par la plateforme
+oubliees = sorted({n for n in [str(v.get("nom")) for v in d["variables"]] + lues if n not in valides and not re.fullmatch(fournies, n)})
+if oubliees:
+    print(f"{'::warning::' if os.environ.get('GITHUB_ACTIONS') else 'ATTENTION : '}Réglages impossibles à renseigner dans le tableau : "
+          f"{', '.join(oubliees)[:300]}. À déclarer dans 'variables' (deploy.json), en majuscules, chiffres et _.", file=sys.stderr)
 memoire = d.get("memoire", 512)
 if not isinstance(memoire, int) or isinstance(memoire, bool) or not 128 <= memoire <= 4096:
     sys.exit("ECHEC : 'memoire' doit être un nombre de Mo entre 128 et 4096 (512 si absent)")

@@ -114,6 +114,7 @@
     h2 { font-size: 21px; font-weight: 700; margin: 36px 0 12px; }
     h2 .nombre { color: var(--brume); font-weight: 400; }
     .panneau { background: var(--ecume); border-radius: 16px; padding: 18px 20px; }
+    .panneau + .panneau { margin-top: 16px; }
     .note { color: var(--brume); font-size: 15px; margin: 8px 0 0; max-width: 64ch; }
     .panneau > .note:first-child { margin-top: 0; }
 
@@ -144,6 +145,8 @@
     .faits dt { color: var(--brume); }
     .faits dd { margin: 0; overflow-wrap: anywhere; }
     .gerer { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+    .acces-claude { align-items: center; }
+    .acces-claude p { flex: 1 1 16rem; margin: 0; max-width: none; }
     .reglage-app { padding: 14px 0; border-top: 1px solid var(--trait); }
     .reglage-app:first-of-type { border-top: 0; padding-top: 4px; }
     .reglage-app__tete { display: flex; gap: 8px 14px; flex-wrap: wrap; align-items: baseline; }
@@ -229,16 +232,18 @@
     .statut[data-ton="alerte"] { color: var(--alerte); background: color-mix(in srgb, var(--alerte) 13%, transparent); }
     .formulaire { display: grid; gap: 10px; }
     .formulaire > input[aria-invalid="true"] { border-color: var(--alerte); }
+    .message-claude { max-height: 22rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.5 ui-monospace, monospace; border: 1px solid var(--trait); border-radius: 8px; padding: 12px; }
     .erreur-champ { margin: 0; color: var(--alerte); font-weight: 700; }
     /* Au clic sur « Déployer », le formulaire se transforme en suivi (même nom de transition). */
     .deploiement { view-transition-name: deploiement; }
     ::view-transition-group(deploiement) { animation-duration: .38s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
     .vague + .panneau { margin-top: 24px; }
-    .formulaire > input, .formulaire select {
+    .formulaire > input, .formulaire textarea, .formulaire select {
       font: inherit; padding: 10px 14px; border-radius: 10px;
       border: 2px solid var(--trait); background: var(--galet); color: var(--encre);
     }
-    .formulaire > input:focus-visible { border-color: var(--encre); outline: none; }
+    .formulaire textarea { width: 100%; min-height: 5.5rem; resize: vertical; }
+    .formulaire > input:focus-visible, .formulaire textarea:focus-visible { border-color: var(--encre); outline: none; }
     .formulaire fieldset { border: 0; padding: 0; margin: 8px 0 0; display: grid; gap: 8px; }
     .formulaire legend { padding: 0; margin-bottom: 6px; }
     .choix { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 2px solid var(--trait); border-radius: 12px; cursor: pointer; }
@@ -507,7 +512,7 @@
       : nv.erreur ? `Nouvelle version depuis ${quand}, pas encore vérifiée : voir la page de l'app.`
       : `Nouvelle version en préparation depuis ${quand}, pas encore déclarée prête : voir la page de l'app.`;
     if (echecAuto(nv)) return `Nouvelle version prête depuis ${quand}, mais sa mise en ligne automatique a échoué : l'ancienne version reste en ligne`
-      + (app.peut_gerer && etat.moi.actions_directes ? " (bouton « Mettre en ligne la nouvelle version » dans la page de l'app pour la relancer)." : '.');
+      + (app.peut_gerer && etat.moi.actions_directes ? " (la page de l'app dit quoi faire)." : '.');
     return `Nouvelle version prête depuis ${quand} : elle part en ligne toute seule, en 5 à 10 minutes.`;
   };
   const echecAuto = nv => nv.auto === 'echec' || nv.auto === 'sans issue';
@@ -577,7 +582,8 @@
       detail = [`${pluriel(groupes.ok.length, 'app')} en ligne${groupes.pause.length ? `, ${groupes.pause.length} en pause` : ''}. `, ilYa(etat.genere, 'Vérifié il y a {}.')];
     }
     const tete = phrase(titre, el('span', {}, detail), ton);
-    tete.append(el('div', { class: 'gerer' }, el('a', { class: 'bouton bouton--plein', href: '#/deployer', dataset: { cle: 'nouvelle-app' } }, 'Déployer une app')));
+    tete.append(el('div', { class: 'gerer' }, el('a', { class: 'bouton bouton--plein', href: '#/projet', dataset: { cle: 'nouveau-projet' } }, 'Nouveau projet'),
+      el('a', { class: 'bouton', href: '#/deployer', dataset: { cle: 'nouvelle-app' } }, 'Déployer une app')));
     const blocs = [tete, ...bandeaux(), vague()];
     const titres = { panne: 'En panne', ok: 'En ligne', pause: 'En pause' };
     for (const g of ['panne', 'ok', 'pause']) {
@@ -667,7 +673,7 @@
             ? el('p', { class: 'note' }, `Le code en ligne est le dernier que le tableau a vu sur GitHub. Le redéployer le reprend tel quel (après un échec, par exemple).${app.revue_depassee ? suite : ''}`)
             : echecAuto(nv)
             ? el('p', { class: 'avertissement' }, 'Une nouvelle version est prête', contenu, ", mais sa mise en ligne automatique a échoué : l'ancienne version reste en ligne. "
-              + `Les administrateurs sont prévenus ; le bouton ci-dessous la relance.${suite}`)
+              + `Pour la faire corriger, dites à Claude, dans la conversation où l'app est faite : « La mise en ligne a échoué, regarde pourquoi et corrige. » Si ce n'était qu'une panne passagère, le bouton ci-dessous la relance.${suite}`)
             : el('p', { class: 'note' }, 'Une nouvelle version est prête', contenu, ` : elle part en ligne toute seule, en 5 à 10 minutes (recherche de secrets et vérification d'abord). ${app.gestionnaire || "La personne qui gère l'app"} reçoit un message dans le chat quand c'est fait.${suite}`),
             el('div', { class: 'gerer' },
               lancee ? null : el('button', { type: 'button', class: neuve || app.revue_depassee ? 'bouton bouton--plein' : 'bouton', dataset: { cle: 'mettre-en-ligne' }, onclick: () => mettreEnLigne(app) },
@@ -680,6 +686,8 @@
         app.revue_depassee ? null : el('button', { type: 'button', class: 'bouton', dataset: { cle: 'pause' }, onclick: () => confirmer(app, app.active ? 'desactiver' : 'reactiver') },
           VERBES[app.active ? 'desactiver' : 'reactiver'].bouton),
         el('button', { type: 'button', class: 'bouton bouton--danger', dataset: { cle: 'supprimer' }, onclick: () => confirmer(app, 'supprimer') }, 'Supprimer')));
+      if (etat.moi.actions_directes && dansSonDepot(app)) gerer.append(peutRelier(app) ? accesClaude(app.nom)
+        : el('p', { class: 'note' }, "Pour qu'un Claude modifie l'app, un administrateur du tableau doit d'abord confirmer que tu la gères : « Qui la gère », sur cette page, puis « Enregistrer »."));
       if (!etat.moi.actions_directes) gerer.append(el('p', { class: 'note' },
         "Le tableau n'est pas encore relié à GitHub : ces boutons expliquent comment faire la demande sur GitHub. Pour qu'ils agissent directement, voir ",
         el('a', { href: '#/reglages' }, 'Réglages'), '.'));
@@ -733,7 +741,7 @@
   const nomMoteur = moteur => moteur.startsWith('sqlite:') ? `SQLite (${moteur.slice(7)})` : NOMS_MOTEURS[moteur] || moteur;
   function baseApp(app) {
     const bases = app.bases || [];
-    if (!bases.length) return panneau(el('p', { class: 'note' }, "Cette app n'a pas de base de données déclarée. Au déploiement, Claude en déclare une dès que l'app en utilise "
+    if (!bases.length) return panneau(el('p', { class: 'note' }, "Cette app n'a pas de base de données déclarée. Si l'app en utilise une, dites à son Claude de la déclarer dans deploy.json "
       + '(MariaDB, MySQL, PostgreSQL, MongoDB, Redis, CouchDB ou SQLite) : la plateforme fait tourner le serveur et ce bouton permet d\'y charger des données.'));
     const blocs = bases.map(b => el('p', {}, el('strong', {}, nomMoteur(b.moteur)), b.taille ? `, ${taille(b.taille)}` : '',
       b.etat && b.etat !== 'running' ? `. Serveur : ${b.etat}.` : '.'));
@@ -969,7 +977,7 @@
     const moi = etat.moi || {};
     const mode = suivi ? { 'en-cours': 'coule', reussi: 'reussi' }[issueSuivi()] || 'echec' : '';
     const blocs = [el('a', { class: 'retour', href: '#/apps', dataset: { cle: 'retour' } }, 'Toutes les apps'),
-      phrase('Déployer une app', "Claude la prépare, le serveur la vérifie puis la met en ligne, en 5 à 10 minutes. Chaque étape s'affiche ici en direct."),
+      phrase('Déployer une app', "Le serveur la vérifie puis la met en ligne, en 5 à 10 minutes. Chaque étape s'affiche ici en direct."),
       ...bandeaux(), vague(mode)];
     if (!moi.actions_directes) blocs.push(panneau(el('p', { class: 'note' }, "Le tableau n'est pas encore relié à GitHub : voir ", el('a', { href: '#/reglages' }, 'Réglages'), '.')));
     else blocs.push(suivi ? panneauSuivi() : formulaireDeploiement());
@@ -1047,12 +1055,148 @@
     }
   }
 
+  const domaineApps = () => (etat && etat.reglages && etat.reglages.domaine_interne) || 'apps.charlesmurgat.com';
+  // Page « Nouveau projet » : le workflow crée le dépôt privé, puis la page donne le lien à coller à Claude. Ce lien, à
+  // usage unique, ne contient aucune clé : Claude crée la sienne sur l'ordinateur de la personne (tableau.py, relier()).
+  const DUREE_CLE = 30, DUREE_LIEN = 3600000; // jours, comme cles.yml, qui la retire ; ms, comme tableau.py
+  let projet = (() => { try { const p = JSON.parse(sessionStorage.getItem('projet') || 'null'); return p && Date.now() - p.debut < DUREE_LIEN ? p : null; } catch { return null; } })();
+  let erreurProjet = null, envoiProjet = false;
+  // Questions facultatives sur l'app (tableau.py, QUESTIONS), lues par Claude quand il se relie. Rien de tapé ne se perd : la
+  // saisie reste dans l'onglet jusqu'au lien ; les réponses, ensuite, dans ce navigateur, pour un lien redemandé plus tard.
+  const QUESTIONS = [['but', 'Que doit faire l\'app ?', 'Par exemple : suivre les commandes d\'aliment, voir le stock restant, prévenir quand il est bas.'],
+    ['qui', 'Qui s\'en sert ?', 'Par exemple : la compta, 4 personnes ; seule Marie valide.'],
+    ['donnees', 'Avec quelles données ?', 'Par exemple : ce qu\'on saisit à chaque livraison ; un fichier Excel existant à reprendre.']];
+  const MAX_REPONSE = 1500;
+  const lireGarde = (stockage, cle) => { try { return JSON.parse(window[stockage].getItem(cle)) || {}; } catch { return {}; } };
+  const garder = (stockage, cle, valeur) => { try { window[stockage].setItem(cle, JSON.stringify(valeur)); } catch {} };
+  let saisie = lireGarde('sessionStorage', 'saisie-projet'); // { nom, question: réponse }
+  const besoins = lireGarde('localStorage', 'besoins'); // { projet: { question: réponse } }
+  const saisir = cle => e => { saisie[cle] = e.target.value; garder('sessionStorage', 'saisie-projet', saisie); };
+  const rempli = besoin => besoin && Object.values(besoin).some(Boolean);
+  function garderProjet() { try { if (projet) sessionStorage.setItem('projet', JSON.stringify(projet)); else sessionStorage.removeItem('projet'); } catch {} }
+  function vueProjet() {
+    const moi = etat.moi || {}, etape = projet && (projet.issue || 'en-cours');
+    const blocs = [el('a', { class: 'retour', href: '#/apps', dataset: { cle: 'retour' } }, 'Toutes les apps'),
+      phrase('Nouveau projet', "Donne un nom, dis ce que tu veux, puis colle à ton Claude le lien affiché. L'app part en ligne quand tu lui dis que c'est prêt."),
+      ...bandeaux(), vague({ 'en-cours': 'coule', reussi: 'reussi', echec: 'echec' }[etape] || '')];
+    if (!moi.actions_directes) return [...blocs, panneau(el('p', { class: 'note' }, "Le tableau n'est pas encore relié à GitHub : voir ", el('a', { href: '#/reglages' }, 'Réglages'), '.'))];
+    if (!projet) return [...blocs, formulaireProjet(), mesProjets()].filter(Boolean);
+    const autre = el('button', { type: 'button', class: 'bouton', dataset: { cle: 'autre-projet' }, onclick: () => { projet = null; garderProjet(); rendre(); } }, 'Un autre projet');
+    if (etape === 'en-cours') return [...blocs, panneau(el('p', { 'aria-live': 'polite' }, `${projet.nom} : en préparation, moins d'une minute.`))];
+    if (etape === 'echec') return [...blocs, panneau(el('p', { class: 'erreur-champ', role: 'alert' }, `${projet.nom} : ça n'a pas marché${projet.raison ? ` : ${projet.raison}` : ''}.`),
+      el('div', { class: 'gerer' }, el('button', { type: 'button', class: 'bouton bouton--plein', dataset: { cle: 'relancer-projet' }, onclick: () => creerProjet(projet.nom, projet.besoin) }, 'Relancer'), autre,
+        projet.url ? lienExterne(projet.url, 'Détail') : null))];
+    const nouveauLien = principal => el('button', { type: 'button', class: principal ? 'bouton bouton--plein' : 'bouton', dataset: { cle: 'nouveau-lien' }, onclick: () => creerProjet(projet.nom) }, 'Redonner accès');
+    if (Date.now() - projet.debut > DUREE_LIEN) return [...blocs, panneau(el('p', {}, `Le lien pour ${projet.nom} a expiré.`), el('div', { class: 'gerer' }, nouveauLien(true), autre))];
+    const texte = `Relie-toi au projet ${projet.nom} : lance « curl -sS ${projet.lien} » et suis ce qui s'affiche.`;
+    return [...blocs, panneau(el('p', {}, el('strong', {}, `${projet.nom} est prêt.`), " Colle cette ligne à ton Claude, dans Claude Code sur ton ordinateur (pas dans le navigateur) : il se relie tout seul, et trouve le reste dans le dépôt."),
+      el('pre', { class: 'message-claude', tabindex: '0' }, texte),
+      el('p', { class: 'note' }, `Le lien sert une seule fois, dans l'heure ; ensuite, « Redonner accès » en fait un autre. Claude peut alors modifier ${projet.nom}, et rien d'autre, pendant ${DUREE_CLE} jours.`),
+      el('div', { class: 'gerer' }, el('button', { type: 'button', class: 'bouton bouton--plein', dataset: { cle: 'copier-projet' },
+        onclick: e => navigator.clipboard.writeText(texte).then(() => { e.target.textContent = 'Copié'; }) }, 'Copier'), nouveauLien(false), autre))];
+  }
+  function formulaireProjet() {
+    const nom = el('input', { id: 'projet-nom', required: 'required', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', placeholder: 'mon-app',
+      dataset: { cle: 'projet-nom' }, oninput: saisir('nom') });
+    nom.value = saisie.nom || '';
+    return el('form', { class: 'panneau formulaire', onsubmit: e => {
+      e.preventDefault();
+      creerProjet(nom.value.trim().toLowerCase(), Object.fromEntries(QUESTIONS.map(([q]) => [q, (saisie[q] || '').trim()])));
+    } },
+      el('label', { for: 'projet-nom' }, el('strong', {}, 'Nom du projet')),
+      el('p', { class: 'note' }, `Il donne l'adresse de l'app : mon-app sera sur https://mon-app.${domaineApps()}. Minuscules, chiffres et tirets.`),
+      nom,
+      erreurProjet ? el('p', { class: 'erreur-champ', role: 'alert' }, erreurProjet) : null,
+      el('p', { class: 'note' }, "Les trois questions suivantes sont facultatives. Ton Claude lira tes réponses, puis te demandera ce qui manque. App déjà faite : laisse vide. N'écris ni mot de passe, ni information confidentielle sur quelqu'un."),
+      QUESTIONS.map(([q, question, exemple]) => {
+        const plein = el('p', { class: 'note', role: 'status' });
+        const champ = el('textarea', { id: `projet-${q}`, maxlength: String(MAX_REPONSE), placeholder: exemple, dataset: { cle: `projet-${q}` }, oninput: e => { saisir(q)(e); compter(); } });
+        const compter = () => { plein.textContent = champ.value.length < MAX_REPONSE ? '' : `${MAX_REPONSE} caractères au plus : dis la suite à ton Claude.`; plein.hidden = !plein.textContent; };
+        champ.value = saisie[q] || '';
+        compter();
+        return el('div', { class: 'champ' }, el('label', { for: `projet-${q}` }, el('strong', {}, question)), champ, plein);
+      }),
+      el('p', { class: 'note' }, "Tu gères l'app, et tu es seul à pouvoir l'ouvrir au début : tu choisis ensuite qui d'autre y a accès."),
+      el('div', { class: 'gerer' }, el('button', { type: 'submit', class: 'bouton bouton--plein', dataset: { cle: 'creer-projet' } }, 'Créer le projet')));
+  }
+  const dansSonDepot = app => (app.depot || '').toLowerCase() === `claude-murgat/${app.nom}`;
+  const peutRelier = app => etat.moi.admin || app.designe === true; // comme a_moi (tableau.py)
+  // Accès du Claude d'un projet à son code, et le bouton qui le redonne (etat.relies : dernier accès, en secondes). Sans date
+  // ni couleur d'alerte : un accès qui expire est normal, et l'app n'en souffre pas.
+  function accesClaude(nom, titre) {
+    const donne = (etat.relies || {})[nom], expire = donne * 1000 + DUREE_CLE * 86400000 < Date.now();
+    const texte = !donne ? "Pour qu'un Claude modifie l'app, donne-lui accès à son code."
+      : !expire ? 'Claude peut modifier l\'app. Nouvel ordinateur : redonne-lui accès.'
+      : `Accès expiré : c'est normal, il se renouvelle tous les ${DUREE_CLE} jours. ${etat.apps.some(a => a.nom === nom && a.active) ? "L'app marche toujours ; pour la modifier, redonne accès à Claude." : 'Pour continuer, redonne accès à Claude.'}`;
+    return el('div', { class: 'gerer acces-claude' }, el('p', { class: 'note' }, titre ? el('strong', {}, `${titre}. `) : '', texte),
+      el('button', { type: 'button', class: expire ? 'bouton bouton--plein' : 'bouton', dataset: { cle: `acces-${nom}` }, onclick: () => { location.hash = '#/projet'; if (donne) { delete besoins[nom]; garder('localStorage', 'besoins', besoins); } creerProjet(nom); } }, donne ? 'Redonner accès' : 'Donner accès'));
+  }
+  function mesProjets() {
+    const miennes = etat.apps.filter(a => a.gestionnaire === etat.moi.email && dansSonDepot(a) && peutRelier(a)).map(a => a.nom);
+    const noms = [...(etat.projets || []).map(d => d.split('/')[1]), ...miennes];
+    if (!noms.length) return null;
+    return panneau(el('p', {}, el('strong', {}, 'Tes projets')),
+      el('p', { class: 'note' }, `Par sécurité, l'accès de Claude au code se renouvelle tous les ${DUREE_CLE} jours. Claude te le dit le moment venu : clique « Redonner accès », colle-lui la ligne, et il reprend. Tes apps, elles, marchent toujours. L'accès vaut pour un ordinateur à la fois.`),
+      noms.map(nom => accesClaude(nom, nom)));
+  }
+  async function demanderProjet(nom, besoin) { // crée le projet (suivi à suivre), ou donne le lien d'un projet qui est à la personne
+    const rep = await fetch('/projet', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Tableau': '1' }, body: JSON.stringify({ nom, besoin: rempli(besoin) ? besoin : besoins[nom] }) });
+    const corps = await rep.json().catch(() => ({}));
+    if (!rep.ok) throw new Error(corps.erreur || `erreur ${rep.status}`);
+    return corps;
+  }
+  function lienRecu(p, lien) {
+    Object.assign(p, { lien, issue: 'reussi' });
+    if (!p.besoin) return; // lien d'un projet déjà créé : le formulaire n'y est pour rien
+    if (rempli(p.besoin)) garder('localStorage', 'besoins', Object.assign(besoins, { [p.nom]: p.besoin }));
+    garder('sessionStorage', 'saisie-projet', saisie = {});
+    delete p.besoin;
+  }
+  async function creerProjet(nom, besoin) { // besoin : réponses du formulaire ; sans lui, celles gardées pour ce projet
+    if (envoiProjet) return;
+    envoiProjet = true;
+    erreurProjet = null;
+    document.activeElement && document.activeElement.blur(); // sinon rendre() attend la fin de la saisie
+    projet = { nom, besoin, debut: Date.now() };
+    rendre();
+    try {
+      const { depuis, suivi, lien } = await demanderProjet(nom, besoin);
+      if (lien) lienRecu(projet, lien); else Object.assign(projet, { depuis, suivi });
+      garderProjet();
+      suivreProjet();
+    } catch (e) {
+      projet = null;
+      garderProjet();
+      saisie.nom = saisie.nom || nom;
+      erreurProjet = `Ça n'a pas marché : ${e.message}.`;
+    }
+    envoiProjet = false;
+    rendre();
+  }
+  async function suivreProjet() {
+    const p = projet;
+    while (p && p === projet && !p.issue) {
+      try {
+        const rep = await fetch(`/suivi?projet=${encodeURIComponent(p.suivi)}&depuis=${p.depuis}`, { cache: 'no-store', redirect: 'manual' });
+        const d = rep.ok ? await rep.json() : {};
+        if (d.statut === 'completed' && d.conclusion === 'success') { // dépôt créé : la même demande donne maintenant son lien
+          const suite = await demanderProjet(p.nom, p.besoin);
+          if (suite.lien) lienRecu(p, suite.lien); else Object.assign(p, { depuis: suite.depuis, suivi: suite.suivi });
+        } else if (d.statut === 'completed') Object.assign(p, { issue: 'echec', raison: d.raison, url: d.url });
+      } catch {}
+      if (!p.issue && Date.now() - p.debut > 600000) Object.assign(p, { issue: 'echec', raison: "GitHub n'a pas répondu en 10 minutes" });
+      if (p !== projet) return;
+      if (p.issue) { garderProjet(); rendre(); return; }
+      await new Promise(r => setTimeout(r, 3000));
+    }
+  }
+
   // Suivi en direct du déploiement lancé d'ici : étapes du workflow GitHub (GET /suivi, toutes les 3 s).
   const ETAPES = [
     ['', 'Lancer le déploiement', 'GitHub démarre le déploiement : quelques secondes.'],
     ["Récupérer l'app", 'Récupérer le code', ''],
     ['Chercher des secrets dans le code', 'Chercher des secrets dans le code', ''],
-    ["Claude prépare l'app", "Préparer l'app", "Claude écrit ce qu'il faut pour la plateforme et teste l'app : 1 à 3 minutes."],
+    ["Préparer l'app", "Préparer l'app", ''],
     ['Vérification indépendante', "Vérifier l'app", "L'app est construite et lancée comme sur le serveur."],
     ['Publier', 'Publier', ''],
     ['Attendre la mise en ligne', 'Mettre en ligne', "Le serveur construit l'app et la démarre : jusqu'à 5 minutes."],
@@ -1117,7 +1261,7 @@
     const actions = suiviEl.querySelector('.suivi__actions'), cleActions = `${issue}|${(d && d.url) || ''}`;
     if (actions.dataset.cle === cleActions) return;
     actions.dataset.cle = cleActions;
-    const domaine = (etat && etat.reglages && etat.reglages.domaine_interne) || 'apps.charlesmurgat.com';
+    const domaine = domaineApps();
     const autre = el('button', { type: 'button', class: 'bouton', onclick: () => { suivi = null; suiviEl = null; garderSuivi(); avecTransition(() => rendre()); } }, 'Déployer une autre app');
     const relancer = el('button', { type: 'button', class: 'bouton bouton--plein', onclick: () => deployer(suivi.depot) }, 'Relancer');
     const detail = d && d.url ? lienExterne(d.url, issue === 'en-cours' ? 'Suivre sur GitHub' : 'Voir le détail', { class: 'bouton' }) : null;
@@ -1442,7 +1586,7 @@
     const [vue, nom] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
     if (vue === 'apps' && nom) return { section: 'apps', vue: 'app', nom };
     if (['serveur', 'historique', 'reglages'].includes(vue)) return { section: vue, vue };
-    if (vue === 'deployer') return { section: 'apps', vue: 'deployer' };
+    if (vue === 'deployer' || vue === 'projet') return { section: 'apps', vue };
     return { section: 'apps', vue: 'apps' };
   }
   function rendre(nouvelleVue = false) {
@@ -1460,11 +1604,11 @@
         sessionExpiree ? 'Recharger la page pour se reconnecter.' : horsLigne ? 'Vérifier la connexion, puis réessayer.' : ''), ...bandeaux());
       return;
     }
-    if (!nouvelleVue && document.activeElement && document.activeElement.tagName === 'INPUT' && main.contains(document.activeElement)) return;
+    if (!nouvelleVue && document.activeElement && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName) && main.contains(document.activeElement)) return;
     const cle = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.cle : null;
-    const vues = { apps: vueApps, app: () => vueApp(r.nom), deployer: vueDeployer, serveur: vueServeur, historique: vueHistorique, reglages: vueReglages };
+    const vues = { apps: vueApps, app: () => vueApp(r.nom), deployer: vueDeployer, projet: vueProjet, serveur: vueServeur, historique: vueHistorique, reglages: vueReglages };
     main.replaceChildren(...vues[r.vue]());
-    const titres = { apps: 'Apps', app: r.nom, deployer: 'Déployer une app', serveur: 'Serveur', historique: 'Historique', reglages: 'Réglages' };
+    const titres = { apps: 'Apps', app: r.nom, deployer: 'Déployer une app', projet: 'Nouveau projet', serveur: 'Serveur', historique: 'Historique', reglages: 'Réglages' };
     document.title = `${titres[r.vue]} – Apps Charles Murgat`;
     if (nouvelleVue) {
       window.scrollTo(0, 0);
@@ -1520,6 +1664,7 @@
   chargerSiBesoin();
   setInterval(chargerSiBesoin, 3000);
   setInterval(suivre, 3000);
+  suivreProjet(); // création lancée avant un rechargement de la page
   setInterval(majChrono, 1000);
   setInterval(() => {
     for (const s of document.querySelectorAll('[data-depuis]')) s.textContent = s.dataset.modele.replace('{}', duree(depuis(s.dataset.depuis)));
