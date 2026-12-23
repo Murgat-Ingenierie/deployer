@@ -40,6 +40,16 @@ sur la VM (`/var/lib/deployer/deployeurs.json`) ; pour rendre le nom d'un projet
 entrée, et `acces/<nom>.json` à côté, après avoir supprimé le dépôt sur GitHub (sinon la personne suivante
 reçoit l'ancien code). Essais : `python3 -I essais/nouveau_projet.py`.
 
+**Aucune donnée réelle dans un dépôt** (base, export, Excel, CSV, PDF, pièce jointe), même si la personne dit à son
+Claude « pousse tout » : le code va sur GitHub, les données se chargent par le tableau, « Charger une base ». Les
+consignes le disent, et un verrou le vérifie sur l'ordinateur de la personne : `plateforme/pre-push`, crochet git que
+Claude télécharge depuis la branche `main` de ce dépôt quand il relie le dossier (`relier.txt`). Il regarde tout ce que
+GitHub n'a pas encore, commits d'avant compris, et refuse bases, exports, archives, classeurs, documents et textes de
+plus de 50 Ko. Il ne voit pas un petit CSV, une image, des données recopiées dans le code, ni un envoi fait sans lui
+(dossier relié avant, `--no-verify`, page de GitHub) : là, les consignes seules jouent (`GUIDE-CLAUDE.md`, « Ton rôle » :
+Claude est le développeur de l'app, les données vont dans sa base, jamais dans son code). Essais :
+`python3 -I essais/verrou_donnees.py`, que `verrou.yml` rejoue sous Windows, macOS et Linux.
+
 **Jeton `PROJETS_TOKEN`.** Jeton fine-grained du compte `claude-murgat`, « All repositories », sans date de fin,
 en écriture sur « Administration » (créer les dépôts et leurs clés), « Contents » (leur `CLAUDE.md`) et « Pull
 requests » (fusionner). Il se range dans un environnement limité à `main`, pour qu'un workflow poussé sur une
@@ -117,20 +127,18 @@ plateforme, et le vérificateur refuse toute image qui embarque encore `mysqld`,
 `redis-server` ou `couchdb`. Une app branchée sur une base existante ailleurs garde son réglage.
 
 **Base fournie par le projet** : `"base_initiale"` (deploy.json) liste, dans l'ordre, les fichiers
-du dépôt qui créent ou remplissent la base (schéma, données de départ, export, fichier SQLite) ;
-Claude y reprend ce que le projet chargeait lui-même (dossier monté dans
-`/docker-entrypoint-initdb.d`, script qui envoie un `.sql`…). `verifier.sh` les charge dans ses
+du dépôt qui créent la base (schéma, listes de référence ; jamais de données réelles, mais un export
+déjà listé avant cette règle continue d'être chargé) ; Claude y reprend ce que le projet chargeait lui-même (dossier
+monté dans `/docker-entrypoint-initdb.d`, script qui envoie un `.sql`…). `verifier.sh` les charge dans ses
 serveurs jetables (erreur exacte avant toute mise en ligne) ; sur la VM, `synchro.sh` les garde à
 la construction de l'image (`/var/lib/deployer/bases-initiales/<nom>`, `base.py garder`) et
 `base.py lancer` les charge quand la base est créée (volume vide) ; en cas d'échec, la base à
-peine créée est effacée et la raison part dans le chat. Un fichier trop gros pour GitHub se coupe
-(`split -d`, morceaux `.00`, `.01`…) et se déclare sous son nom entier. Quand `"recharger_base"`
-change de valeur, `base_initiale` est rechargée dans la base en service, app arrêtée pendant ce
-temps, une fois par valeur (dernière valeur dans `/var/lib/deployer/bases-initiales/<nom>.recharge`) :
-la personne met sa base en ligne et la remplace sans administrateur. Le tableau affiche ces
-chargements comme les autres.
+peine créée est effacée et la raison part dans le chat. Un fichier en morceaux (`split -d` : `.00`,
+`.01`…) se déclare sous son nom entier. Quand `"recharger_base"` change de valeur, `base_initiale` est
+rechargée dans la base en service, app arrêtée pendant ce temps, une fois par valeur (dernière valeur dans
+`/var/lib/deployer/bases-initiales/<nom>.recharge`). Le tableau affiche ces chargements comme les autres.
 
-Pour y mettre des données réelles ou volumineuses : tableau de bord, page de l'app, **Charger une base** (1000 Mo
+Les données réelles passent toutes par le tableau de bord, page de l'app, **Charger une base** (1000 Mo
 au plus, limite du relais) : `.sql`/`.sql.gz` pour MariaDB et MySQL (un export d'une seule base va
 dans celle de l'app, un export de plusieurs garde leurs noms ; bases système sautées, `DEFINER`
 retirés ; MariaDB : collations `utf8mb4_0900_*` de MySQL 8 ramenées à `utf8mb4_unicode_ci`),
