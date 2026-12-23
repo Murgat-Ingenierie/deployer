@@ -1,9 +1,11 @@
 # Verrou des données (plateforme/pre-push), avec de vrais dépôts git et sans GitHub : python3 -I essais/verrou_donnees.py.
 # Chaque cas a son « GitHub » (dépôt nu) et son dossier d'app, relié par les commandes mêmes de relier.txt ; un faux curl rend
-# le crochet de ce dépôt-ci. Sortie 1 s'il y a un écart.
-import concurrent.futures, gzip, io, json, os, re, sqlite3, subprocess, sys, tempfile, zipfile
+# le crochet de ce dépôt-ci. Sortie 1 s'il y a un écart. Tourne aussi sous Windows (Git Bash) et macOS : verrou.yml.
+import concurrent.futures, gzip, io, json, os, re, shutil, sqlite3, subprocess, sys, tempfile, zipfile
 
-RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace("\\", "/")
+WINDOWS = os.name == "nt"
+BASH = shutil.which("bash")  # sous Windows, « bash » tout court serait celui de WSL, pas Git Bash
 ecarts = []
 
 
@@ -55,7 +57,9 @@ class Projet:
         with open(f"{d}/bin/curl", "w") as f:
             f.write(FAUX_CURL)
         os.chmod(f"{d}/bin/curl", 0o755)
-        self.env = {"PATH": f"{d}/bin:{os.environ['PATH']}", "HOME": d, "LC_ALL": "C.UTF-8", **{f"GIT_{q}_{c}": v for q in ("AUTHOR", "COMMITTER") for c, v in (("NAME", "x"), ("EMAIL", "x@exemple.fr"))}}
+        git = {"core.autocrlf": "true", "core.safecrlf": "false"} if WINDOWS else {}  # comme Git pour Windows, sans ses avertissements
+        self.env = {**(os.environ if WINDOWS else {}), "PATH": os.pathsep.join([f"{d}/bin", os.environ["PATH"]]), "HOME": d, "GIT_CONFIG_COUNT": str(len(git)),
+                    **{f"GIT_CONFIG_{q}_{n}": v for n, reglage in enumerate(git.items()) for q, v in zip(("KEY", "VALUE"), reglage)}, "LC_ALL": "C.UTF-8", **{f"GIT_{q}_{c}": v for q in ("AUTHOR", "COMMITTER") for c, v in (("NAME", "x"), ("EMAIL", "x@exemple.fr"))}}
         self.sh(f"git init -q --bare -b main {self.distant}; git init -q -b main ../amorce")
         for nom, contenu in {"CLAUDE.md": "# app\n", **(sur_main or {})}.items():
             self.ecrire(f"../amorce/{nom}", contenu)
@@ -66,7 +70,7 @@ class Projet:
         self.pose = self.sh(POSER)[1]
 
     def sh(self, commande, **env):
-        r = subprocess.run(["bash", "-c", commande], cwd=self.app, env={**self.env, **env}, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        r = subprocess.run([BASH, "-c", commande], cwd=self.app, env={**self.env, **env}, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", timeout=300)
         return r.returncode, r.stdout + r.stderr
 
     def ecrire(self, nom, contenu):
@@ -150,7 +154,7 @@ def nom_qui_ment(d):
 def par_le_nom(d):
     p = neuf(d)
     refuses = {"gros.csv": GROS_CSV, "gros.json": json.dumps(["x" * 60000]), "gros.sql": "-- x\n" * 11000, "x.sql.gz.00": b"x", "x.sql.gz.01": b"x", "b.sqlite3-wal": b"x", "Relevé d'août.XLS": b"x",
-               'gui"llemet.db': b"x", "a\\c.db": b"x", "facture.pdf": b"x", "Budget.pptx": b"x"}
+               "facture.pdf": b"x", "Budget.pptx": b"x", **({} if WINDOWS else {'gui"llemet.db': b"x", "a\\c.db": b"x"})}  # noms impossibles sous Windows
     p.commit(**refuses)
     envoye, fichiers, _ = p.envoyer()
     verifier("gros textes, morceaux, journal SQLite, accents et guillemets : refusés", (envoye, sorted(re.sub(r"\\(.)", r"\1", f.strip('"')) for f in fichiers)), (False, sorted(refuses)))
@@ -220,7 +224,7 @@ def pose(d):
     verifier("téléchargement raté : pas de « Verrou posé », l'ancien reste", (p.sh(POSER, PANNE="1"), os.access(crochet, os.X_OK)), ((22, ""), True))
     p.ecrire("bin/awk", "#!/bin/sh\nexit 127\n")
     p.commit(**{"main.py": CODE})
-    verifier("awk en panne : refusé plutôt que pas regardé", p.envoyer(f"chmod +x bin/awk; PATH={p.app}/bin:$PATH git push -q origin HEAD")[0], False)
+    verifier("awk en panne : refusé plutôt que pas regardé", p.envoyer(f"chmod +x bin/awk; PATH=$PWD/bin:$PATH git push -q origin HEAD")[0], False)
     open(crochet, "w").write("#!/bin/sh\n")
     verifier("accès redonné : remis à jour", (p.sh(POSER), open(crochet).read() == lire("plateforme/pre-push")), ((0, "Verrou posé\n"), True))
 
@@ -231,11 +235,12 @@ TEXTES = {f: " ".join(lire(f).split()) for f in ("GUIDE-CLAUDE.md", "CONSIGNE.md
 verifier("même commande pour poser le verrou dans le guide", " ".join(POSER.split()) in TEXTES["GUIDE-CLAUDE.md"], True)
 verifier("relier.txt : le verrou d'abord, l'envoi ensuite", RELIER.index("verrou=") < RELIER.index("git push"), True)
 verifier("aucun texte n'envoie encore des données par le dépôt", [f for f, t in TEXTES.items() if re.search(r"chemin normal|export complet|mets l'export dans|\bcoupe-le\b|données réelles volumineuses", t)], [])
-verifier("la règle, dans tout ce que lit le Claude d'une personne", [f for f, t in TEXTES.items() if "pousse tout" not in t], [])
+verifier("la règle, dans tout ce que lit le Claude d'une personne", [f for f, t in TEXTES.items() if "pousse tout" not in t or "dans le code" not in t], [])
+verifier("son rôle de développeur, partout aussi", [f for f, t in TEXTES.items() if "Ton rôle" not in t], [])
 
 CAS = (pousse_tout, historique, nom_qui_ment, par_le_nom, ordinaire, deja_sur_main, app_deja_faite, accord, pose)
-with tempfile.TemporaryDirectory() as racine, concurrent.futures.ThreadPoolExecutor(6) as pool:
-    for cas in [pool.submit(cas, f"{racine}/{cas.__name__}") for cas in CAS]:
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=WINDOWS) as racine, concurrent.futures.ThreadPoolExecutor(6) as pool:
+    for cas in [pool.submit(cas, f"{racine}/{cas.__name__}".replace("\\", "/")) for cas in CAS]:
         cas.result()
 
 if ecarts:

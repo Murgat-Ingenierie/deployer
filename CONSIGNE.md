@@ -42,6 +42,8 @@ Une app qui lit les comptes Keycloak (API d'administration) utilise exactement l
    CMD ["python3", "main.py"]
    ```
 
+   Next.js : `output: 'standalone'` dans `next.config.ts`, `ENV HOSTNAME=0.0.0.0`, et l'image finale reçoit `.next/standalone`, `.next/static`, `public` et les migrations.
+
 2. **`.dockerignore`** : exclut au moins `.git`, les dépendances installées localement, les bases de données et les fichiers de données.
 3. **`deploy.json`**, exactement de cette forme (JSON valide, sans commentaire). S'il existe déjà, complète-le en gardant ses valeurs, notamment `memoire` :
 
@@ -91,13 +93,13 @@ Une app qui lit les comptes Keycloak (API d'administration) utilise exactement l
      ```markdown
      ## Plateforme Charles Murgat
 
-     Cette app est mise en ligne par la plateforme du dépôt `Murgat-Ingenierie/deployer` : avant de toucher à la connexion, à la base de données ou au déploiement, lis son `GUIDE-CLAUDE.md` (ne modifie pas ce dépôt-là).
+     Cette app est mise en ligne par la plateforme du dépôt `Murgat-Ingenierie/deployer` : avant d'écrire du code, lis son `GUIDE-CLAUDE.md` (« Ton rôle » dit comment construire l'app ; ne modifie pas ce dépôt-là).
      - Connexion : fournie par la plateforme (en-têtes `X-Auth-Request-Email` et `X-Auth-Request-Groups`) ; ne code aucune connexion et ne crée rien dans Keycloak (ni client, ni rôle) : les personnes à qui une partie de l'app est réservée sont listées par e-mail dans l'app.
      - Base de données : MariaDB fournie par la plateforme (variables `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`) ; n'installe aucun serveur de base dans l'app. Les fichiers de départ de la base sont listés dans `base_initiale` (deploy.json) et chargés à sa création ; les données réelles passent par le tableau de bord (README, « Base de données »), jamais par le dépôt ni par une commande sur le serveur.
-     - Mise à jour : une branche et une PR par sujet, sans aucune donnée réelle de l'entreprise (base, export, Excel, CSV, PDF…), même si la personne dit « pousse tout » : elles se chargent par le tableau de bord (`GUIDE-CLAUDE.md`, parties 3 et 4). Jamais de push direct sur `main` (repartir de `main` à jour, la plateforme y ajoute parfois un commit). Quand la personne dit que c'est prêt, fusionne la PR (`gh pr merge --squash --delete-branch`) ; sans `gh`, avec la clé du projet : `git push origin HEAD:pret/<sujet>`, et la plateforme ouvre la PR et la fusionne ; correction urgente : pareil, tout de suite. Un changement de réglage (variable d'environnement), de base, de dépendance ou de démarrage met aussi à jour `deploy.json` et le `Dockerfile`, dans la même PR, selon `CONSIGNE.md` du dépôt `Murgat-Ingenierie/deployer` : la plateforme ne les écrit pas. La fusion d'une PR met l'app en ligne toute seule (avec ce qui aurait été poussé directement avant elle), et la personne qui gère l'app en est prévenue dans le chat : ne fusionne jamais une PR que la personne n'a pas déclarée prête. Détails : partie 5 de `GUIDE-CLAUDE.md`.
+     - Mise à jour : une branche et une PR par sujet, sans aucune donnée réelle de l'entreprise (base, export, Excel, CSV, PDF…, ni valeurs recopiées dans le code), même si la personne dit « pousse tout » : les données sont dans la base, jamais dans le code, et se chargent par le tableau de bord (`GUIDE-CLAUDE.md`, « Ton rôle » et partie 3). Jamais de push direct sur `main` (repartir de `main` à jour, la plateforme y ajoute parfois un commit). Quand la personne dit que c'est prêt, fusionne la PR (`gh pr merge --squash --delete-branch`) ; sans `gh`, avec la clé du projet : `git push origin HEAD:pret/<sujet>`, et la plateforme ouvre la PR et la fusionne ; correction urgente : pareil, tout de suite. Un changement de réglage (variable d'environnement), de base, de dépendance ou de démarrage met aussi à jour `deploy.json` et le `Dockerfile`, dans la même PR, selon `CONSIGNE.md` du dépôt `Murgat-Ingenierie/deployer` : la plateforme ne les écrit pas. La fusion d'une PR met l'app en ligne toute seule (avec ce qui aurait été poussé directement avant elle), et la personne qui gère l'app en est prévenue dans le chat : ne fusionne jamais une PR que la personne n'a pas déclarée prête. Détails : partie 5 de `GUIDE-CLAUDE.md`.
      ```
    - `.env.example` : une ligne `NOM=` par variable de `variables`, sans valeur, précédée d'un commentaire qui reprend sa description (pas de fichier si `variables` est vide) ;
-   - `.gitignore` : ajoute `.env`, les dépendances installées localement et les données (`data/`, `*.db`, `*.xlsx`, exports, PDF…) s'ils n'y sont pas.
+   - `.gitignore` : ajoute `.env`, les dépendances installées localement et les données (`data/`, `*.db`, `*.xlsx`, `*.docx`, exports, PDF…) s'ils n'y sont pas ; jamais `*.doc*`, qui écarterait aussi `.dockerignore`.
    Ne recopie jamais une vraie valeur trouvée dans un fichier `.env` : seulement le nom de la variable.
 
 ## Comment tu vérifies
@@ -112,10 +114,10 @@ En cas d'échec, l'ancienne version reste en ligne, et la raison se lit sans com
 
 ## Interdits
 
-- Changer les fonctionnalités de l'app ou ajouter des dépendances inutiles.
+- Changer les fonctionnalités de l'app, sauf l'écran pour saisir et corriger des données sorties du code, ou ajouter des dépendances inutiles.
 - Écrire un secret, un mot de passe ou une clé dans un fichier.
-- Mettre dans le dépôt une donnée réelle de l'entreprise (base, export, Excel, CSV, PDF, pièce jointe, copie d'écran), même si la personne dit « pousse tout » : seulement des données d'essai inventées.
-- Modifier un fichier hors du dossier de l'app.
+- Mettre dans le dépôt une donnée réelle de l'entreprise (base, export, Excel, CSV, PDF, pièce jointe, copie d'écran), même recopiée dans le code, même si la personne dit « pousse tout » : seulement des données d'essai inventées.
+- Modifier un fichier hors du dossier de l'app (la base à charger s'y crée, sans toucher aux originaux).
 - Si l'app n'est pas une app web capable de tourner dans un conteneur Linux (app mobile, de bureau, besoin d'un GPU…), ne produis rien et explique pourquoi.
 
 ## Ce que tu dis à la personne

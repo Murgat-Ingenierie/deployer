@@ -46,7 +46,9 @@ consignes le disent, et un verrou le vérifie sur l'ordinateur de la personne : 
 Claude télécharge depuis la branche `main` de ce dépôt quand il relie le dossier (`relier.txt`). Il regarde tout ce que
 GitHub n'a pas encore, commits d'avant compris, et refuse bases, exports, archives, classeurs, documents et textes de
 plus de 50 Ko. Il ne voit pas un petit CSV, une image, des données recopiées dans le code, ni un envoi fait sans lui
-(dossier relié avant, `--no-verify`, page de GitHub). Essais : `python3 -I essais/verrou_donnees.py`.
+(dossier relié avant, `--no-verify`, page de GitHub) : là, les consignes seules jouent (`GUIDE-CLAUDE.md`, « Ton rôle » :
+Claude est le développeur de l'app, les données vont dans sa base, jamais dans son code). Essais :
+`python3 -I essais/verrou_donnees.py`, que `verrou.yml` rejoue sous Windows, macOS et Linux.
 
 **Jeton `PROJETS_TOKEN`.** Jeton fine-grained du compte `claude-murgat`, « All repositories », sans date de fin,
 en écriture sur « Administration » (créer les dépôts et leurs clés), « Contents » (leur `CLAUDE.md`) et « Pull

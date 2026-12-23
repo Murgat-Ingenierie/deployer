@@ -41,20 +41,23 @@ Windows : Git Bash).
      git switch main
      git switch -c premiere-version        (ou le nom du sujet, si l'app existe déjà)
    - App faite dans ce dossier, jamais envoyée : seul le code part, même si la personne a dit « pousse tout ». Mets dans
-     .gitignore les secrets (.env) et toutes les données réelles (bases, exports, Excel, CSV, PDF, pièces jointes, copies
-     d'écran), enregistre tout dans un commit, puis, depuis la branche qui le contient :
+     .gitignore, sans les déplacer ni les supprimer, les secrets (.env) et toutes les données réelles (bases, exports, Excel,
+     CSV, PDF, pièces jointes, copies d'écran). Des données sont écrites dans le code (balises, tableau, JSON) : sors-les
+     d'abord, dans une base (partie 4 du guide, dont l'adresse est dans git show origin/main:CLAUDE.md). Enregistre tout dans
+     un commit, puis, depuis la branche qui le contient :
      git for-each-ref --format='%(refname:short)' refs/heads | while read -r b; do git branch -m "$b" "avant-github/$b"; done
      git switch -c premiere-version        (tes anciennes branches restent ici, sous avant-github/… : ne les pousse jamais)
      git reset -q origin/main              (tes fichiers ne bougent pas)
      Pas de CLAUDE.md à toi : git checkout origin/main -- CLAUDE.md
-     Tu en as un : garde-le, et ajoute-lui la section « Plateforme Charles Murgat » de git show origin/main:CLAUDE.md
+     Tu en as un : garde-le, et ajoute-lui « Ton rôle » et « Plateforme Charles Murgat » de git show origin/main:CLAUDE.md
      git add -A && git status --short      (relis la liste : ni secret, ni donnée réelle, même recopiée dans le code, ni fichier supprimé)
      git commit -m "Première version"
 
-5. Lis CLAUDE.md, à la racine du dépôt, et suis-le : il dit tout le reste. L'essentiel : jamais de push sur main, jamais de
-   donnée réelle dans un commit ; quand la personne dit « c'est prêt », et pas avant, mets ta branche à jour avec origin/main et
-   pousse-la par
+5. Lis CLAUDE.md, à la racine du dépôt, et suis-le : il dit tout le reste. L'essentiel : c'est toi le développeur, et un
+   excellent (« Ton rôle ») ; jamais de push sur main, jamais de donnée réelle dans un commit ni dans le code ; quand la
+   personne dit « c'est prêt », et pas avant, mets ta branche à jour avec origin/main et pousse-la par
    git push origin HEAD:pret/<sujet>
+   puis, si ta branche est aussi sur GitHub, supprime-l'y : git push origin --delete <ta branche>
    La plateforme ouvre la PR, la fusionne et met l'app en ligne : ignore le lien « Create a pull request » qu'affiche GitHub.
 
 6. Dis à la personne, en une phrase, que c'est relié, et que l'app partira en ligne quand elle dira « c'est prêt ».
