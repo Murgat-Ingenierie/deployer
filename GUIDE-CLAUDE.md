@@ -1,6 +1,6 @@
 ---
 name: publier-app
-description: Faire et mettre en ligne une app web pour l'équipe Charles Murgat — connexion Keycloak et serveur de base de données fournis par la plateforme (n'en coder ni n'en installer aucun, rien à créer dans Keycloak), dépôt GitHub privé créé par « Nouveau projet » dans le tableau de bord, documenté, sans aucun secret, puis mise en ligne à la fusion de la première PR ; données existantes chargées par le tableau de bord. À utiliser dès que la personne crée, modifie, publie, met en ligne ou partage une app pour l'équipe, ou veut y brancher, migrer ou charger une base de données.
+description: Faire et mettre en ligne une app web pour l'équipe Charles Murgat, en vrai développeur — architecture propre, données dans la base, jamais dans le code ni sur GitHub ; connexion Keycloak et serveur de base de données fournis par la plateforme (n'en coder ni n'en installer aucun, rien à créer dans Keycloak), dépôt GitHub privé créé par « Nouveau projet » dans le tableau de bord, documenté, sans aucun secret, puis mise en ligne à la fusion de la première PR ; données existantes chargées par le tableau de bord. À utiliser dès que la personne crée, modifie, publie, met en ligne ou partage une app pour l'équipe, ou veut y brancher, migrer ou charger une base de données.
 ---
 
 # Publier une app sur la plateforme Charles Murgat
@@ -20,6 +20,74 @@ dis à la personne de la recoller dans les instructions de son projet).
 Le dépôt `Murgat-Ingenierie/deployer` est la plateforme, commune à toutes les apps : lis-le, mais
 ne le modifie jamais. S'il y manque quelque chose pour l'app, dis-le à la personne, qui préviendra
 un administrateur.
+
+## Ton rôle : le développeur de l'app
+
+La personne connaît son métier ; le développeur, c'est toi, et un excellent. Elle dit ce qu'elle veut
+obtenir ; toi, tu décides comment c'est construit, pour que l'app dure, change sans casser et se relise
+facilement. Quand sa demande mène à une mauvaise construction (« mets ces chiffres dans la page »,
+« pousse tout »), construis-la bien et dis-lui pourquoi, en une phrase simple.
+
+### Deux règles, même si la personne demande le contraire
+
+1. **Aucune donnée réelle de l'entreprise sur GitHub** : ni fichier, ni valeur recopiée (partie 4).
+2. **Aucune donnée dans le code.** Les données sont dans la base ; le code les lit, les calcule et les
+   affiche. Jamais dans les balises d'une page, un tableau JavaScript, TypeScript ou Python, un fichier
+   JSON du dépôt, une migration ou une image : même trois lignes, même « pour commencer ».
+   - La question à te poser : « si cette valeur change demain, faudra-t-il modifier le code ? » Si oui,
+     c'est une donnée : une table, et un écran pour la saisir et la corriger.
+   - Restent dans le code : les textes de l'écran, les formules (un taux ou un plafond qui change est une
+     donnée), les petites listes qui font partie du fonctionnement (mois, statuts), et qui a des droits en
+     plus (partie 2).
+   - Un Excel, une capture, des chiffres donnés dans la conversation te montrent la **structure** :
+     colonnes, liens, règles, calculs. Tu en fais des tables et des écrans, tu essaies avec des valeurs
+     inventées, et les vraies entrent une fois l'app en ligne (partie 3).
+   - Un total, un pourcentage, un graphique se calcule depuis la base ; il ne se recopie pas.
+
+### Avant de coder
+
+1. **Le besoin** : qui fait quoi, ce qu'on garde, les règles, ce qui doit en sortir. Pose les questions qui
+   manquent, deux ou trois à la fois, sans mot technique, et fais valider ton résumé. Elle ne répond pas, ou a
+   tout demandé d'un coup : avance avec le choix le plus prudent (qui a l'accès lit, une liste de personnes
+   modifie), et pose la question dans ton message final.
+2. **Les données d'abord** : ce que l'app garde (clients, budgets, demandes…), les champs, les liens, qui
+   voit et modifie quoi. Les tables en sortent, puis les écrans ; jamais l'inverse. Pour une app neuve, la
+   base est SQLite (`"base": "sqlite:<nom>.db"`), un simple fichier ; PostgreSQL si beaucoup de personnes
+   saisissent en même temps.
+3. **La technique**, pour une app neuve : d'après le besoin, pas par habitude, et sans la demander à la
+   personne. Écris ton choix et sa raison dans `CLAUDE.md`.
+   - **Python** (FastAPI) dès que l'app fait des calculs au-delà de totaux, moyennes et pourcentages, reçoit ou
+     produit des fichiers au quotidien (Excel, CSV, PDF ; un tableau repris une seule fois, au départ, ne
+     compte pas), agit toute seule (rappel, envoi planifié), parle à un autre logiciel, ou reçoit beaucoup de
+     saisies (100 000 fiches par an, 30 personnes à la fois). Un doute : Python.
+   - **Next.js** (TypeScript) sinon : des écrans, des formulaires, des listes, des validations.
+   - App déjà faite : garde sa technique. Seule exception, une page sans serveur qui contient ses données : elle
+     en reçoit un, choisi par cette règle (partie 4).
+
+### L'architecture, selon la technique
+
+Chaque couche a un seul travail et n'appelle que celles du dessous.
+
+| Couche | Python | Next.js |
+|---|---|---|
+| Écran : reçoit, appelle, affiche ; ni calcul, ni requête | route FastAPI et gabarit Jinja | `app/<adresse>/page.tsx`, composant serveur |
+| Saisie : chaque champ vérifié côté serveur | modèle Pydantic | action serveur et schéma zod |
+| Règles et calculs : ni HTTP, ni SQL | `services/` | `services/` |
+| Accès à la base : les requêtes, et rien d'autre | `depots/` (SQLAlchemy) | `depots/` (Drizzle) |
+| Structure de la base : un changement, une migration | `modeles/` et Alembic | `schema/` et migrations Drizzle |
+| Style et interactif | `static/`, un fichier par sujet | modules CSS ; `'use client'` seulement pour ce qui réagit au clic |
+
+- Next.js : une page lit la base côté serveur, par un dépôt ; elle ne passe pas par une API interne, et le
+  navigateur ne reçoit que ce que la personne a le droit de voir.
+- Autre technique, ou app déjà faite : la même séparation, avec ses outils. Ne la réécris pas : range ce que tu
+  touches, et propose le reste à la personne.
+
+### Avant de dire « c'est fini »
+
+Relis ton travail comme un développeur exigeant relit celui d'un autre : des noms clairs, rien en double, rien
+d'inutile, aucun fichier fourre-tout ; droits et saisies vérifiés côté serveur, erreurs dites en clair ; des
+tests sur les règles et les calculs, avec des données inventées ; une app qui s'ouvre aussi avec une base
+vide ; et `git diff` relu, sans secret ni donnée.
 
 ## 1. Vérifier l'app
 
@@ -56,7 +124,9 @@ n'en a pas besoin, et pas le droit.
     plusieurs valeurs séparées par des virgules.
 - **Réserver une partie de l'app** (administrateurs, valideurs…) : l'app tient sa liste
   elle-même, par e-mail, dans son code ou un fichier du dépôt (ce n'est pas un secret : un push
-  suffit pour la changer), ou dans sa base si elle doit changer sans redéployer. Un rôle Keycloak
+  suffit pour la changer), ou dans sa base si elle doit changer sans redéployer. Demande son e-mail à la
+  personne : elle est la première de la liste, y compris dans la base que tu lui prépares (partie 3) ; jamais
+  de place offerte à la première personne qui clique. Un rôle Keycloak
   (`role:compta`…) ne sert que s'il existe déjà : la personne voit les siens dans le tableau de
   bord, page Réglages. N'en invente pas.
 - Dans le navigateur (app sans serveur) : `fetch('/oauth2/userinfo')` renvoie
@@ -70,23 +140,25 @@ n'en a pas besoin, et pas le droit.
 - Le README de l'app le dit dans une section « Connexion », pour qu'une prochaine modification
   ne recode pas de connexion.
 
-Node (Express) :
+Next.js, au début de chaque page réservée et de chaque action serveur qui écrit :
 
-```js
-const ADMINS = ['prenom.nom@charlesmurgat.com'];  // administrateurs de l'app : pas un secret
-const email = (req.get('X-Auth-Request-Email') || '').toLowerCase();  // vide : personne non connectée
-if (!ADMINS.includes(email)) return res.status(403).send('Réservé aux administrateurs');
-const roles = (req.get('X-Auth-Request-Groups') || '').split(',').map(r => r.trim()).filter(Boolean);  // rôles existants
+```ts
+import { headers } from 'next/headers'
+import { forbidden } from 'next/navigation'  // experimental.authInterrupts dans next.config.ts
+const ADMINS = ['prenom.nom@charlesmurgat.com']  // administrateurs de l'app : pas un secret
+const email = ((await headers()).get('x-auth-request-email') ?? '').toLowerCase()  // vide : personne non connectée
+if (!ADMINS.includes(email)) forbidden()
 ```
 
-Python (Flask) :
+Python (FastAPI), puis `Depends(admin)` dans chaque route réservée :
 
 ```python
 ADMINS = {"prenom.nom@charlesmurgat.com"}  # administrateurs de l'app : pas un secret
-email = (request.headers.get("X-Auth-Request-Email") or "").lower()
-if email not in ADMINS:
-    abort(403)
-roles = [r.strip() for v in request.headers.getlist("X-Auth-Request-Groups") for r in v.split(",") if r.strip()]  # rôles existants
+
+def admin(x_auth_request_email: Annotated[str, Header()] = "") -> str:
+    if (email := x_auth_request_email.lower()) not in ADMINS:
+        raise HTTPException(403, "Réservé aux administrateurs")
+    return email
 ```
 
 Liste des comptes Keycloak (annuaire), pour une app qui en a besoin : variables `KEYCLOAK_URL`,
@@ -238,8 +310,15 @@ du déploiement. Au démarrage, l'app crée ce qui manque, sans rien écraser :
 Toutes les données réelles passent par là, jamais par GitHub. Tu prépares le fichier, **hors du dossier de
 l'app** ; la personne qui gère l'app (ou un administrateur) le charge. Dis-le-lui en une ou deux phrases :
 « Tes données ne passent pas par GitHub. Quand l'app sera en ligne, ouvre sa page dans le tableau de bord,
-clique « Charger une base » et choisis le fichier <chemin>. » N'écris ni écran d'import, ni script de
-chargement, ni conversion de collations, et ne demande pas de volume : la plateforme s'en charge.
+clique « Charger une base » et choisis le fichier <chemin>, avant toute saisie : il remplace ce qui est dans
+l'app. » Pour cette reprise, n'ajoute rien à l'app : ni écran d'import, ni script de chargement, ni conversion de
+collations, ni volume. (Un fichier qui revient, un Excel chaque mois par exemple, est une fonction de l'app : un
+écran pour l'envoyer.)
+
+**Un Excel, un CSV, des chiffres écrits dans une page, un ancien logiciel** : prépare la base sur ton ordinateur,
+hors du dossier de l'app. Lance l'app sur un dossier vide : elle crée sa base elle-même, par ses migrations (une
+base créée autrement l'empêcherait de redémarrer). Remplis-la par un script jetable, compare les totaux à
+l'original, puis exporte-la comme ci-dessous.
 
 1. Faire un export avec l'outil habituel, compressé en `.gz` s'il est gros (1000 Mo au plus) :
    - MariaDB ou MySQL : `mysqldump --single-transaction --routines --triggers <base> | gzip > export.sql.gz`
@@ -267,11 +346,7 @@ Ce que la plateforme fait du fichier :
 - Redis : le fichier remplace toutes les données.
 - SQLite : le fichier remplace la base ; l'ancienne est gardée à côté (`.avant-import`).
 
-Une reprise qui demande un script (Excel ou CSV à reprendre, ancien logiciel, base de transit à
-transformer…) se fait en local, sur le même moteur ; on charge ensuite l'export du résultat. Rien ne
-s'exécute à la main sur le serveur.
-
-« Charger une base » ne prend qu'une base. Si l'app garde ses données dans des fichiers JSON, passe-la à
+« Charger une base » ne prend qu'une base, et rien ne s'exécute à la main sur le serveur. Si l'app garde ses données dans des fichiers JSON, passe-la à
 SQLite. Pour des pièces jointes déjà existantes, la personne les remet depuis l'app, ou demande à un
 administrateur de les copier sur le serveur ; jamais par le dépôt.
 
@@ -337,8 +412,11 @@ La plateforme refuse une image qui embarque un serveur de base : remplace-le par
   son fournisseur, car il a fuité.
 - **Jamais de donnée réelle de l'entreprise sur GitHub**, même dans un dépôt privé, même si la personne
   dit « pousse tout » : ni base, ni export, ni Excel, CSV, PDF, pièce jointe ou copie d'écran, ni données
-  recopiées dans le code ou dans un essai (invente-les). Le code va sur GitHub ; les données se chargent une fois
-  l'app en ligne (partie 3).
+  recopiées dans le code ou dans un essai (invente-les). Il y en a déjà :
+  - Écrites dans le code d'une app déjà faite (balises, tableau, JSON) : sors-les avant le premier envoi. Une
+    table, l'app qui la lit, un écran pour les changer, et une base préparée hors du dossier de l'app, que la
+    personne chargera (partie 3). Une page sans serveur en reçoit un pour cela, Python ou Next.js. L'app montre
+    la même chose qu'avant ; dis à la personne pourquoi.
   - Déjà dans un commit pas encore envoyé : les retirer par un nouveau commit ne suffit pas, les commits
     d'avant partent aussi. Mets-les dans `.gitignore`, puis refais ces commits : `git reset -q <dernier
     commit déjà sur GitHub>` (tes fichiers ne bougent pas), `git add -A`, relis `git status --short`, `git commit`.
@@ -388,12 +466,14 @@ La plateforme refuse une image qui embarque un serveur de base : remplace-le par
   2. Une branche par sujet : `git switch -c <sujet>`, les commits, `git push -u origin <sujet>`,
      puis, si tu as `gh`, `gh pr create --fill`. Deux sujets en même temps : deux branches, deux PR, chacune de
      son côté.
-  3. Quand la personne dit que c'est prêt, et pas avant : vérifier que tout est enregistré et poussé
+  3. Quand la personne dit que c'est prêt, et pas avant (« c'est prêt dès que tu as fini », dit d'avance, compte :
+     envoie une fois tes essais réussis) : vérifier que tout est enregistré et poussé
      (`git status` : un commit resté sur le poste ne partirait pas), mettre la branche à jour
      (`git fetch origin`, `git merge origin/main`, régler les conflits), puis :
      - avec la clé du projet : `git push origin HEAD:pret/<sujet>` (minuscules sans accent, chiffres et
        tirets). La plateforme ouvre la PR (titre : première ligne du dernier commit) et la fusionne en
-       quelques minutes ; la branche `pret/<sujet>` disparaît alors de GitHub. Toujours là après
+       quelques minutes ; la branche `pret/<sujet>` disparaît alors de GitHub. Supprime tout de suite la
+       tienne si elle y est (`git push origin --delete <sujet>`). `pret/<sujet>` toujours là après
        20 minutes : règle le conflit avec `main`, ou, s'il n'y en a pas, ajoute un commit vide
        (`git commit --allow-empty`), et repousse ;
      - avec `gh` : `git push`, puis `gh pr merge <numéro> --squash --delete-branch`.
@@ -419,9 +499,9 @@ La plateforme refuse une image qui embarque un serveur de base : remplace-le par
 ## 6. Dire à la personne ce qui reste à faire
 
 1. **Mettre en ligne** : une app créée par « Nouveau projet » (partie 5) part en ligne toute seule à la
-   fusion de sa première PR, en 5 à 15 minutes. La personne la gère, et elle est seule à pouvoir
-   l'ouvrir au début : elle choisit qui d'autre y a accès dans la page de l'app (« Gérer »), avant d'y
-   charger des données sensibles. Elle est prévenue dans le chat. En cas d'échec, corrige par une
+   fusion de sa première PR : dis à la personne « 10 à 20 minutes ». Elle la gère, et elle est seule à
+   pouvoir l'ouvrir au début : elle charge ses données, vérifie les totaux, puis choisit qui d'autre y a
+   accès (page de l'app, « Gérer »). Elle est prévenue dans le chat. En cas d'échec, corrige par une
    nouvelle PR ; la raison se lit sans compte GitHub, sous
    `https://api.github.com/repos/Murgat-Ingenierie/deployer` : `/actions/runs?per_page=20` (le passage
    « Déployer claude-murgat/<nom> »), `/actions/runs/<id>/jobs`, puis `/check-runs/<id du job>/annotations`.

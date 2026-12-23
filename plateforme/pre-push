@@ -72,8 +72,8 @@ Claude, quoi faire :
    git add -A && git reset -q -- <ces fichiers>
    git status --short        (relis tout : ce verrou ne voit ni un petit CSV, ni une image, ni un secret)
    git commit -m "<ce qui change>"
-3. Dis à la personne où vont ses données : une fois l'app en ligne, elle les charge elle-même depuis la page de l'app dans
-   le tableau de bord, « Charger une base » (GUIDE-CLAUDE.md, partie 3).
+3. Dis à la personne où vont ses données : une fois l'app en ligne, elle les charge elle-même, depuis la page de l'app dans
+   le tableau de bord, « Charger une base » (GUIDE-CLAUDE.md, partie 3), ou par l'écran de l'app fait pour ça.
 
 Rien de réel dedans (modèle vide, exemple inventé) ? Montre cette liste à la personne. Avec son accord, et seulement
 alors, relance la même commande avec --no-verify : git push --no-verify ...

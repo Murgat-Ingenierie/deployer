@@ -86,7 +86,7 @@ CLE_DU_PROJET = re.compile(
 )
 # Verrou des données (pre-push, copie de plateforme/pre-push), seul crochet admis : sha256 de ses
 # versions. Il change : ajouter la nouvelle, garder les anciennes, encore posées ici et là.
-VERROUS = frozenset({"9532d2bffc241c36fe26ec6c3a175ae46ed88071effcab645dbbd7ae8e9c6ae0"})
+VERROUS = frozenset({"afbb4a682ba9a8eb6c6815792200840e40e3496597334050ac82d29f346802b7"})
 SI_PAS_VOUS = "Si vous ne l'avez pas fait vous-même, prévenez un dev."
 REGLAGES = (
     "Réglage local de Claude Code inattendu dans .claude/settings.local.json ({cles}) : il peut "

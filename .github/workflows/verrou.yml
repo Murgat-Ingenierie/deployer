@@ -1,0 +1,36 @@
+# Essaie le verrou des données (plateforme/pre-push) là où il sert : l'ordinateur des personnes, sous Windows
+# (Git Bash) ou macOS. Lancé quand une branche change le verrou, son essai ou les consignes que l'essai relit.
+name: Verrou des données
+
+on:
+  push:
+    paths:
+      - plateforme/pre-push
+      - plateforme/CLAUDE-projet.md
+      - plateforme/tableau/relier.txt
+      - essais/verrou_donnees.py
+      - GUIDE-CLAUDE.md
+      - CONSIGNE.md
+      - .github/workflows/verrou.yml
+
+permissions:
+  contents: read
+
+jobs:
+  essai:
+    strategy:
+      fail-fast: false
+      matrix:
+        systeme: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.systeme }}
+    timeout-minutes: 15
+    steps:
+      - run: git config --global core.autocrlf false # le verrou tel que GitHub le donne, sans fins de ligne de Windows
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - shell: bash
+        run: python -X utf8 -I essais/verrou_donnees.py
