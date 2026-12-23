@@ -2236,9 +2236,13 @@ class EtatDeSession(AppModifiable):
     def test_detours_de_git_signales(self) -> None:
         """Un distant à l'ancienne (.git/remotes/,
         .git/branches/ non vide), des objets lus ailleurs (alternates) ou un commondir dans un
-        .git ordinaire sont signalés ; le .git/branches/ vide de git init ne l'est pas."""
-        self.assertTrue((self.app / ".git" / "branches").is_dir())
-        self.assertEqual(self.etat().returncode, 0)
+        .git ordinaire sont signalés ; un .git/branches/ vide ou absent ne l'est pas."""
+        branches = self.app / ".git" / "branches"  # créé par git init, selon sa version
+        for present in (False, True):
+            shutil.rmtree(branches, ignore_errors=True)
+            if present:
+                branches.mkdir()
+            self.assertEqual(self.etat().returncode, 0)
         # commondir « . » : git lit le même dossier (il tourne encore), mais le détour est là
         for relatif, contenu in ((".git/remotes/origin", f"URL: {self.dossier}/cible.git\n"),
                                  (".git/branches/origin", f"{self.dossier}/cible.git\n"),
