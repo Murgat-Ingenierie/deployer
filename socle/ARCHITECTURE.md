@@ -2558,12 +2558,6 @@ change :
   « Achats : 1 200 », un texte fini par € ou %, `euros(1200)`, ou l'attribut d'un composant. Ne comptent
   pas : un nom de code (champ, type, statut), les arguments d'un appel (zod, colonnes drizzle), les réglages
   d'un `<Champ>` ou d'une balise HTML, les droits d'`acces.ts`, le menu `APP`.
-- **Reprise d'un tableau** (`src/socle/collage.ts`) : la personne colle ses lignes copiées depuis Excel dans
-  un champ de texte. `collage(schéma d'une ligne)` les découpe et les vérifie, `nombre` et `date` lisent la
-  forme française, `chaqueLigne` les passe au service. Tout est ajouté, ou rien, et chaque ligne fausse est
-  dite avec son numéro. 2 000 lignes à la fois. Une saisie refusée repart avec l'envoi suivant :
-  `next.config.ts` porte la limite d'une action à 4 Mo, et `Champ` bloque dans le navigateur un texte de plus
-  d'un million de caractères.
 - **Contrôles** : `scripts/verifier.mjs` fait tout, sur le poste (`npm run verifier`, état de la session
   et socle_check compris) comme dans l'image de tests (étape `tests` de `controler.sh`), où comptent son
   code de sortie et ses deux rapports JUnit. J06 lit les `test('…')` de `nextjs/tests/socle`.
@@ -2576,7 +2570,7 @@ depuis sa racine :
 - `ecritures.mjs` : 51 écritures refusées par ESLint, chacune avec la phrase attendue, et 11 permises, qui
   passent toutes les règles ;
 - `migrations.mjs` : 8 migrations refusées sans rien écrire, 3 permises ;
-- `defauts.mjs` : 25 défauts mis un à un dans le socle ou le témoin ; le test imposé nommé doit tomber,
+- `defauts.mjs` : 23 défauts mis un à un dans le socle ou le témoin ; le test imposé nommé doit tomber,
   par le message attendu. Un test imposé qu'aucun défaut ne fait tomber est un écart : un nouveau test
   imposé demande donc son défaut.
 

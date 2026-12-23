@@ -23,7 +23,7 @@ la corriger. Un total, un pourcentage, un graphique se calcule depuis la base.
   règles. Tu en fais des tables et des écrans, essayés avec des valeurs inventées ; les vraies entrent une
   fois l'app en ligne.
 - Un tableau existant à reprendre (Excel, CSV) : un écran où la personne colle ses lignes copiées depuis
-  Excel, réservé à qui a le droit (`.claude/rules/actions.md`, `collage`) ; elle s'en sert elle-même une fois
+  Excel, réservé à qui a le droit (`.claude/rules/actions.md`) ; elle s'en sert elle-même une fois
   l'app en ligne. « Charger une base », dans le tableau de bord, ne sert qu'à qui a déjà un fichier de base
   de cette app.
 - Un contrôle refuse une longue liste et un écran rempli à la main. Il ne voit pas tout, et la règle vaut

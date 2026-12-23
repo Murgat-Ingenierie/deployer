@@ -17,9 +17,7 @@ Une section par version publiée. Les changements à venir s'écrivent sous « N
   elle-même une fois l'app en ligne : envoi du fichier en Python, lignes collées en Next.js.
 - Next.js : mêmes consignes, et ESLint refuse les données écrites dans le code (`scripts/donnees.mjs`, mêmes
   seuils `[donnees]`).
-- Next.js : reprendre un tableau d'Excel en collant ses lignes (`src/socle/collage.ts`, écran
-  `/budgets/import` du témoin) ; toutes sont ajoutées, ou aucune. Un refus annule maintenant tout ce que
-  l'action a écrit, et une action reçoit 4 Mo au lieu de 1.
+- Next.js : un refus annule maintenant tout ce que l'action a écrit.
 - Next.js pour les apps simples (`nextjs/`, cinq réponses « non ») : la portée des données est tenue par
   SQLite (vues et déclencheurs par personne), les paquets sont ceux du socle, et `npm run verifier` fait
   tous les contrôles. Témoin `temoins/nextjs/`, pièges `pieges/nextjs/`, un job de plus dans la CI.

@@ -127,7 +127,12 @@ test('une page ne peut pas écrire, une action échouée n’écrit rien', () =>
   assert.throws(() => {
     jouer(anne, sql`INSERT INTO t_privee (id) VALUES ('moitié')`, sql`INSERT INTO inconnue VALUES (1)`)
   })
-  assert.equal(lire(anne, 'moitié'), undefined)
+  ecriture(
+    anne,
+    (base) => base.run(sql`INSERT INTO t_privee (id) VALUES ('refusée')`),
+    () => 'Un refus.',
+  )
+  for (const id of ['moitié', 'refusée']) assert.equal(lire(anne, id), undefined)
 })
 
 test('plus de 500 lignes lues d’un coup : refus', () => {

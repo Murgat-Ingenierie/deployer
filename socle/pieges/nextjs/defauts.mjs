@@ -5,7 +5,6 @@ import { spawnSync } from 'node:child_process'
 import { globSync, readFileSync, writeFileSync } from 'node:fs'
 
 const BASE = 'src/socle/base.ts'
-const COLLAGE = 'src/socle/collage.ts'
 const PROXY = 'src/proxy.ts'
 const LIGNES = 'src/metier/schema/lignes.ts'
 const DEPOT = 'src/metier/depots/demandes.ts'
@@ -36,6 +35,7 @@ const DEFAUTS = {
       [BASE, 'commune && !ouvert ? refus : sql', 'sql'],
     ],
     ['une page ne peut pas écrire, une action échouée n’écrit rien', '', [BASE, "('ROLLBACK')", "('COMMIT')"]],
+    ['une page ne peut pas écrire, une action échouée n’écrit rien', '', [BASE, "? 'ROLLBACK' :", "? 'COMMIT' :"]],
     ['plus de 500 lignes lues d’un coup : refus', '', [BASE, '> LIGNES_MAX)', '> 2 * LIGNES_MAX)']],
     [
       'deux personnes servies en même temps ne se mélangent pas',
@@ -43,11 +43,6 @@ const DEFAUTS = {
       [BASE, '    cible.email = moi.email\n', ''],
       [BASE, '  const executer', '  cible.email = moi.email\n  const executer'],
     ],
-  ],
-  'tests/socle/collage.test.ts': [
-    ['un collage d’Excel se découpe en lignes et en cellules', '', [COLLAGE, 'replace(/\\r\\n?/g', 'replace(/\\r/g']],
-    ['un nombre et une date se lisent à la française, ou pas du tout', '', [COLLAGE, '[\\s€%]', '[ €%]']],
-    ['une ligne fausse est nommée par son numéro, et rien ne passe', 'Ligne 2', [COLLAGE, '[i + 1, cel', '[i, cel']],
   ],
   'tests/socle/impose.test.ts': [
     [

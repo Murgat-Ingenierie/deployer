@@ -24,9 +24,6 @@ export function Formulaire({ action, children, bouton = 'Enregistrer' }: Proprie
   )
 }
 
-/** Au-delà, le serveur couperait l'envoi (bodySizeLimit, next.config.ts) : le navigateur le dit avant. */
-const LONGUEUR_MAX = 1_000_000
-
 interface ProprietesChamp extends ComponentProps<'input'> {
   nom: string
   libelle: string
@@ -51,11 +48,6 @@ export function Champ({ nom, libelle, balise = 'input', defaultValue, ...reste }
         defaultValue={valeur}
         aria-invalid={!!fautes}
         aria-describedby={`${id}-e`}
-        onChange={({ target }) => {
-          target.setCustomValidity(
-            target.value.length > LONGUEUR_MAX ? 'Texte trop long : envoie-le en plusieurs fois' : '',
-          )
-        }}
         {...reste}
       />
       <span id={`${id}-e`} role="alert">

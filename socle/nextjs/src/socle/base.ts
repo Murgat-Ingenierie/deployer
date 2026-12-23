@@ -175,8 +175,9 @@ export function lecture(moi: Moi): Base {
   return base(moi, connexion(moi, 'lecture'))
 }
 
-/** Une transaction : tout est écrit, ou rien. `faire` est synchrone, donc jamais mêlée à une autre requête. */
-export function ecriture<T>(moi: Moi, faire: (base: Base) => T): T {
+/** Une transaction : tout est écrit, ou rien si `faire` échoue ou si `refuse` dit oui à ce qu'elle rend. `faire` est
+ *  synchrone, donc jamais mêlée à une autre requête. */
+export function ecriture<T>(moi: Moi, faire: (base: Base) => T, refuse?: (rendu: T) => unknown): T {
   const cible = connexion(moi, 'ecriture')
   const { sqlite } = cible
   const socle = (sql: string) => {
@@ -187,7 +188,7 @@ export function ecriture<T>(moi: Moi, faire: (base: Base) => T): T {
   try {
     const rendu = faire(base(moi, cible))
     if (rendu instanceof Promise) throw new Error('une action est synchrone : pas de async')
-    socle('COMMIT')
+    socle(refuse?.(rendu) ? 'ROLLBACK' : 'COMMIT')
     return rendu
   } catch (erreur) {
     if (sqlite.isTransaction) socle('ROLLBACK') // disque plein : SQLite a déjà tout annulé

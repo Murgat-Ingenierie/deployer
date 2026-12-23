@@ -55,8 +55,6 @@ interface Retour {
   vers?: `/${string}`
   refus?: string
 }
-/** Annule ce que l'action a déjà écrit. */
-class Refus extends Error {}
 
 /** Forme de toute action : saisie vérifiée, rôle vérifié, une transaction qu'un refus annule. `faire` est synchrone. */
 export function action<S extends z.ZodRawShape>(
@@ -75,17 +73,17 @@ export function action<S extends z.ZodRawShape>(
     }
     let retour: Retour
     try {
-      retour = ecriture(moi, (base) => {
-        const rendu = faire(lu.data, { moi, base })
-        if (rendu.refus) throw new Refus(rendu.refus)
-        return rendu
-      })
+      retour = ecriture(
+        moi,
+        (base) => faire(lu.data, { moi, base }),
+        ({ refus }) => refus,
+      )
     } catch (erreur) {
-      if (erreur instanceof Refus) return { saisie, message: erreur.message }
       if (!(erreur instanceof Interdit)) throw erreur
       console.error(erreur.message)
       forbidden()
     }
+    if (retour.refus) return { saisie, message: retour.refus }
     revalidatePath('/', 'layout')
     if (retour.vers) redirect(retour.vers)
     return {}

@@ -19,5 +19,5 @@ textarea {
   height: 10rem;
 }
 [role='alert'] {
-  white-space: pre-line; /* une ligne par faute d'un tableau collé */
+  white-space: pre-line; /* un refus peut tenir sur plusieurs lignes */
 }
