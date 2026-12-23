@@ -237,6 +237,7 @@ verifier("relier.txt : le verrou d'abord, l'envoi ensuite", RELIER.index("verrou
 verifier("aucun texte n'envoie encore des données par le dépôt", [f for f, t in TEXTES.items() if re.search(r"chemin normal|export complet|mets l'export dans|\bcoupe-le\b|données réelles volumineuses", t)], [])
 verifier("la règle, dans tout ce que lit le Claude d'une personne", [f for f, t in TEXTES.items() if "pousse tout" not in t or "dans le code" not in t], [])
 verifier("son rôle de développeur, partout aussi", [f for f, t in TEXTES.items() if "Ton rôle" not in t], [])
+verifier("toujours un site web, dans le guide et la marche à suivre", [f for f in ("GUIDE-CLAUDE.md", "plateforme/tableau/relier.txt") if "L'app est toujours un site web" not in TEXTES[f].replace("*", "")], [])
 
 CAS = (pousse_tout, historique, nom_qui_ment, par_le_nom, ordinaire, deja_sur_main, app_deja_faite, accord, pose)
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=WINDOWS) as racine, concurrent.futures.ThreadPoolExecutor(6) as pool:
