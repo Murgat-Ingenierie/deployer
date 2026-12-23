@@ -1,6 +1,9 @@
 # Bouton « Déployer » : Actions → « Déployer une app » → Run workflow → dépôt de l'app.
 # Recherche de secrets, verifier.sh construit et essaie l'app, puis sa fiche (dépôt + commit figé) entre au catalogue :
 # la VM construit l'image et publie l'app à sa synchronisation suivante (5 minutes au plus).
+# App du socle (la description de son dépôt le dit) : ses fichiers ne sont pas préparés ; à la place, la porte
+# (controler_socle.sh, socle de ce dépôt) contrôle le commit à publier. En échec, rien n'est publié et la raison va
+# dans son dépôt privé, branche controles/_mise-en-ligne : ce journal est public, rien de l'app n'y paraît.
 name: Déployer une app
 run-name: Déployer ${{ inputs.depot }}
 
@@ -92,11 +95,31 @@ jobs:
           mv "$app/.git" "$RUNNER_TEMP/app.git"
           echo "APP=$app" >>"$GITHUB_ENV"
 
+      - name: Reconnaître une app du socle
+        # À la description de son dépôt, posée par « Nouveau projet » : la clé du Claude de l'app ne peut pas la changer.
+        # Illisible, on s'arrête : une app du socle ne passe jamais pour une autre.
+        env:
+          GH_TOKEN: ${{ secrets.APPS_TOKEN }}
+        run: |
+          for essai in 1 2 3; do
+            description=$(gh api "repos/$DEPOT" --jq '.description // ""') && break
+            [ "$essai" != 3 ] || {
+              raison="Description du dépôt $DEPOT illisible (GitHub injoignable ?) : relancer le déploiement."
+              echo "::error::$raison"; echo "## $raison" >>"$GITHUB_STEP_SUMMARY"; exit 1; }
+            sleep "${PAUSE:-5}"
+          done
+          [ "$description" != "Projet créé depuis le tableau de bord (socle)" ] || echo "SOCLE=1" >>"$GITHUB_ENV"
+
       - name: Chercher des secrets dans le code
+        id: recherche
         # Règles de la plateforme seulement (gitleaks.toml) : rien dans l'app ne peut les régler.
-        run: ./chercher_secrets.sh "$APP"
+        run: |
+          # App du socle : sortie gardée pour « Écrire le rapport », rien dans ce journal public.
+          if [ "$SOCLE" = 1 ]; then GITHUB_STEP_SUMMARY=/dev/null ./chercher_secrets.sh "$APP" >"$RUNNER_TEMP/sortie.txt" 2>&1; exit; fi
+          ./chercher_secrets.sh "$APP"
 
       - name: Préparer l'app
+        if: env.SOCLE != '1'
         # Sans IA, donc sans crédit ni quota qui bloquerait une mise en ligne : Dockerfile, .dockerignore et
         # deploy.json arrivent avec l'app, écrits par le Claude de la personne (CONSIGNE.md).
         run: |
@@ -107,8 +130,35 @@ jobs:
           # deploy.json illisible : verifier.sh le dit à l'étape suivante.
           python3 -I plateforme/nom_du_depot.py "$APP/deploy.json" "$DEPOT" >>"$GITHUB_STEP_SUMMARY" || true
 
-      - name: Vérification indépendante
+      - name: Installer Python 3.13 (socle)
+        if: env.SOCLE == '1'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Contrôles du socle
+        id: porte
+        if: env.SOCLE == '1'
+        timeout-minutes: 25
+        # Aucun secret ici : le code de l'app tourne (dans des conteneurs). Socle de ce dépôt, jamais celui
+        # de l'app ; sur une copie du commit à publier, avec son seul historique : gitleaks parcourt toutes les
+        # branches qui s'y trouvent.
         run: |
+          set -o pipefail
+          porte="$RUNNER_TEMP/porte" code=0
+          cp -a "$APP" "$porte"
+          cp -a "$RUNNER_TEMP/app.git" "$porte/.git"
+          git -C "$porte" for-each-ref --format='delete %(refname)' refs/remotes refs/tags | git -C "$porte" update-ref --no-deref --stdin
+          ./controler_socle.sh "$porte" "$DEPOT" "$RUNNER_TEMP/rapport.md" | tee "$RUNNER_TEMP/porte.txt" || code=$?
+          echo "code=$code" >>"$GITHUB_OUTPUT"
+          raison=$(tail -n 1 "$RUNNER_TEMP/porte.txt") # noms de contrôles seulement, rien de l'app
+          [ "$code" = 0 ] || { echo "::error::${raison//%/%25} ; rien n'est publié (détail : branche controles/_mise-en-ligne de l'app)"; exit 1; }
+          echo "## Contrôles du socle : tout est passé" >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Vérification indépendante
+        id: verification
+        run: |
+          if [ "$SOCLE" = 1 ]; then ./verifier.sh "$APP" >"$RUNNER_TEMP/sortie.txt" 2>&1; exit; fi # rien dans ce journal public
           set -o pipefail # sans lui, le code de sortie serait celui de tee et un échec passerait
           if ! ./verifier.sh "$APP" 2>&1 | tee "$RUNNER_TEMP/verif.txt"; then
             raison=$(tail -n 1 "$RUNNER_TEMP/verif.txt")
@@ -120,6 +170,41 @@ jobs:
             exit 1
           fi
 
+      - name: Écrire le rapport
+        # App du socle refusée : par la recherche de secrets ou verifier.sh (sortie.txt), par la porte (rapport.md), ou parce
+        # que les contrôles ne sont pas allés au bout (délai, souci de la plateforme), sans rien à corriger dans l'app.
+        if: failure() && env.SOCLE == '1'
+        env:
+          JETON: ${{ secrets.APPS_TOKEN }}
+          ECHEC: ${{ steps.recherche.outcome == 'failure' && 'recherche de secrets' || steps.verification.outcome == 'failure' && 'vérification' || '' }}
+          CODE: ${{ steps.porte.outputs.code }}
+        run: |
+          rapport="$RUNNER_TEMP/rapport.md"
+          commit=$(git --git-dir="$RUNNER_TEMP/app.git" rev-parse HEAD)
+          {
+            echo "# Mise en ligne refusée"
+            echo
+            echo "Ce commit est fusionné, mais pas mis en ligne. Une version déjà en ligne y reste."
+            echo
+            if [ -n "$ECHEC" ] || { [ "$CODE" = 1 ] && [ -s "$rapport" ]; }; then
+              if [ -n "$ECHEC" ]; then
+                echo "En échec : $ECHEC. Fin de sa sortie :"; echo
+                tail -n 100 "$RUNNER_TEMP/sortie.txt" | sed 's/\x1b\[[0-9;]*m//g; s/^/    /' # sans les couleurs
+              else
+                cat "$rapport"
+              fi
+              echo
+              echo "## Quoi faire"
+              echo
+              echo "Corrige chaque point sur une branche à jour, puis renvoie-la : \`git push origin HEAD:pret/<sujet>\`. Contrôles, fusion et mise en ligne repartent tout seuls."
+            else
+              echo "Les contrôles ne sont pas allés au bout (délai, ou souci de la plateforme) : rien n'indique un défaut de l'app, il n'y a rien à y corriger. Un administrateur relance la mise en ligne depuis le tableau de bord."
+            fi
+          } >"$RUNNER_TEMP/a-ecrire.md"
+          [ -z "$ECHEC" ] || echo "::error::En échec : $ECHEC ; rien n'est publié (détail : branche controles/_mise-en-ligne de l'app)"
+          ./ecrire_rapport.sh "$RUNNER_TEMP/app.git" controles/_mise-en-ligne "$commit" "$RUNNER_TEMP/a-ecrire.md" ||
+            echo "::error::Rapport impossible à écrire dans $DEPOT : GitHub injoignable, ou APPS_TOKEN sans « Contents » en écriture"
+
       - name: Publier
         env:
           JETON_APP: ${{ secrets.APPS_TOKEN }}
@@ -130,11 +215,14 @@ jobs:
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           . plateforme/config.env
 
-          # 1. Nom et ligne « Mise à jour » enregistrés dans le dépôt de l'app, historique remis en place.
+          # 1. Nom et ligne « Mise à jour » enregistrés dans le dépôt de l'app, historique remis en place. Une app
+          #    du socle n'est pas préparée : le commit contrôlé part tel quel.
           git_app=(git --git-dir="$RUNNER_TEMP/app.git" --work-tree="$APP")
-          "${git_app[@]}" add -A
-          "${git_app[@]}" diff --cached --quiet ||
-            "${git_app[@]}" commit -q -m "Préparation pour la plateforme"
+          if [ "$SOCLE" != 1 ]; then
+            "${git_app[@]}" add -A
+            "${git_app[@]}" diff --cached --quiet ||
+              "${git_app[@]}" commit -q -m "Préparation pour la plateforme"
+          fi
           commit=$("${git_app[@]}" rev-parse HEAD)
 
           # 2. Fiche du catalogue : dépôt et commit figés, publiée sans relecture. Adresse
@@ -179,8 +267,9 @@ jobs:
           PY
           read -r nom pause a_poser <"$RUNNER_TEMP/fiche.txt"
 
-          # 3. Envoi : l'app d'abord (la VM y récupère ce commit), puis le catalogue.
-          if ! envoi=$("${git_app[@]}" -c "$(auth "$JETON_APP")" push -q origin HEAD 2>&1); then
+          # 3. Envoi : l'app d'abord (la VM y récupère ce commit), puis le catalogue. Une app du socle n'a
+          #    rien à envoyer : le commit publié est déjà sur GitHub.
+          if [ "$SOCLE" != 1 ] && ! envoi=$("${git_app[@]}" -c "$(auth "$JETON_APP")" push -q origin HEAD 2>&1); then
             # Rejeté = un commit est arrivé sur l'app pendant la run : le code contrôlé plus
             # haut n'est plus le dernier. Pas de rebase ici, il mettrait en ligne du code que
             # gitleaks et verifier.sh n'ont pas vu.
@@ -214,6 +303,14 @@ jobs:
           fi
           [ "$pause" != pause ] ||
             echo "## Version ${commit:0:12} enregistrée. L'app reste en pause : « Remettre en ligne » dans sa page du tableau : https://tableau.$DOMAINE_INTERNE/#/apps/$nom" >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Effacer l'ancien rapport
+        # La porte est passée : la raison d'un refus d'avant ne vaut plus, même si le serveur échoue ensuite.
+        if: env.SOCLE == '1'
+        env:
+          JETON: ${{ secrets.APPS_TOKEN }}
+        run: |
+          ./ecrire_rapport.sh "$RUNNER_TEMP/app.git" controles/_mise-en-ligne || echo "::warning::Ancien rapport pas effacé dans $DEPOT"
 
       - name: Attendre la mise en ligne
         if: env.APP_URL != ''

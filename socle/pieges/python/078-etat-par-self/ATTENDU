@@ -1,0 +1,4 @@
+# Fonction de module dont le paramètre s'appelle self, annoté par un protocole, qui reçoit la
+# classe et réécrit son ClassVar. self n'est exempté que dans une méthode,
+# un ClassVar ne se modifie jamais, une classe ne se passe pas comme une valeur.
+S12

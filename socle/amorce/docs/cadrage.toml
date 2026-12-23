@@ -1,0 +1,25 @@
+# Cinq questions qui décident de la technique de l'app. Claude les remplit avec la personne (CLAUDE.md),
+# une commande en tire le choix, et la plateforme le refait avant chaque mise en ligne.
+# reponse : "oui", "non", "doute" si elle hésite ; "a-poser" tant que ce n'est pas répondu.
+# mots : ce qu'elle a dit, tel quel.
+
+[questions.calcul]      # Des calculs au-delà de totaux, moyennes et pourcentages ?
+reponse = "a-poser"
+mots = ""
+
+[questions.fichiers]    # Au quotidien, des fichiers à importer (Excel, CSV...) ou des documents à produire
+                        # (PDF, Excel...) ? Un tableau repris une seule fois, au départ, ne compte pas.
+reponse = "a-poser"
+mots = ""
+
+[questions.automatique] # Quelque chose qui se fait tout seul, sans clic (rappel, envoi planifié) ?
+reponse = "a-poser"
+mots = ""
+
+[questions.liens]       # Un lien avec un autre logiciel, une machine, l'annuaire ?
+reponse = "a-poser"
+mots = ""
+
+[questions.volume]      # Plus de 100 000 fiches par an, ou 30 personnes qui saisissent en même temps ?
+reponse = "a-poser"
+mots = ""

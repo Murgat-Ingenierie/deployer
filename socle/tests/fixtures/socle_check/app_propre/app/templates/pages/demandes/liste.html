@@ -1,0 +1,27 @@
+{% extends "socle/base.html" %}
+{% from "composants/demandes.html" import ligne_demande %}
+{% block titre %}Demandes{% endblock %}
+{% block contenu %}
+  <h1>Demandes</h1>
+  <p>Total : {{ total|montant }}</p>
+  <table class="tableau">
+    <thead>
+      <tr><th>Titre</th><th>Montant</th><th>Statut</th></tr>
+    </thead>
+    <tbody>
+      {% for demande in page.elements %}
+        {{ ligne_demande(demande) }}
+      {% else %}
+        <tr><td colspan="3">Aucune demande.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% include "socle/composants/pagination.html" %}
+  <form method="post" action="/demandes/nouvelle" hx-post="/demandes/nouvelle" hx-target="#liste">
+    {% include "socle/composants/champ.html" %}
+    <button type="submit">Créer</button>
+  </form>
+{% endblock %}
+{% block scripts %}
+  <script src="{{ statique('js/demandes.js') }}" defer></script>
+{% endblock %}

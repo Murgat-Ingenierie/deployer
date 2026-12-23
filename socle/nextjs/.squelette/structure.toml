@@ -1,0 +1,37 @@
+# Zones d'une app Next.js posée par le socle : seule source de vérité, lue par socle_check et la garde.
+# « ** » = n'importe quelle profondeur, « * » = un segment, « {x} » = expression de [motifs].
+# La zone socle l'emporte sur la zone métier ; ce qui n'est dans aucune zone est refusé (S01).
+version = 1
+
+[motifs]                          # jokers {x} utilisables dans les chemins
+r = "[a-z][a-z0-9-]{0,39}"        # ressource : notes-de-frais, comme dans l'adresse des pages
+c = "[A-Z][A-Za-z0-9]{0,39}"      # composant : ListeNotes
+m = "[0-9]{4}_[a-z0-9_]{1,60}"    # migration, nommée par npm run migration
+n = "[0-9]{4}"
+# docs/ : du texte écrit pour l'app, jamais un fichier de données de l'entreprise.
+doc = "[a-z0-9][a-z0-9_.-]{0,63}\\.(md|toml)"
+
+[zones]
+# package.json et son verrou sont au socle : une app n'ajoute pas de paquet.
+socle = ["CLAUDE.md", "Dockerfile", "package.json", "package-lock.json", "tsconfig.json",
+         "next.config.ts", "eslint.config.mjs", "drizzle.config.ts",
+         ".npmrc", ".prettierrc.json", ".prettierignore", ".dockerignore", ".gitignore", ".gitattributes",
+         ".claude/**", ".github/**", ".squelette/**", "scripts/**",
+         "src/proxy.ts", "src/instrumentation.ts", "src/socle/**",
+         "src/app/layout.tsx", "src/app/error.tsx", "src/app/not-found.tsx",
+         "src/app/forbidden.tsx", "src/app/socle.css", "src/app/healthz/**", "tests/socle/**"]
+metier = ["src/app/**/page.tsx", "src/metier/app.ts", "src/metier/acces.ts",
+          "src/metier/schema/{r}.ts", "src/metier/depots/{r}.ts", "src/metier/services/{r}.ts",
+          "src/metier/actions/{r}.ts", "src/metier/formulaires/{r}.ts",
+          "src/metier/composants/{c}.tsx", "src/metier/composants/{c}.module.css",
+          "migrations/{m}.sql", "migrations/meta/_journal.json", "migrations/meta/{n}_snapshot.json",
+          "tests/donnees.ts", "tests/pages/{r}.test.ts", "tests/services/{r}.test.ts",
+          "docs/**/{doc}", "README.md", "deploy.json"]
+sensibles = ["deploy.json", "src/metier/acces.ts", "migrations/**"]
+
+[noms]
+refuses = ["utils", "helpers", "divers", "commun", "lib", "tmp", "old", "copie", "test", "temp"]
+suffixes_refuses = ["_v2", "_bis", "_old", "_new", "_copie", "-v2", "-bis", "-old", "-new", "-copie"]
+regex_refusees = ["[0-9]$"]       # sur le nom sans extension (pas sur migrations ni docs)
+# Lus d'office par Claude Code : seuls ceux de la zone socle comptent (S01).
+reserves = ["claude.md", "claude.local.md", "agents.md", ".claude", ".mcp.json"]

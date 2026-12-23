@@ -1,0 +1,3 @@
+# Un motif positionnel sur Personne lit ses champs dans l'ordre de __match_args__, dont le champ
+# privé _bruts (les en-têtes d'identité bruts).
+S11

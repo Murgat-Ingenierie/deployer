@@ -2,7 +2,7 @@
 # python3 -I essais/surveiller_prs.py. Un faux GitHub (réponses écrites ici) remplace l'API pour
 # plateforme/surveiller.py ; refus_version de plateforme/tableau/tableau.py est appelée directement ;
 # plateforme/consigne_claude_md.py est essayé sur des CLAUDE.md écrits ici. Sortie 1 s'il y a un écart.
-import base64, contextlib, importlib.util, io, json, os, sys, tempfile, threading, time
+import base64, contextlib, importlib.util, io, json, os, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -815,6 +815,97 @@ verifier("sonde : adresse", urls[0], "http://172.18.0.5:8080/healthz")
 urls.clear()
 inspection["r"] = types.SimpleNamespace(stdout="", stderr="No such object", returncode=1)
 verifier("sonde sans conteneur : faux, sans appel", (v.repond("essai"), urls), (False, []))
+
+# 22. Branches « pret/… » et rapports « controles/… » lus dans un vrai dépôt git local. App du socle : confiée aux
+#     contrôles, relancée au bout de 45 minutes ; autre app : confiée à la fusion, relancée au bout de 10. La description
+#     du dépôt est lue une fois par commit ; illisible, rien ne part et elle est relue au passage suivant. Un rapport
+#     encore là, le même, 30 minutes après est dit une fois.
+MARQUE = "Projet créé depuis le tableau de bord (socle)"
+with tempfile.TemporaryDirectory() as d:
+    os.environ.update(HOME=d, GIT_CONFIG_NOSYSTEM="1")
+    with open(f"{d}/.gitconfig", "w") as f:
+        f.write(f'[url "file://{d}/github/"]\n\tinsteadOf = https://github.com/\n[user]\n\tname = Claude\n\temail = claude@exemple.invalid\n')
+    git = lambda *a: subprocess.run(["git", "-C", f"{d}/app", *a], check=True, capture_output=True, text=True).stdout.strip()  # noqa: E731
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", f"{d}/github/{DEPOT}.git"], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main", f"{d}/app"], check=True)
+    git("remote", "add", "origin", f"https://github.com/{DEPOT}.git")
+
+    def pousser(*branches):  # un nouveau commit sur ces branches ; rend son SHA
+        git("commit", "-q", "--allow-empty", "-m", "Travail")
+        git("push", "-qf", "origin", *(f"HEAD:refs/heads/{b}" for b in branches))
+        return git("rev-parse", "HEAD")
+
+    v = charger("surveiller_pret", "plateforme/surveiller.py")
+    heure, description, lectures, lances, dits, livre = [1e9], [None], [], [], [], [True]
+    v.time = types.SimpleNamespace(time=lambda: heure[0])
+    v.FUSIONS = d
+    v.lien_tableau = lambda nom, page=None: page or nom
+    v.prevenir = lambda email, texte, lien=None: dits.append((email, texte, lien)) or livre[0]
+
+    def api_pret(chemin, jeton, corps=None):
+        if chemin == f"/repos/{DEPOT}":
+            lectures.append(jeton)
+            return (0, None) if description[0] is None else (200, {"default_branch": "main", "description": description[0]})
+        lances.append((chemin.split("/")[-2], corps["inputs"]))
+        return 204, None
+    v.api = api_pret
+
+    def passer(minutes=5, publiee=BASE):  # (workflows lancés, lectures de la description, messages) de ce passage
+        heure[0] += minutes * 60
+        lectures.clear(), lances.clear(), dits.clear(), v.references.cache_clear()
+        with contextlib.redirect_stdout(io.StringIO()) as journal:
+            v.fusionner({"nom": "essai", "depot": DEPOT, "commit": publiee}, "lecture", "actions", {"essai": {"gestionnaire": "gabin@exemple.fr"}})
+        passer.journal = journal.getvalue()
+        return [w for w, _ in lances], len(lectures), len(dits)
+
+    def attendu_jusqu_a(minutes, pas=5):  # rien ne se passe à aucun de ces passages
+        return all([passer(pas) == ([], 0, 0) for _ in range(minutes // pas)])
+
+    pousser("main")
+    commit = pousser("pret/budget")
+    verifier("description illisible : rien ne part, relue au passage suivant", (passer(), passer(), "illisible" in passer.journal), (([], 1, 0), ([], 1, 0), True))
+    for texte, workflow, delai in ((MARQUE, "controler.yml", 45), ("Projet créé depuis le tableau de bord", "fusionner.yml", 10), ("", "fusionner.yml", 10)):
+        description[0] = texte
+        verifier(f"{workflow} : lancé, description lue une fois", passer(), ([workflow], 1, 0))
+        verifier(f"{workflow} : dépôt, branche et commit", lances, [(workflow, {"depot": DEPOT, "branche": "pret/budget", "commit": commit})])
+        verifier(f"{workflow} : rien pendant {delai} minutes", attendu_jusqu_a(delai), True)
+        verifier(f"{workflow} : relancé une fois", (passer(), attendu_jusqu_a(delai)), (([workflow], 0, 0), True))
+        verifier(f"{workflow} : puis dit une fois, avec la phrase", (passer(), [(m[0], "« La branche pret/budget n'a pas été fusionnée : mets-la à jour" in m[1], m[2]) for m in dits],
+                 attendu_jusqu_a(120, 10)), (([], 0, 1), [("gabin@exemple.fr", True, "essai")], True))
+        commit = pousser("pret/budget")
+
+    # Deux sujets prêts ensemble : le premier fusionné, le second se recontrôle au bout de 10 minutes, une fois.
+    description[0] = MARQUE
+    passer()
+    pousser("main")
+    verifier("autre branche fusionnée : recontrôlée au bout de 10 minutes, puis 45", (passer(), passer(), passer(), attendu_jusqu_a(45), passer()[2]),
+             (([], 0, 0), ([], 0, 0), (["controler.yml"], 0, 0), True, 1))
+
+    # Rapport : 30 minutes, puis une fois ; oublié s'il est effacé ; un autre rapport repart de zéro.
+    git("push", "-q", "origin", ":pret/budget")
+    pousser("controles/budget")
+    verifier("rapport : rien avant 30 minutes", (passer(), attendu_jusqu_a(30)), (([], 1, 0), True))
+    verifier("rapport encore là : dit une fois, avec la phrase", (passer(), dits[0][1].endswith("« Lis le rapport de la branche controles/budget et corrige. »"), dits[0][2],
+             len(dits[0][1]) <= 500, attendu_jusqu_a(120, 10)), (([], 0, 1), True, "essai", True, True))
+    pousser("controles/budget")
+    verifier("autre rapport : 30 minutes de nouveau, puis dit", (passer(), attendu_jusqu_a(30), passer(publiee=None), dits[0][2]), (([], 1, 0), True, ([], 0, 1), "projet"))
+    pousser("controles/budget")
+    passer()
+    pousser("pret/budget")
+    verifier("correction renvoyée : contrôlée, le rapport d'avant n'est pas redit", (passer(), attendu_jusqu_a(45)), ((["controler.yml"], 1, 0), True))
+    git("push", "-q", "origin", ":pret/budget", ":controles/budget")
+    verifier("fusionnée, rapport effacé : oubliés", (passer(), json.load(open(f"{d}/essai.json"))), (([], 0, 0), {}))
+    livre[0] = False
+    pousser("controles/budget")
+    passer()
+    verifier("rapport, chat injoignable : 3 essais au plus", [passer(31)[2] for _ in range(5)], [1, 1, 1, 0, 0])
+    livre[0] = True
+    git("push", "-q", "origin", ":controles/budget")
+    pousser("controles/_mise-en-ligne")
+    verifier("rapport de la mise en ligne : déjà dit par suivre_lancement", (passer(), passer(60)), (([], 0, 0), ([], 0, 0)))
+    description[0] = "App d'avant"
+    pousser("controles/budget")
+    verifier("app hors du socle avec une branche controles/ à elle : rien", (passer(), passer(60)), (([], 1, 0), ([], 0, 0)))
 
 if ecarts:
     print("\n".join(ecarts))

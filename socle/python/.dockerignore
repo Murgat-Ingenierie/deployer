@@ -1,0 +1,33 @@
+# Contexte de construction (zone socle). Les tests et .squelette/ restent : l'étape « tests »
+# en a besoin ; l'image finale ne copie que ce qu'il faut pour tourner.
+.git
+.gitignore
+.venv
+.claude
+.github
+scripts/
+docs/
+Makefile
+CLAUDE.md
+README.md
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+# Cache de uv de l'app (UV_CACHE_DIR=.cache/uv, Makefile) : jamais dans le contexte de construction.
+.cache
+.coverage
+.coverage.*
+coverage.json
+htmlcov
+junit*.xml
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+data/
+donnees/
+.env
+.env.*
+*.log

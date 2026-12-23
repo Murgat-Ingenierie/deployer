@@ -1,0 +1,24 @@
+# Fichiers à ne jamais versionner (zone socle).
+# « / » en tête : seulement à la racine du dépôt (un dossier app/…/data/ reste versionné).
+/.venv/
+/.cache/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+coverage.json
+/htmlcov/
+junit*.xml
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+/data/
+/donnees/
+.env
+.env.*
+*.log
+.claude/settings.local.json

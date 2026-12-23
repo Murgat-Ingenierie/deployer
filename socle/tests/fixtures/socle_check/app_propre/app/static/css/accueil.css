@@ -1,0 +1,26 @@
+/* Accueil : couleurs passées par une propriété personnalisée (#2a6 par défaut). */
+.accueil {
+  padding: 1rem;
+  color: var(--accent, #222);
+}
+
+.accueil__intro {
+  font-size: 1.1rem;
+}
+
+.tableau td {
+  padding: 0.25rem;
+}
+
+@media (max-width: 600px) {
+  .tableau th,
+  .tableau td {
+    display: block;
+  }
+}
+
+.statut {
+  &.statut--validee {
+    color: #070;
+  }
+}

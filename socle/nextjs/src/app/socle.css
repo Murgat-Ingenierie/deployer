@@ -1,0 +1,23 @@
+:root {
+  --trait: #d5d9e0;
+  --fort: #1d4ed8;
+  color-scheme: light;
+  font-family: system-ui, sans-serif;
+}
+body {
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+nav {
+  display: flex;
+  gap: 1rem;
+}
+textarea {
+  box-sizing: border-box;
+  width: 100%;
+  height: 10rem;
+}
+[role='alert'] {
+  white-space: pre-line; /* un refus peut tenir sur plusieurs lignes */
+}

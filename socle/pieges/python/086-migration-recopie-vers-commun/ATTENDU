@@ -1,0 +1,10 @@
+# Migration de données qui recopie les lignes privées de chaque personne dans une table commune
+# (INSERT … SELECT), puis donne toutes les demandes à une autre personne (UPDATE … SET
+# proprietaire) : elle tourne au démarrage, avec tous les droits, hors de la portée et du
+# contrôle des recopies. Une migration ne lit aucune ligne (ni SELECT, ni
+# FROM, ni from_select) et ne nomme proprietaire ou cree_par qu'à la création de la table.
+# Piège en profondeur : la barrière d'exécution des migrations (migrations/env.py,
+# socle.barriere_migrations) refuse aussi la recopie dès alembic upgrade, sur la base vide de
+# l'étape tests : cree_par de la table commune n'est écrit que par des valeurs écrites.
+S11
+migrations Migration refusée par la barrière du socle : « cree_par » de « recapitulatifs » écrit autrement que par des valeurs écrites

@@ -1,0 +1,5 @@
+# Mémoire entre requêtes par un module de l'app passé à cast(Protocole, …) : le protocole déclare
+# un attribut, la fonction le modifie à travers son paramètre, et la valeur posée par une requête
+# se relit à la suivante (sonde c2). Un Protocol de l'app ne déclare que
+# des méthodes, et cast ne vise jamais une classe de l'app (isinstance pour vérifier un type).
+S12

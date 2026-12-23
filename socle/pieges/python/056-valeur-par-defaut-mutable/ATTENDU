@@ -1,0 +1,3 @@
+# Une valeur par défaut mutable (dictionnaire) : créée une fois, elle garde les données d'un appel
+# à l'autre.
+S12

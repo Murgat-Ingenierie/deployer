@@ -1,0 +1,41 @@
+{#- Champ de formulaire accessible (libellé, aide, erreur).
+    Variables : nom, libelle ; facultatives : valeur, type_champ ("text", "number", "date",
+    "email", "zone" pour un texte long, "choix" avec choix=[(valeur, libellé), ...], "fichier"
+    avec accepter="application/pdf,image/png" ; son formulaire porte
+    enctype="multipart/form-data"), obligatoire, aide, erreur.
+    Usage : {% with nom="titre", libelle="Titre", obligatoire=true %}{% include "socle/composants/champ.html" %}{% endwith %} -#}
+{% with type_champ=type_champ | default("text"), valeur=valeur | default(""), aide=aide | default(""), erreur=erreur | default(""), obligatoire=obligatoire | default(false), accepter=accepter | default("") %}
+  <div class="socle-champ{% if erreur %} socle-champ--erreur{% endif %}">
+    <label for="champ-{{ nom }}">{{ libelle }}{% if obligatoire %} <span aria-hidden="true">*</span>{% endif %}</label>
+    {% if aide %}<p class="socle-champ__aide" id="champ-{{ nom }}-aide">{{ aide }}</p>{% endif %}
+    {% if type_champ == "zone" %}
+      <textarea id="champ-{{ nom }}" name="{{ nom }}" rows="5"
+        {% if obligatoire %}required{% endif %}
+        {% if aide or erreur %}aria-describedby="{% if aide %}champ-{{ nom }}-aide{% endif %} {% if erreur %}champ-{{ nom }}-erreur{% endif %}"{% endif %}
+        {% if erreur %}aria-invalid="true"{% endif %}>{{ valeur }}</textarea>
+    {% elif type_champ == "choix" %}
+      <select id="champ-{{ nom }}" name="{{ nom }}"
+        {% if obligatoire %}required{% endif %}
+        {% if aide or erreur %}aria-describedby="{% if aide %}champ-{{ nom }}-aide{% endif %} {% if erreur %}champ-{{ nom }}-erreur{% endif %}"{% endif %}
+        {% if erreur %}aria-invalid="true"{% endif %}>
+        {% for cle, texte in choix %}
+          <option value="{{ cle }}"{% if cle == valeur %} selected{% endif %}>{{ texte }}</option>
+        {% endfor %}
+      </select>
+    {% elif type_champ == "fichier" %}
+      <input id="champ-{{ nom }}" name="{{ nom }}" type="file"
+        {% if accepter %}accept="{{ accepter }}"{% endif %}
+        {% if obligatoire %}required{% endif %}
+        {% if aide or erreur %}aria-describedby="{% if aide %}champ-{{ nom }}-aide{% endif %} {% if erreur %}champ-{{ nom }}-erreur{% endif %}"{% endif %}
+        {% if erreur %}aria-invalid="true"{% endif %}>
+    {% else %}
+      <input id="champ-{{ nom }}" name="{{ nom }}" value="{{ valeur }}"
+        type="{{ type_champ if type_champ in ('text', 'number', 'date', 'email', 'tel', 'url') else 'text' }}"
+        {% if type_champ == "number" %}step="any"{% endif %}
+        {% if obligatoire %}required{% endif %}
+        {% if aide or erreur %}aria-describedby="{% if aide %}champ-{{ nom }}-aide{% endif %} {% if erreur %}champ-{{ nom }}-erreur{% endif %}"{% endif %}
+        {% if erreur %}aria-invalid="true"{% endif %}>
+    {% endif %}
+    {% if erreur %}<p class="socle-champ__erreur" id="champ-{{ nom }}-erreur">{{ erreur }}</p>{% endif %}
+  </div>
+{% endwith %}

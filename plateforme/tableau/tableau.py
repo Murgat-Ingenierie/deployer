@@ -8,8 +8,9 @@
 # base, qui peut l'ouvrir) par son gestionnaire (qui l'a déployée depuis le tableau quand elle était
 # nouvelle, ou désigné par un administrateur) et par les administrateurs.
 # Tout compte Keycloak crée aussi un projet (POST /projet) : le workflow « Nouveau projet » crée son dépôt privé
-# sous claude-murgat, puis la personne donne à son Claude un lien à usage unique (/claude/…, sans Keycloak), par
-# lequel il obtient l'accès à ce seul dépôt. La première PR fusionnée publie l'app sans autre clic (surveiller.py).
+# sous claude-murgat (celui d'une app du socle, sauf pour une app déjà faite), puis la personne donne à son
+# Claude un lien à usage unique (/claude/…, sans Keycloak), par lequel il obtient l'accès à ce seul dépôt. La première
+# PR fusionnée publie l'app sans autre clic (surveiller.py).
 # Pour une app réservée à quelques comptes, Traefik lui demande avant chaque requête si le compte est
 # dans la liste (GET /autoriser) ; aux autres, il montre à qui demander l'accès.
 import datetime, hashlib, hmac, html, json, os, re, secrets, shutil, string, threading, time, urllib.error, urllib.parse, urllib.request, uuid
@@ -628,11 +629,15 @@ class Tableau(SimpleHTTPRequestHandler):
         return (etat["projets"].get(depot) or cree and PROJETS_LANCES.get(depot)) == self.email()
 
     def projet(self, demande):
-        """Nouveau projet : le workflow crée le dépôt privé claude-murgat/<nom> ; il n'est à la personne qu'une fois
-        créé (noter_projet). Pour un projet créé ou une app qu'elle gère : un lien qui y relie son Claude (relier())."""
+        """Nouveau projet : le workflow crée le dépôt privé claude-murgat/<nom>, sans le socle pour une app déjà faite ; il
+        n'est à la personne qu'une fois créé (noter_projet). Pour un projet créé ou une app qu'elle gère : un lien qui y
+        relie son Claude (relier())."""
         nom = demande.get("nom")
         if not isinstance(nom, str) or not PROJET.fullmatch(nom):
             return self.json(400, {"erreur": "nom invalide : minuscules, chiffres et tirets, une lettre au début, 41 caractères au plus"})
+        deja_faite = demande.get("deja_faite")
+        if not isinstance(deja_faite, bool):
+            return self.json(400, {"erreur": "demande incomplète : recharger la page"})
         besoin = demande.get("besoin") or {}
         if not isinstance(besoin, dict) or not all(isinstance(r := besoin.get(q, ""), str) and len(r) <= MAX_REPONSE for q in QUESTIONS):
             return self.json(400, {"erreur": f"réponses invalides : {MAX_REPONSE} caractères au plus chacune"})
@@ -657,7 +662,7 @@ class Tableau(SimpleHTTPRequestHandler):
         if pris or (etat["projets"].get(depot) or PROJETS_LANCES.setdefault(depot, self.email())) != self.email():
             return self.json(409, {"erreur": f"« {nom} » est déjà pris : choisir un autre nom"})
         reference, depuis = uuid.uuid4().hex[:12], int(time.time())
-        if erreur := self.lancer("nouveau-projet.yml", {"nom": nom, "reference": reference}):
+        if erreur := self.lancer("nouveau-projet.yml", {"nom": nom, "socle": "non" if deja_faite else "oui", "reference": reference}):
             if not deja:
                 PROJETS_LANCES.pop(depot, None)
             return erreur

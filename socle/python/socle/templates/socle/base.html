@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"selfRequestsOnly":true,"includeIndicatorStyles":false}'>
+  <title>{% block titre %}{{ app_titre }}{% endblock titre %}</title>
+  <link rel="stylesheet" href="{{ statique('socle/socle.css') }}">
+  {% block styles %}{% endblock styles %}
+</head>
+<body hx-headers='{"Accept": "text/html, application/json"}'>
+  <a class="socle-evitement" href="#contenu">Aller au contenu</a>
+  <header class="socle-entete">
+    <a class="socle-entete__titre" href="/">{{ app_titre }}</a>
+  </header>
+  <main id="contenu" class="socle-contenu" tabindex="-1">
+    {% block contenu %}{% endblock contenu %}
+  </main>
+  <footer class="socle-pied">
+    {% if moi %}
+      <p>Connecté avec {{ moi.email }} · <a href="/oauth2/sign_out">Se déconnecter</a></p>
+    {% endif %}
+  </footer>
+  <div id="socle-bandeau" class="socle-bandeau" role="alert" hidden></div>
+  <script src="{{ statique('socle/vendor/htmx-2.0.11.min.js') }}"></script>
+  <script src="{{ statique('socle/socle.js') }}"></script>
+  {% block scripts %}{% endblock scripts %}
+</body>
+</html>

@@ -1,0 +1,14 @@
+{% extends "socle/base.html" %}
+{% block titre %}{{ demande.titre }}{% endblock %}
+{% block contenu %}
+  <article class="fiche">
+    <h1>{{ demande.titre }}</h1>
+    <p>{{ demande.description|texte_multiligne }}</p>
+    <p>Montant : {{ demande.montant|montant }}, créée le {{ demande.cree_le|date_fr }}</p>
+    {% if peut_valider and demande.statut == "nouvelle" %}
+      <form method="post" action="/demandes/{{ demande.id }}/valider">
+        <button type="submit">Valider</button>
+      </form>
+    {% endif %}
+  </article>
+{% endblock %}

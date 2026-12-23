@@ -1,0 +1,3 @@
+# app/principal.py qui modifie l'app après creer_app (route de secours) : toute URL inconnue
+# passerait par un code que le socle ne contrôle pas.
+S19

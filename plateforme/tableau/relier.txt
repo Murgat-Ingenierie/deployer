@@ -18,6 +18,8 @@ d'app de bureau ou mobile. La personne en demande un : propose-lui la version we
    curl -sS --data-binary @"$HOME/.ssh/murgat-{{NOM}}.pub" {{LIEN}}
 
 3. Relie le dossier de l'app (rien de commencé : un dossier neuf {{NOM}}). `git init` ne touche pas à un dépôt existant.
+   Dossier déjà relié par ces étapes (accès redonné) : saute-les. Lance seulement sleep 60 && git fetch --prune origin, 3 fois
+   au plus, puis passe à l'étape 4.
 
    git init -b main
    git config core.sshCommand "ssh -i ~/.ssh/murgat-{{NOM}} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
@@ -28,21 +30,39 @@ d'app de bureau ou mobile. La personne en demande un : propose-lui la version we
    La clé s'ouvre en une minute environ, d'où les essais. Encore « Permission denied » après 3 minutes : arrête-toi, et
    demande à la personne de cliquer « Redonner accès », sur la même page du tableau, et de te coller la nouvelle ligne.
 
+   Regarde ensuite si c'est une « app du socle » (code de départ commun, choisi d'après le besoin) : cette ligne affiche alors
+   au moins un nom.
+
+   git ls-tree --name-only origin/main docs/cadrage.toml .squelette
+
+   App du socle déjà commencée : MSYS_NO_PATHCONV=1 git show origin/<branche>:.squelette/stack.toml dit la technique de la
+   branche que tu vas prendre (une erreur : pas encore choisie, rien à vérifier). Il faut alors sur cet ordinateur python3
+   (3.11 ou plus), avec make et uv pour python, node et npm pour nextjs (version de node : « engines » dans package.json, sur
+   la même branche). Vérifie-les (--version) et installe maintenant ce qui manque, avec l'accord de la personne : dès l'étape
+   4, le dossier te l'interdit.
+
 4. Dans tous les cas, avant tout envoi, pose le verrou des données : il refuse d'envoyer une base, un Excel, un export…
 
    verrou=$(git rev-parse --git-path hooks)/pre-push
-   curl -fsSL --create-dirs -o "$verrou" https://raw.githubusercontent.com/Murgat-Ingenierie/deployer/main/plateforme/pre-push && chmod +x "$verrou" && echo "Verrou posé"
+   contenu=$(MSYS_NO_PATHCONV=1 git show origin/main:.claude/hooks/pre-push 2>/dev/null || curl -fsSL https://raw.githubusercontent.com/Murgat-Ingenierie/deployer/main/plateforme/pre-push) && mkdir -p "${verrou%/*}" && printf '%s\n' "$contenu" >"$verrou" && chmod +x "$verrou" && echo "Verrou posé"
 
    Pas de « Verrou posé », même après quelques essais : n'envoie rien, et dis-le à la personne.
 
    Regarde ensuite les branches déjà sur GitHub (git branch -r), puis place-toi, selon le cas :
    - Dossier déjà relié avant (accès expiré, par exemple) : reprends ta branche si son sujet n'est pas encore en ligne ;
      sinon git switch main, git pull, et une nouvelle branche.
-   - Rien de commencé dans ce dossier, et une branche autre que main et pret/… existe sur GitHub : c'est un travail en cours,
-     fait sur un autre ordinateur. Vois avec la personne si elle veut le continuer (git switch <branche>) ; ne le refais pas.
+   - Rien de commencé dans ce dossier, et une branche autre que main, pret/… et controles/… (rapports de la plateforme) existe
+     sur GitHub : c'est un travail en cours, fait sur un autre ordinateur. Vois avec la personne si elle veut le continuer
+     (git switch <branche>) ; ne le refais pas.
    - Rien de commencé dans ce dossier :
      git switch main
      git switch -c premiere-version        (ou le nom du sujet, si l'app existe déjà)
+   - La personne dit que l'app change de technique : dans ce dossier neuf, reprends le besoin, pas le code, puis suis CLAUDE.md.
+     git switch main && git switch -c <autre sujet> && git checkout origin/<ancienne branche> -- docs
+   - App faite dans ce dossier, jamais envoyée, mais le dépôt est celui d'une app du socle : arrête-toi, ne mélange pas les deux.
+     La personne choisit : garder son app telle quelle (elle crée un autre projet en cochant « J'ai déjà une app », et te colle
+     la nouvelle ligne), ou la refaire sur le socle (étape 3 dans un dossier neuf et code de départ posé, puis son code, morceau
+     par morceau, aux places que dit alors CLAUDE.md).
    - App faite dans ce dossier, jamais envoyée : seul le code part, même si la personne a dit « pousse tout ». Mets dans
      .gitignore, sans les déplacer ni les supprimer, les secrets (.env) et toutes les données réelles (bases, exports, Excel,
      CSV, PDF, pièces jointes, copies d'écran). Des données sont écrites dans le code (balises, tableau, JSON) : sors-les
@@ -60,19 +80,28 @@ d'app de bureau ou mobile. La personne en demande un : propose-lui la version we
    excellent (« Ton rôle ») ; jamais de push sur main, jamais de donnée réelle dans un commit ni dans le code ; quand la
    personne dit « c'est prêt », et pas avant, mets ta branche à jour avec origin/main et pousse-la par
    git push origin HEAD:pret/<sujet>
-   puis, si ta branche est aussi sur GitHub, supprime-l'y : git push origin --delete <ta branche>
-   La plateforme ouvre la PR, la fusionne et met l'app en ligne : ignore le lien « Create a pull request » qu'affiche GitHub.
+   puis, si ta branche est aussi sur GitHub, supprime-l'y : git push origin --delete <ta branche> (app du socle : après la mise
+   en ligne, comme le dit sa skill « mettre-en-ligne »).
+   La plateforme ouvre la PR, la fusionne et met l'app en ligne (app du socle : si ses contrôles sont verts) : ignore le lien
+   « Create a pull request » qu'affiche GitHub.
 
 6. Dis à la personne, en une phrase, que c'est relié, et que l'app partira en ligne quand elle dira « c'est prêt ».
 
 7. App à faire : il te faut son besoin avant de coder (ce que fait l'app, qui s'en sert et qui a des droits en plus, les données).
    Pars de ses réponses, ci-dessous, et pose seulement les questions qui manquent, en français simple, deux ou trois à la fois.
-   Un fichier existant (Excel…) reste hors de ce dossier : n'en reprends que la structure. Résume en quelques lignes, attends son
-   accord, puis écris ce résumé dans CLAUDE.md, nouvelle section « Besoin », et envoie-le tout de suite :
+   Un fichier existant (Excel…) reste hors de ce dossier : n'en reprends que la structure.
+   App du socle : suis CLAUDE.md, qui mène du besoin au code de départ. La technique se déduit du besoin par une commande : ne la
+   demande pas à la personne, ne la choisis pas toi-même.
+   Autre app : résume en quelques lignes, attends son accord, puis écris ce résumé dans CLAUDE.md, nouvelle section « Besoin »,
+   et envoie-le tout de suite :
    git add CLAUDE.md && git commit -m "Besoin" && git push -u origin HEAD      (rien ne part en ligne)
    App déjà faite : ne la recommence pas. Si elle ne correspond pas aux réponses ci-dessous, dis-le. Si elle a déjà des données,
    dis à la personne qu'elles ne passent pas par GitHub : tu prépares le fichier, hors de ce dossier, et elle le charge une fois
    l'app en ligne, depuis sa page du tableau, « Charger une base » (guide, partie 3).
+
+8. App du socle, dès que son code de départ est dans ce dossier : ses règles ne se chargent bien qu'au démarrage d'une session.
+   Donne à la personne le chemin du dossier ; elle y ouvre une nouvelle session Claude Code et écrit « Lis docs/besoin.md et
+   continue ».
 
 Ce que la personne a répondu en créant le projet :
 

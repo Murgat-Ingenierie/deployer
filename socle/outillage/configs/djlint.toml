@@ -1,0 +1,13 @@
+# Configuration djlint imposée par le socle (ARCHITECTURE.md §7.6), pour djlint 1.54.8.
+# Lint seulement, toujours lancé par le socle (djlint_isole dans outillage/controler.sh) : sur
+# une copie des seuls gabarits .html, avec cette configuration seule et une liste de règles vide,
+# pour qu'aucune configuration ni règle « python_module » de l'app ne soit lue. Une commande
+# recopiée d'ici perdrait cette isolation.
+# Clés au premier niveau : djlint lit un fichier .toml autre que pyproject.toml tel quel.
+profile = "jinja"
+extension = "html"
+max_line_length = 100
+# J004 et J018 réclament url_for, que le socle n'utilise pas (statique() et chemins « / ») ;
+# H021 refuse tout style en ligne, or le socle admet style="--x: …" (S16) ;
+# H030 (meta description) ne sert pas à des apps internes.
+ignore = "J004,J018,H021,H030"

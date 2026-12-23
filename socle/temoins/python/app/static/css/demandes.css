@@ -1,0 +1,131 @@
+/* Demandes : liste, fiche et formulaire. Couleurs reprises du socle (var(--socle-…)). */
+
+.demandes-entete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.demandes-action {
+  font-weight: 600;
+}
+
+.demandes-synthese {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+  margin: 1rem 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--socle-bord);
+  border-radius: 0.5rem;
+}
+
+.demandes-synthese dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  margin: 0;
+}
+
+.demandes-synthese dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.demandes-tableau {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.demandes-tableau caption {
+  text-align: left;
+  color: var(--socle-discret);
+}
+
+.demandes-tableau th,
+.demandes-tableau td {
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--socle-bord);
+  text-align: left;
+}
+
+.demandes-montant {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.demandes-vide {
+  color: var(--socle-discret);
+}
+
+.demandes-details div {
+  display: flex;
+  gap: 1rem;
+}
+
+.demandes-details dt {
+  min-width: 10rem;
+  color: var(--socle-discret);
+}
+
+.demandes-details dd {
+  margin: 0;
+}
+
+.demandes-refus {
+  padding: 0.75rem 1rem;
+  border-left: 4px solid var(--socle-erreur);
+  color: var(--socle-erreur);
+}
+
+.demandes-formulaire,
+.demandes-decision {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  max-width: 40rem;
+}
+
+.demandes-decision {
+  flex-direction: row;
+}
+
+.statut {
+  display: inline-block;
+  padding: 0.125rem 0.5rem;
+  border-radius: 1rem;
+  font-size: 0.875rem;
+}
+
+.statut--a_valider {
+  background: #fff4d6;
+  color: #6b4e00;
+}
+
+.statut--validee {
+  background: #e2f4e6;
+  color: #1d5b2a;
+}
+
+.statut--refusee {
+  background: #fbe4e2;
+  color: #8c1d14;
+}
+
+.bouton-discret {
+  background: none;
+  border: 1px solid var(--socle-bord);
+  border-radius: 0.25rem;
+  padding: 0.25rem 0.75rem;
+  cursor: pointer;
+}
+
+.demandes-filtres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin: 0.5rem 0 1rem;
+}

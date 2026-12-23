@@ -1,0 +1,39 @@
+{% extends "socle/base.html" %}
+{% block titre %}Budgets · {{ app_titre }}{% endblock titre %}
+{% block styles %}
+  <link rel="stylesheet" href="{{ statique('css/budgets.css') }}">
+{% endblock styles %}
+{% block contenu %}
+  <div class="budgets-entete">
+    <h1>Budgets</h1>
+    <a class="budgets-action" href="/budgets/bilan">Bilan des budgets</a>
+    {% if peut_gerer %}
+      <a class="budgets-action" href="/budgets/nouveau">Nouveau budget</a>
+    {% endif %}
+  </div>
+  {% if budgets.elements %}
+    <table class="budgets-tableau">
+      <thead>
+        <tr>
+          <th scope="col">Budget</th>
+          <th scope="col">Plafond</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for budget in budgets.elements %}
+          <tr>
+            <td>
+              <a href="/budgets/{{ budget.id }}">{{ budget.libelle }}</a>
+            </td>
+            <td class="budgets-montant">{{ budget.plafond | montant }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% with page=budgets, adresse="/budgets" %}
+      {% include "socle/composants/pagination.html" %}
+    {% endwith %}
+  {% else %}
+    <p class="budgets-vide">Aucun budget pour l'instant.</p>
+  {% endif %}
+{% endblock contenu %}

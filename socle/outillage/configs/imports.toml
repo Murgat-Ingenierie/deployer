@@ -1,0 +1,763 @@
+# Liste blanche du code métier (ARCHITECTURE.md §7.4, règle S11), lue par socle_check.
+#
+# Le code écrit par Claude n'importe que ce qui est listé ici, avec la raison de chaque entrée.
+# Tout le reste est refusé (S11) : ajouter une entrée demande un dev, qui vérifie que le nom ne
+# donne accès ni au système (fichiers, environnement, processus, réseau), ni à la requête brute,
+# ni à l'intérieur du socle.
+#
+# Cibles (fichiers contrôlés) :
+#   app        app/**/*.py
+#   tests      tests métier : tests/pages, tests/services, tests/depots
+#   donnees    tests/donnees_fictives/*.py (importé aussi par les tests imposés)
+#   migrations migrations/versions/*.py (exécutées à chaque démarrage en production)
+#
+# [[admis]] : une entrée par module et par usage.
+#   module   module importé (« from <module> import nom »)
+#   noms     seuls noms importables ; si « import <module> » est admis, seuls attributs lisibles
+#            sur le module (« sa.Column ») : aucun sous-module n'est jamais atteint par ce biais
+#   module_admis  true : « import <module> » ou « import <module> as x » admis (défaut : false ;
+#            le module ne s'utilise alors que par « x.nom », jamais comme un objet)
+#   cibles   où l'entrée vaut
+#   dossiers (facultatif) débuts de chemins où l'entrée vaut, par exemple ["app/depots/"]
+#   tampon   (facultatif) noms dont le premier argument doit être BytesIO(…) ou StringIO(…) :
+#            ils accepteraient sinon un chemin de fichier
+#   raison   pourquoi le socle l'admet
+# Plusieurs entrées d'un même module s'additionnent. Les imports internes à l'app (app.…, import
+# relatif) et aux tests métier (tests.pages…, tests.services…, tests.depots…) sont admis d'office.
+version = 1
+
+# --- Bibliothèque standard ---------------------------------------------------------------------
+
+[[admis]]
+module = "__future__"
+noms = ["annotations"]
+cibles = ["app", "tests", "donnees", "migrations"]
+raison = "Annotations différées ; ne change rien à l'exécution."
+
+[[admis]]
+module = "collections.abc"
+noms = ["Callable", "Collection", "Container", "Generator", "Hashable", "Iterable", "Iterator",
+        "Mapping", "MutableMapping", "MutableSequence", "MutableSet", "Sequence", "Set", "Sized"]
+cibles = ["app", "tests", "donnees", "migrations"]
+module_admis = true
+raison = "Types abstraits pour annoter (mypy strict)."
+
+[[admis]]
+module = "collections"
+noms = ["ChainMap", "Counter", "OrderedDict", "defaultdict", "deque", "namedtuple"]
+cibles = ["app", "tests", "donnees"]
+module_admis = true
+raison = "Structures de données en mémoire ; l'état partagé entre requêtes reste refusé (S12)."
+
+[[admis]]
+module = "dataclasses"
+noms = ["InitVar", "KW_ONLY", "FrozenInstanceError", "dataclass", "field", "fields", "replace"]
+cibles = ["app", "tests", "donnees"]
+module_admis = true
+raison = """Objets de valeur des services (résultats, refus, synthèses). Ni asdict ni astuple : ils \
+lisent tous les champs par leur nom, privés compris (Personne._bruts)."""
+
+[[admis]]
+module = "datetime"
+noms = ["MAXYEAR", "MINYEAR", "UTC", "date", "datetime", "time", "timedelta", "timezone"]
+cibles = ["app", "tests", "donnees", "migrations"]
+module_admis = true
+raison = "Dates, heures et durées."
+
+[[admis]]
+module = "decimal"
+noms = ["Decimal", "DecimalException", "InvalidOperation", "ROUND_CEILING", "ROUND_DOWN",
+        "ROUND_FLOOR", "ROUND_HALF_DOWN", "ROUND_HALF_EVEN", "ROUND_HALF_UP", "ROUND_UP",
+        "localcontext"]
+cibles = ["app", "tests", "donnees", "migrations"]
+module_admis = true
+raison = "Montants exacts, sans erreur d'arrondi."
+
+[[admis]]
+module = "enum"
+noms = ["Enum", "IntEnum", "StrEnum", "auto", "unique"]
+cibles = ["app", "tests", "donnees"]
+module_admis = true
+raison = "Statuts et listes de choix."
+
+[[admis]]
+module = "typing"
+noms = ["Annotated", "ClassVar", "Final", "Generic", "Literal", "NamedTuple", "Never", "NewType",
+        "NoReturn", "NotRequired", "ParamSpec", "Protocol", "Required", "Self", "TYPE_CHECKING",
+        "TypeAlias", "TypeVar", "TypedDict", "assert_never", "cast", "overload"]
+cibles = ["app", "tests", "donnees", "migrations"]
+module_admis = true
+raison = """Annotations de types. Ni Any (interdit par mypy), ni get_type_hints ou ForwardRef \
+(évaluent du texte), ni no_type_check (soustrait du code à mypy)."""
+
+[[admis]]
+module = "types"
+noms = ["MappingProxyType"]
+cibles = ["app", "tests", "donnees"]
+raison = """Table de correspondance en lecture seule, pour les constantes de module (S12). Le \
+reste de types fabrique du code (FunctionType, CodeType) ou de l'état (SimpleNamespace)."""
+
+[[admis]]
+module = "abc"
+noms = ["ABC", "abstractmethod"]
+cibles = ["app", "tests", "donnees"]
+module_admis = true
+raison = "Classes abstraites des services."
+
+[[admis]]
+module = "functools"
+noms = ["partial", "reduce", "total_ordering", "cmp_to_key", "wraps"]
+cibles = ["app", "tests", "donnees"]
+module_admis = true
+raison = "Outils de fonctions ; sans cache (lru_cache, cache, cached_property : S12)."
+
+[[admis]]
+module = "itertools"
+noms = ["accumulate", "batched", "chain", "combinations", "compress", "count", "cycle",
+        "dropwhile", "filterfalse", "groupby", "islice", "pairwise", "permutations", "product",
+        "repeat", "starmap", "takewhile", "zip_longest"]
+cibles = ["app", "tests", "donnees"]
+module_admis = true
+raison = "Parcours de listes."
+
+[[admis]]
+module = "operator"
+noms = ["add", "itemgetter", "mul", "neg", "sub", "truediv"]
+cibles = ["app", "tests", "donnees"]
+module_admis = true
+raison = "Clés de tri et calculs ; ni attrgetter ni methodcaller (accès à un attribut par son nom)."
+
+[[admis]]
+module = "math"
+noms = ["ceil", "comb", "copysign", "e", "exp", "fabs", "factorial", "floor", "fsum", "gcd",
+        "hypot", "inf", "isclose", "isfinite", "isinf", "isnan", "lcm", "log", "log10", "log2",
+        "nan", "perm", "pi", "pow", "prod", "sqrt", "trunc"]
+cibles = ["app", "tests", "donnees"]
+module_admis = true
+raison = "Calculs."
+
+[[admis]]
+module = "statistics"
+noms = ["StatisticsError", "fmean", "geometric_mean", "harmonic_mean", "mean", "median",
+        "median_high", "median_low", "mode", "multimode", "pstdev", "pvariance", "quantiles",
+        "stdev", "variance"]
+cibles = ["app", "tests", "donnees"]
+module_admis = true
+raison = "Indicateurs (moyennes, médianes)."
+
+[[admis]]
+module = "fractions"
+noms = ["Fraction"]
+cibles = ["app", "tests", "donnees"]
+module_admis = true
+raison = "Calculs exacts de proportions."
+
+[[admis]]
+module = "re"
+noms = ["ASCII", "DOTALL", "IGNORECASE", "MULTILINE", "Match", "Pattern", "VERBOSE", "compile",
+        "error", "escape", "findall", "finditer", "fullmatch", "match", "search", "split", "sub",
+        "subn"]
+cibles = ["app", "tests", "donnees"]
+module_admis = true
+raison = "Contrôle de formats saisis (références, codes)."
+
+[[admis]]
+module = "string"
+noms = ["ascii_letters", "ascii_lowercase", "ascii_uppercase", "capwords", "digits",
+        "punctuation", "whitespace"]
+cibles = ["app", "tests", "donnees"]
+module_admis = true
+raison = """Constantes de caractères ; ni Formatter ni Template (lisent des noms depuis un texte : \
+une f-string fait le même travail, contrôlée)."""
+
+[[admis]]
+module = "textwrap"
+noms = ["dedent", "fill", "indent", "shorten", "wrap"]
+cibles = ["app", "tests", "donnees"]
+module_admis = true
+raison = "Mise en forme de textes courts."
+
+[[admis]]
+module = "unicodedata"
+noms = ["category", "combining", "normalize"]
+cibles = ["app", "tests", "donnees"]
+module_admis = true
+raison = "Comparaisons sans accents (recherche)."
+
+[[admis]]
+module = "calendar"
+noms = ["FRIDAY", "MONDAY", "SATURDAY", "SUNDAY", "THURSDAY", "TUESDAY", "WEDNESDAY", "isleap",
+        "leapdays", "monthcalendar", "monthrange", "weekday"]
+cibles = ["app", "tests", "donnees"]
+module_admis = true
+raison = "Calendriers et échéances."
+
+[[admis]]
+module = "zoneinfo"
+noms = ["ZoneInfo", "ZoneInfoNotFoundError"]
+cibles = ["app", "tests", "donnees"]
+module_admis = true
+raison = "Heure de Paris."
+
+[[admis]]
+module = "uuid"
+noms = ["UUID", "uuid4"]
+cibles = ["app", "tests", "donnees"]
+module_admis = true
+raison = "Identifiants uniques non devinables."
+
+# Pas de random : ruff le refuse (S311), et des essais doivent se répéter à l'identique. Les données
+# fictives se déduisent du numéro de ligne, sans hasard (montant = numero * 37 % 900 + 15, un texte
+# propre à chaque ligne : voir tests/donnees_fictives/generer.py) ; un identifiant non devinable
+# vient de uuid.uuid4.
+
+[[admis]]
+module = "json"
+noms = ["JSONDecodeError", "dumps", "loads"]
+cibles = ["app", "tests", "donnees"]
+module_admis = true
+raison = "Échanges de données en texte ; ni load ni dump (fichiers)."
+
+[[admis]]
+module = "csv"
+noms = ["DictReader", "DictWriter", "Error", "QUOTE_ALL", "QUOTE_MINIMAL", "QUOTE_NONNUMERIC",
+       "excel", "excel_tab", "reader", "writer"]
+cibles = ["app", "tests"]
+module_admis = true
+raison = "Imports et exports CSV, lus ou écrits dans un tampon StringIO (jamais un fichier)."
+
+[[admis]]
+module = "io"
+noms = ["BytesIO", "StringIO"]
+cibles = ["app", "tests"]
+module_admis = true
+raison = """Tampons en mémoire pour produire un classeur Excel ou un PDF à télécharger, ou lire \
+un fichier envoyé ; ni open ni FileIO."""
+
+[[admis]]
+module = "base64"
+noms = ["b64decode", "b64encode", "urlsafe_b64decode", "urlsafe_b64encode"]
+cibles = ["app", "tests"]
+module_admis = true
+raison = "Image produite par l'app et affichée en data: (seule source d'image hors /static)."
+
+[[admis]]
+module = "bisect"
+noms = ["bisect_left", "bisect_right", "insort"]
+cibles = ["app", "tests", "donnees"]
+module_admis = true
+raison = "Recherche dans une liste triée (barèmes, tranches)."
+
+[[admis]]
+module = "heapq"
+noms = ["heapify", "heappop", "heappush", "merge", "nlargest", "nsmallest"]
+cibles = ["app", "tests", "donnees"]
+module_admis = true
+raison = "Les N plus grands ou plus petits éléments."
+
+[[admis]]
+module = "copy"
+noms = ["copy", "deepcopy"]
+cibles = ["app", "tests", "donnees"]
+module_admis = true
+raison = "Copie d'une structure avant modification."
+
+[[admis]]
+module = "contextlib"
+noms = ["contextmanager", "suppress"]
+cibles = ["app", "tests", "donnees"]
+raison = "Gestionnaires de contexte ; pas chdir (état du processus)."
+
+# --- Socle : noms publics (ARCHITECTURE.md §5), jamais un sous-module ----------------------------
+
+[[admis]]
+module = "socle.app"
+noms = ["Routeur"]
+cibles = ["app"]
+dossiers = ["app/pages/"]
+raison = "Routeur des pages (§5.5)."
+
+[[admis]]
+module = "socle.app"
+noms = ["creer_app"]
+cibles = ["app"]
+dossiers = ["app/principal.py"]
+raison = "Création de l'app, dans app/principal.py seulement (§5.5, S19)."
+
+[[admis]]
+module = "socle.roles"
+noms = ["Role", "roles"]
+cibles = ["app"]
+dossiers = ["app/acces.py"]
+raison = "Rôles de l'app, dans app/acces.py seulement (§5.2, S19)."
+
+[[admis]]
+module = "socle.identite"
+noms = ["Interdit", "Moi", "NonConnecte", "Personne", "exiger"]
+cibles = ["app", "tests"]
+raison = "Personne connectée et rôles (§5.3) ; jamais lire() ni personne()."
+
+[[admis]]
+module = "socle.vues"
+noms = ["Rendu", "Vue"]
+cibles = ["app"]
+raison = "Réponse d'une page : page(), fragment(), rediriger() (§5.8)."
+
+[[admis]]
+module = "socle.base"
+noms = ["ModeleCommun", "ModeleProprietaire"]
+cibles = ["app"]
+dossiers = ["app/modeles/"]
+raison = """Bases des modèles (§5.4) ; ni Modele (sans portée), ni moteurs, ni session, ni \
+UniteDeTravail."""
+
+[[admis]]
+module = "socle.objets"
+noms = ["Depot", "Page", "TropDeLignes"]
+cibles = ["app", "tests"]
+raison = """Dépôt avec la portée de la personne, page de résultats (§5.8), et TropDeLignes, levée \
+par lister(), agreger() ou exporter() au-delà de leur limite (D4) : pagine, agrège dans le \
+dépôt, ou filtre l'export."""
+
+[[admis]]
+module = "socle.formulaires"
+noms = ["Formulaire"]
+cibles = ["app"]
+dossiers = ["app/formulaires/"]
+raison = "Base des formulaires (§5.8)."
+
+[[admis]]
+module = "socle.erreurs"
+noms = ["Introuvable"]
+cibles = ["app", "tests"]
+raison = "Objet introuvable ou invisible : 404 (§5.7)."
+
+[[admis]]
+module = "socle.reglages"
+noms = ["variable"]
+cibles = ["app"]
+raison = "Valeur d'une variable déclarée dans deploy.json (§5.1) ; jamais reglages()."
+
+[[admis]]
+module = "socle.fichiers"
+noms = ["Fichier", "MIO", "TAILLE_FICHIER_MAX", "TELECHARGEMENT_MAX", "TYPES_JUSTIFICATIF",
+        "TYPE_CSV", "TYPE_EXCEL", "TYPE_JPEG", "TYPE_PDF", "TYPE_PNG"]
+cibles = ["app", "tests", "donnees"]
+raison = """Fichier en mémoire (nom, type, contenu borné) : fichier envoyé relu par \
+self.fichier(ident, Modele.colonne) dans un dépôt, ou fichier calculé (CSV, Excel, PDF) rendu par \
+vue.telecharger(fichier) ; ni chemin ni disque (D3). Bornes : TAILLE_FICHIER_MAX (envoi, \
+fichier gardé en base), TELECHARGEMENT_MAX (fichier rendu)."""
+
+[[admis]]
+module = "socle.fichiers"
+noms = ["colonne_fichier"]
+cibles = ["app"]
+dossiers = ["app/modeles/"]
+raison = """Seule colonne d'un fichier envoyé : justificatif: Mapped[Fichier | None] = \
+colonne_fichier(), différée, jamais chargée avec l'objet ni par lister() (D3)."""
+
+[[admis]]
+module = "socle.fichiers"
+noms = ["lire_envoi"]
+cibles = ["app"]
+dossiers = ["app/pages/"]
+raison = """Fichier envoyé par un formulaire (UploadFile) lu par la page : taille bornée, type \
+reconnu à ses premiers octets, sinon refus au champ (422) (D3)."""
+
+[[admis]]
+module = "socle.http"
+noms = ["Reponse", "envoyer", "obtenir"]
+cibles = ["app"]
+dossiers = ["app/services/"]
+raison = "Seul accès réseau, vers les hôtes de sorties_reseau (§5.8)."
+
+# --- Paquets du socle -----------------------------------------------------------------------------
+
+[[admis]]
+module = "fastapi"
+noms = ["Depends", "File", "Form", "Path", "Query", "UploadFile"]
+cibles = ["app"]
+dossiers = ["app/pages/"]
+raison = """Paramètres d'une page (formulaire, requête, chemin, fichier envoyé). Ni Request, ni \
+Header, ni Cookie : l'identité passe par Moi."""
+
+[[admis]]
+module = "fastapi.responses"
+noms = ["HTMLResponse", "RedirectResponse", "Response"]
+cibles = ["app"]
+dossiers = ["app/pages/"]
+raison = """Types de retour des pages ; Response pour un fichier produit en mémoire (Excel, PDF). \
+Pas FileResponse (lit un fichier du disque)."""
+
+[[admis]]
+module = "pydantic"
+noms = ["AfterValidator", "BeforeValidator", "Field", "ValidationError", "field_validator",
+        "model_validator"]
+cibles = ["app", "tests"]
+raison = "Contraintes et contrôles des champs des formulaires."
+
+[[admis]]
+module = "sqlalchemy"
+noms = ["BigInteger", "Boolean", "CheckConstraint", "Date", "DateTime", "Enum", "Float",
+        "ForeignKey", "Index", "Integer", "JSON", "Numeric", "SmallInteger", "String", "Text",
+        "Time", "UniqueConstraint", "Uuid"]
+cibles = ["app"]
+dossiers = ["app/modeles/"]
+raison = """Colonnes, types, clés et index des modèles. Pas de colonne calculée en SQL \
+(column_property, select, text, literal_column, func) : elle lirait hors portée."""
+
+[[admis]]
+module = "sqlalchemy.orm"
+noms = ["Mapped", "mapped_column", "relationship", "validates"]
+cibles = ["app"]
+dossiers = ["app/modeles/"]
+raison = "Déclaration des colonnes et des relations des modèles."
+
+[[admis]]
+module = "sqlalchemy"
+noms = ["and_", "asc", "case", "desc", "extract", "false", "func", "not_", "null",
+        "nulls_first", "nulls_last", "or_", "true", "tuple_"]
+cibles = ["app"]
+dossiers = ["app/depots/"]
+raison = """Conditions, tris et regroupements ajoutés à self.requete() (extract("year", \
+Modele.jour) : année ou mois d'une date, sous la portée comme func.strftime). Ni select (une \
+requête part toujours de self.requete(), qui porte la portée), ni text ni literal_column (SQL \
+brut : S14)."""
+
+[[admis]]
+module = "sqlalchemy.orm"
+noms = ["joinedload", "selectinload"]
+cibles = ["app"]
+dossiers = ["app/depots/"]
+raison = "Chargement groupé des relations (évite une requête par ligne)."
+
+[[admis]]
+module = "sqlalchemy.orm"
+noms = ["Session"]
+cibles = ["tests", "donnees"]
+raison = "Session des essais (fixture donnees, tests de services)."
+
+[[admis]]
+module = "sqlalchemy"
+noms = ["func", "select"]
+cibles = ["tests"]
+raison = "Requêtes de vérification dans les tests."
+
+[[admis]]
+module = "fastapi"
+noms = ["FastAPI"]
+cibles = ["tests"]
+raison = "Type de la fixture app_essai."
+
+[[admis]]
+module = "fastapi.testclient"
+noms = ["TestClient"]
+cibles = ["tests"]
+raison = "Navigateur d'essai des fixtures essai, autre, admin, connecte."
+
+[[admis]]
+module = "pytest"
+noms = ["MonkeyPatch", "approx", "fail", "fixture", "mark", "param", "raises", "warns"]
+cibles = ["tests"]
+module_admis = true
+raison = """Écriture des tests (MonkeyPatch : type de la fixture monkeypatch). Les sauts, échecs \
+attendus et arrêts restent refusés (S06), comme tout accès à la configuration ou aux greffons de \
+pytest et tout monkeypatch par un texte."""
+
+[[admis]]
+module = "tests.socle.parcours"
+noms = ["Connecte", "Remplir", "contexte_socle"]
+cibles = ["tests"]
+raison = "Types des fixtures et moteurs de la base d'essai (outil des tests imposés)."
+
+[[admis]]
+module = "alembic"
+noms = ["op"]
+cibles = ["migrations"]
+raison = "Opérations de migration."
+
+[[admis]]
+module = "alembic.op"
+noms = ["add_column", "alter_column", "batch_alter_table", "bulk_insert", "create_check_constraint",
+        "create_foreign_key", "create_index", "create_primary_key", "create_table",
+        "create_unique_constraint", "drop_column", "drop_constraint", "drop_index", "drop_table",
+        "execute", "f", "rename_table"]
+cibles = ["migrations"]
+raison = """Opérations sur le schéma et les données de la base de l'app ; ni get_bind ni \
+get_context (connexion brute)."""
+
+[[admis]]
+module = "sqlalchemy"
+noms = ["BigInteger", "Boolean", "CheckConstraint", "Column", "Date", "DateTime", "Enum", "Float",
+        "ForeignKey", "ForeignKeyConstraint", "Index", "Integer", "JSON", "LargeBinary", "MetaData",
+        "Numeric", "PrimaryKeyConstraint", "SmallInteger", "String", "Table", "Text", "Time",
+        "UniqueConstraint", "Uuid", "and_", "bindparam", "column", "delete", "false", "func",
+        "insert", "inspect", "literal", "null", "or_", "table", "text", "true", "update",
+        "BIGINT", "BLOB", "BOOLEAN", "CHAR", "DATE", "DATETIME", "DECIMAL", "DOUBLE", "FLOAT",
+        "INTEGER", "NCHAR", "NUMERIC", "NVARCHAR", "REAL", "SMALLINT", "TEXT", "TIME", "TIMESTAMP",
+        "VARCHAR"]
+cibles = ["migrations"]
+module_admis = true
+raison = """Schéma (sa.Column, sa.Integer…) et migrations de données sur la base de l'app, \
+rendues par alembic (import sqlalchemy as sa) ; les types en capitales sont ceux qu'alembic relit \
+dans la base (existing_type=sa.VARCHAR(…) d'un alter_column). Ni select ni from_select : une \
+migration ne lit aucune ligne, donc ne recopie rien d'une table dans une autre (regles_migrations)."""
+
+[[admis]]
+module = "sqlalchemy"
+noms = ["Numeric", "String", "Integer", "Boolean", "Date", "DateTime", "Text"]
+cibles = ["donnees"]
+raison = "Rare : types des colonnes cités dans les données fictives."
+
+# --- Paquets métier (configs/dependances.toml, [metier]) ----------------------------------------
+# Une fonction qui accepte un chemin de fichier n'est admise qu'avec un tampon en mémoire
+# (tampon = […]) : l'app ne lit ni n'écrit aucun fichier du disque.
+
+[[admis]]
+module = "openpyxl"
+noms = ["Workbook", "load_workbook"]
+cibles = ["app", "tests"]
+module_admis = true
+tampon = ["load_workbook"]
+raison = "Classeurs Excel : produits pour un téléchargement, ou lus depuis un fichier envoyé."
+
+[[admis]]
+module = "zipfile"
+noms = ["BadZipFile"]
+cibles = ["app"]
+raison = "Erreur de load_workbook sur un classeur abîmé : l'app répond par un refus lisible."
+
+[[admis]]
+module = "openpyxl.styles"
+noms = ["Alignment", "Border", "Font", "PatternFill", "Side"]
+cibles = ["app"]
+raison = "Mise en forme des cellules."
+
+[[admis]]
+module = "openpyxl.utils"
+noms = ["get_column_letter"]
+cibles = ["app"]
+raison = "Lettre d'une colonne."
+
+[[admis]]
+module = "reportlab.lib.pagesizes"
+noms = ["A4", "landscape", "portrait"]
+cibles = ["app"]
+raison = "Formats de page des PDF."
+
+[[admis]]
+module = "reportlab.lib.units"
+noms = ["cm", "mm"]
+cibles = ["app"]
+raison = "Unités de mesure des PDF."
+
+[[admis]]
+module = "reportlab.lib.styles"
+noms = ["ParagraphStyle", "getSampleStyleSheet"]
+cibles = ["app"]
+raison = "Styles de texte des PDF."
+
+[[admis]]
+module = "reportlab.lib.colors"
+noms = ["HexColor", "black", "grey", "lightgrey", "white"]
+cibles = ["app"]
+raison = "Couleurs des PDF."
+
+[[admis]]
+module = "reportlab.pdfgen.canvas"
+noms = ["Canvas"]
+cibles = ["app"]
+tampon = ["Canvas"]
+raison = """PDF dessiné page à page (drawString, lignes, rectangles), dans un tampon en mémoire ; \
+drawImage seulement depuis un tampon (S11)."""
+
+[[admis]]
+module = "reportlab.platypus"
+noms = ["PageBreak", "SimpleDocTemplate", "Spacer", "Table", "TableStyle"]
+cibles = ["app"]
+tampon = ["SimpleDocTemplate"]
+raison = """PDF mis en page : tableaux de textes simples, espaces, sauts de page. Ni Paragraph, \
+ni Preformatted, ni XPreformatted (ils interprètent un balisage, dont <img src> qui lit un fichier \
+du disque), ni Image (fichier du disque)."""
+
+[[admis]]
+module = "dateutil.relativedelta"
+noms = ["relativedelta"]
+cibles = ["app", "tests", "donnees"]
+raison = "Échéances en mois et en années."
+
+[[admis]]
+module = "dateutil.rrule"
+noms = ["DAILY", "MONTHLY", "WEEKLY", "YEARLY", "rrule"]
+cibles = ["app", "tests"]
+raison = "Récurrences (tous les premiers lundis du mois…)."
+
+[[admis]]
+module = "dateutil.parser"
+noms = ["isoparse"]
+cibles = ["app", "tests"]
+raison = "Lecture de dates ISO 8601 (imports)."
+
+[[admis]]
+module = "babel.numbers"
+noms = ["format_currency", "format_decimal", "format_percent", "parse_decimal"]
+cibles = ["app", "tests"]
+raison = "Nombres et montants au format français."
+
+[[admis]]
+module = "babel.dates"
+noms = ["format_date", "format_datetime", "format_time", "format_timedelta"]
+cibles = ["app", "tests"]
+raison = "Dates au format français."
+
+[[admis]]
+module = "pandas"
+noms = ["DataFrame", "NA", "Series", "Timedelta", "Timestamp", "concat", "cut", "date_range",
+        "isna", "merge", "notna", "pivot_table", "read_csv", "read_excel", "to_datetime",
+        "to_numeric"]
+cibles = ["app", "tests"]
+module_admis = true
+tampon = ["read_csv", "read_excel"]
+raison = """Tableaux de chiffres (import pandas as pd) ; lecture depuis un tampon seulement. Ni \
+eval, ni read_pickle, ni les autres lecteurs de fichiers."""
+
+[[admis]]
+module = "numpy"
+noms = ["arange", "array", "ceil", "cumsum", "floor", "histogram", "isnan", "linspace", "maximum",
+        "mean", "median", "minimum", "nan", "ones", "percentile", "round", "std", "sum", "where",
+        "zeros"]
+cibles = ["app", "tests"]
+module_admis = true
+raison = "Calcul numérique (import numpy as np) ; ni load, save, fromfile ni loadtxt (fichiers)."
+
+# --- Classes du socle dont le métier hérite ------------------------------------------------------
+# Une sous-classe ne redéfinit aucun nom de « figes », ne définit ni ne lit aucun membre « _x »
+# (l'intérieur du socle) ; toute autre classe du socle ne s'hérite pas. La règle vaut pour toute
+# classe qui hérite de « classe », même par une classe intermédiaire de l'app, et pour toute classe
+# rangée sous « dossier ».
+
+[[heritage]]
+classe = "socle.objets.Depot"
+dossier = "app/depots/"
+code = "S14"
+figes = ["__init__", "requete", "requete_a_moi", "lister", "paginer", "exporter", "obtenir",
+         "obtenir_pour_modifier", "fichier", "a_un_fichier", "compter", "somme", "agreger",
+         "ajouter", "supprimer", "peut_modifier"]
+raison = """Chaque lecture part de self.requete(), qui porte la portée de la personne : ni la \
+session (self._session) ni la portée (_portee, _restreindre) ne se touchent."""
+
+[[heritage]]
+classe = "socle.base.ModeleProprietaire"
+dossier = "app/modeles/"
+code = "S11"
+figes = ["id", "proprietaire", "cree_le", "modifie_le", "metadata", "registry", "__init__"]
+raison = "Clé, propriétaire et dates sont posés par le socle."
+
+[[heritage]]
+classe = "socle.base.ModeleCommun"
+dossier = "app/modeles/"
+code = "S11"
+figes = ["id", "cree_par", "cree_le", "modifie_le", "metadata", "registry", "__init__"]
+raison = "Clé, auteur et dates sont posés par le socle."
+
+[[heritage]]
+classe = "socle.formulaires.Formulaire"
+dossier = "app/formulaires/"
+code = "S11"
+figes = ["model_config"]
+raison = "Champs refusés s'ils sont inconnus, texte nettoyé, formulaire figé : réglé par le socle."
+
+# --- Noms « __x__ » --------------------------------------------------------------------------------
+
+[dunders.lus]   # x.__nom__ admis en lecture
+__name__ = "Nom d'une classe ou d'une fonction, pour un message."
+
+[dunders.definis]   # méthodes spéciales qu'une classe métier peut définir
+__init__ = "Constructeur."
+__post_init__ = "Contrôle d'une dataclass après création."
+__repr__ = "Représentation pour le débogage."
+__str__ = "Texte affiché."
+__eq__ = "Égalité d'objets de valeur."
+__ne__ = "Différence d'objets de valeur."
+__lt__ = "Tri."
+__le__ = "Tri."
+__gt__ = "Tri."
+__ge__ = "Tri."
+__hash__ = "Objet de valeur utilisable dans un ensemble."
+__bool__ = "Vrai ou faux."
+__len__ = "Taille."
+__iter__ = "Parcours."
+__contains__ = "Test d'appartenance."
+__add__ = "Somme d'objets de valeur (montants)."
+__sub__ = "Différence d'objets de valeur."
+__mul__ = "Produit d'objets de valeur."
+__truediv__ = "Quotient d'objets de valeur."
+__neg__ = "Opposé."
+__abs__ = "Valeur absolue."
+
+[dunders.affectes]   # noms « __x__ » qu'un module ou une classe peut poser
+__all__ = "Noms exportés d'un module (liste de textes)."
+__tablename__ = "Nom de la table d'un modèle."
+__table_args__ = "Index et contraintes d'un modèle."
+__slots__ = "Attributs fixes d'une classe."
+
+# --- État de module (S12) ------------------------------------------------------------------------
+# Seuls appels admis pour une valeur posée au niveau d'un module ou d'une classe, une valeur par
+# défaut ou un argument de décorateur : leur résultat est immuable (Decimal, date, frozenset,
+# motif compilé), ou c'est l'objet de déclaration attendu (routeur, rôles, app, colonnes et leurs
+# types, champs, membres d'Enum, style d'une cellule openpyxl, couleur reportlab). Ces derniers
+# restent MODIFIABLES (police.name = …) : S12 refuse de les modifier par leur nom, pas à travers
+# un paramètre typé par une bibliothèque sans types (openpyxl : Any), limite écrite dans
+# ARCHITECTURE.md §13.3. Chaque argument est
+# lui-même une valeur admise (littéral, nom, attribut sans appel, appel de cette liste) ; dans
+# tuple(…), frozenset(…) et MappingProxyType({…}), chaque valeur écrite l'est aussi. Jamais une
+# liste, un dictionnaire ou un ensemble, ni un appel de méthode.
+#
+# Noms QUALIFIÉS : l'appel est résolu par les imports du fichier (« from dataclasses import
+# field » puis « field(…) » donne dataclasses.field ; « import sqlalchemy as sa » puis
+# « sa.String(…) » donne sqlalchemy.String). Une fonction de l'app nommée « field », un nom
+# importé de l'app ou par un import relatif, un nom lié deux fois au niveau du module ne
+# correspondent à rien ici. Les noms de Python s'écrivent builtins.x et ne valent que s'ils ne
+# sont liés nulle part dans le module.
+#
+# Décorateurs (S12) : liste blanche de même, nus (@property) ou appelés (@dataclass(frozen=True)),
+# plus la route d'un routeur posé dans le module (@routeur.get(…)). Tout autre décorateur est
+# refusé (@defaultdict, @functools.cache, @singledispatch, décorateur écrit dans l'app…).
+
+[etat]
+appels = [
+  "builtins.bool", "builtins.float", "builtins.frozenset", "builtins.int", "builtins.range",
+  "builtins.str", "builtins.tuple",
+  "dataclasses.field",
+  "datetime.date", "datetime.datetime", "datetime.time", "datetime.timedelta",
+  "datetime.timezone",
+  "decimal.Decimal",
+  "enum.auto",
+  "fastapi.Depends", "fastapi.File", "fastapi.Form", "fastapi.Path", "fastapi.Query",
+  "fractions.Fraction",
+  "openpyxl.styles.Alignment", "openpyxl.styles.Border", "openpyxl.styles.Font",
+  "openpyxl.styles.PatternFill", "openpyxl.styles.Side",
+  "pydantic.AfterValidator", "pydantic.BeforeValidator", "pydantic.Field",
+  "re.compile",
+  "reportlab.lib.colors.HexColor",
+  "socle.app.Routeur", "socle.app.creer_app", "socle.fichiers.colonne_fichier",
+  "socle.identite.exiger", "socle.roles.Role", "socle.roles.roles",
+  "sqlalchemy.BigInteger", "sqlalchemy.Boolean", "sqlalchemy.Date", "sqlalchemy.DateTime",
+  "sqlalchemy.Enum", "sqlalchemy.Float", "sqlalchemy.ForeignKey", "sqlalchemy.Integer",
+  "sqlalchemy.JSON", "sqlalchemy.Numeric", "sqlalchemy.SmallInteger", "sqlalchemy.String",
+  "sqlalchemy.Text", "sqlalchemy.Time", "sqlalchemy.Uuid",
+  "sqlalchemy.orm.mapped_column", "sqlalchemy.orm.relationship",
+  "types.MappingProxyType",
+  "typing.NewType", "typing.TypeVar",
+  "uuid.UUID",
+  "zoneinfo.ZoneInfo",
+]
+decorateurs_nus = [
+  "abc.abstractmethod", "builtins.classmethod", "builtins.property", "builtins.staticmethod",
+  "contextlib.contextmanager", "dataclasses.dataclass", "enum.unique",
+  "functools.total_ordering", "typing.overload",
+]
+decorateurs_appeles = [
+  "dataclasses.dataclass", "pydantic.field_validator", "pydantic.model_validator",
+  "sqlalchemy.orm.validates",
+]

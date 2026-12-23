@@ -1,0 +1,13 @@
+{% extends "socle/base.html" %}
+{% block titre %}Accueil{% endblock %}
+{% block styles %}
+  <link rel="stylesheet" href="{{ statique('css/accueil.css') }}">
+{% endblock %}
+{% block contenu %}
+  {# Page d'accueil : un lien vers la liste des demandes. #}
+  <section class="accueil">
+    <h1>Bonjour</h1>
+    <p class="accueil__intro" style="--accent: #2a6;">Connecté en tant que {{ email }}.</p>
+    <a href="/demandes/">Voir les demandes</a>
+  </section>
+{% endblock %}

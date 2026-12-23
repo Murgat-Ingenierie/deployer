@@ -1,0 +1,10 @@
+.liste {
+  width: 100%;
+  border-collapse: collapse;
+}
+.liste th,
+.liste td {
+  padding: 0.5rem;
+  text-align: left;
+  border-bottom: 1px solid var(--trait);
+}

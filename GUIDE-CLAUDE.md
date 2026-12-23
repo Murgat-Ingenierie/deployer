@@ -316,6 +316,9 @@ l'app. » Pour cette reprise, n'ajoute rien à l'app : ni écran d'import, ni sc
 collations, ni volume. (Un fichier qui revient, un Excel chaque mois par exemple, est une fonction de l'app : un
 écran pour l'envoyer.)
 
+App du socle : l'inverse. Un tableau (Excel, CSV) y entre par un écran de l'app, que son `CLAUDE.md` décrit ;
+« Charger une base » ne sert qu'à qui a déjà un fichier de base de cette app.
+
 **Un Excel, un CSV, des chiffres écrits dans une page, un ancien logiciel** : prépare la base sur ton ordinateur,
 hors du dossier de l'app. Lance l'app sur un dossier vide : elle crée sa base elle-même, par ses migrations (une
 base créée autrement l'empêcherait de redémarrer). Remplis-la par un script jetable, compare les totaux à
@@ -432,6 +435,8 @@ La plateforme refuse une image qui embarque un serveur de base : remplace-le par
   ligne à te coller : un lien qui sert une seule fois, dans l'heure. Ouvre-le avec `curl -sS` et suis ce
   qu'il dit : tu crées une clé sur cet ordinateur, qui n'ouvre que ce dépôt. Ni compte GitHub, ni `gh`,
   ni mot de passe à demander.
+- Le dépôt créé a un fichier `docs/cadrage.toml` : c'est une app du socle. Son propre `CLAUDE.md` mène du
+  besoin au code de départ, puis passe, avec ses skills, avant la suite de ce guide, mise en ligne comprise.
 - La clé reste dans `~/.ssh` : ne l'affiche pas, ne la copie nulle part. L'accès dure 30 jours, pour un
   ordinateur à la fois, et ne sert qu'à modifier l'app : sans lui, elle reste en ligne. Quand GitHub
   répond « Permission denied (publickey) », dis à la personne : « Mon accès au projet s'est arrêté, c'est
@@ -447,7 +452,7 @@ La plateforme refuse une image qui embarque un serveur de base : remplace-le par
 
   ```sh
   verrou=$(git rev-parse --git-path hooks)/pre-push
-  curl -fsSL --create-dirs -o "$verrou" https://raw.githubusercontent.com/Murgat-Ingenierie/deployer/main/plateforme/pre-push && chmod +x "$verrou" && echo "Verrou posé"
+  contenu=$(MSYS_NO_PATHCONV=1 git show origin/main:.claude/hooks/pre-push 2>/dev/null || curl -fsSL https://raw.githubusercontent.com/Murgat-Ingenierie/deployer/main/plateforme/pre-push) && mkdir -p "${verrou%/*}" && printf '%s\n' "$contenu" >"$verrou" && chmod +x "$verrou" && echo "Verrou posé"
   ```
 - Nom court, en minuscules, chiffres et tirets : il devient l'adresse de l'app,
   `https://<nom>.apps.charlesmurgat.com`.

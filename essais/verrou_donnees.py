@@ -22,8 +22,8 @@ RELIER = lire("plateforme/tableau/relier.txt")
 POSER = re.search(r'^ +(verrou=.*\n.*echo "Verrou posé")$', RELIER, re.M)[1]
 FAUX_CURL = f'''#!/bin/sh
 [ -z "$PANNE" ] || exit 22
-while [ $# -gt 0 ]; do case $1 in -o) sortie=$2; shift ;; http*) source=${{1##*/deployer/main/}} ;; esac; shift; done
-mkdir -p "$(dirname "$sortie")" && cat "{RACINE}/$source" >"$sortie"
+for adresse; do :; done
+cat "{RACINE}/${{adresse##*/deployer/main/}}"
 '''
 
 
@@ -227,6 +227,8 @@ def pose(d):
     verifier("awk en panne : refusé plutôt que pas regardé", p.envoyer(f"chmod +x bin/awk; PATH=$PWD/bin:$PATH git push -q origin HEAD")[0], False)
     open(crochet, "w").write("#!/bin/sh\n")
     verifier("accès redonné : remis à jour", (p.sh(POSER), open(crochet).read() == lire("plateforme/pre-push")), ((0, "Verrou posé\n"), True))
+    p = neuf(f"{d}/socle", sur_main={".claude/hooks/pre-push": "#!/bin/sh\n# celui de l'app\n"})
+    verifier("app du socle : sa propre copie, celle que sa garde connaît, même sans réseau", (p.sh(POSER, PANNE="1"), open(f"{p.app}/.git/hooks/pre-push").read()), ((0, "Verrou posé\n"), "#!/bin/sh\n# celui de l'app\n"))
 
 
 # --- Les textes ------------------------------------------------------------------------------------------
@@ -245,6 +247,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=WINDOWS) as racine, concu
         cas.result()
 
 if ecarts:
-    print("\n".join(ecarts))
+    # « ::error:: » : lisible sur la page de l'essai chez GitHub, sans ouvrir son journal.
+    print("\n".join(("::error::" if "GITHUB_ACTIONS" in os.environ else "") + e.replace("\n", " ") for e in ecarts))
     sys.exit(1)
 print("verrou_donnees : tout est conforme")

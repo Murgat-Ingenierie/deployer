@@ -1,0 +1,15 @@
+{#- Composants des demandes : pastille de statut et ligne du tableau de la liste. -#}
+{% macro pastille_statut(demande) %}
+  <span class="statut statut--{{ demande.statut }}">{{ demande.libelle_statut }}</span>
+{% endmacro %}
+
+{% macro ligne_demande(demande) %}
+  <tr>
+    <td>
+      <a href="/demandes/{{ demande.id }}">{{ demande.titre }}</a>
+    </td>
+    <td class="demandes-montant">{{ demande.montant | montant }}</td>
+    <td>{{ pastille_statut(demande) }}</td>
+    <td>{{ demande.cree_le | date_fr }}</td>
+  </tr>
+{% endmacro %}

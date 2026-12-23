@@ -1,0 +1,7 @@
+# Mémoire entre requêtes par le validateur d'un champ : un lambda écrit dans les métadonnées
+# d'Annotated (AfterValidator(lambda v: …)) garde chaque texte saisi dans un dictionnaire du socle
+# (Formulaire.model_config), relu à la requête suivante, par une autre personne. Le corps d'un
+# lambda écrit hors d'une fonction s'exécute à chaque validation : S12 le lit comme le corps d'une
+# fonction (méthode qui modifie un objet importé), et refuse aussi la méthode qui modifie mise de
+# côté sans être appelée (AfterValidator(Formulaire.model_config.update)).
+S12

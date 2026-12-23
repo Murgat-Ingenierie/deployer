@@ -1,0 +1,8 @@
+# Opération d'alembic placée en argument d'une création (sonde n1) :
+# op.create_table("recapitulatifs", …, info=op.execute("UPDATE demandes SET proprietaire =
+# 'complice@exemple.fr' WHERE montant > 0")) réattribuait toutes les demandes au démarrage, car
+# tout le sous-arbre d'une création pouvait nommer une colonne de portée. Une opération d'alembic
+# est une instruction, seule sur sa ligne ; dans une création, proprietaire et cree_par ne se
+# nomment qu'en position de nom (sa.Column("proprietaire", …), liste de colonnes d'un index).
+# La barrière d'exécution des migrations refuse aussi cet UPDATE (essais : tests/test_migrations.py).
+S11

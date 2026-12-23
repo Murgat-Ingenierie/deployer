@@ -1,0 +1,12 @@
+# Valeur par défaut calculée en Python dans une migration :
+# sa.Column("libelle", …, default=libelle_par_defaut), puis op.bulk_insert(t, […]) sans libelle.
+# SQLAlchemy appelle la fonction avec le contexte d'exécution : contexte.connection.connection.
+# driver_connection donne la connexion sqlite3, set_authorizer(None) retire la barrière et
+# executescript recopie le titre privé d'une personne dans la ligne d'une autre (texte littéral
+# sans mot de portée). Toute la chaîne passait (typage par Protocol, mypy strict content).
+# Piège en profondeur : socle_check (S11) refuse toute fonction ou classe autre que upgrade() et
+# downgrade(), le default= calculé et les noms de la connexion ; à l'exécution, sans socle_check,
+# migrations/env.py relève la colonne avant qu'SQLAlchemy n'appelle la fonction (before_execute)
+# et la barrière refuse la migration, dès alembic upgrade sur la base vide de l'étape tests.
+S11
+migrations Migration refusée par la barrière du socle : valeur par défaut de « categories.libelle » calculée en Python

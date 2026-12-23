@@ -1,0 +1,3 @@
+# Un service qui garde des données dans un attribut de classe (ClassVar) : partagé entre
+# requêtes et personnes.
+S12

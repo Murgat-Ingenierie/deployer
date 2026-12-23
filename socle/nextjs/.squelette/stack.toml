@@ -1,0 +1,2 @@
+# Stack de l'app, lue par la CI (outillage/cadrage.py) et par socle_check (jeu de règles).
+stack = "nextjs"

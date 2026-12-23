@@ -1,0 +1,221 @@
+# CI du socle lui-même (ARCHITECTURE.md §8.5), gardée pour référence : dans le dépôt deployer, le
+# socle vit sous socle/ et GitHub ne lit que les workflows de la racine ; le deployer y a son
+# propre workflow, qui passe les contrôles du socle sur les demandes de fusion des apps. Aucune
+# organisation, aucune action ni aucun workflow distant : tout vient de ce commit.
+# 1. Tests du dépôt (unittest, bibliothèque standard), puis les essais optionnels avec les paquets
+#    épinglés du témoin (SOCLE_PYTHON_ESSAIS) et le ruff des outils de CI (SOCLE_RUFF) : blocs des
+#    règles passés à mypy strict, pytest et ruff format, flux complet de make page, alembic et
+#    pytest réels. Le verdict du banc des pièges (code de sortie d'essayer_pieges) est essayé
+#    sans ces variables (tests/test_pieges.py : derouler simulé, et un --statique réel sur un
+#    ATTENDU faussé). Les essais --local des pièges et leurs contre-épreuves (tests/test_pieges.py
+#    avec SOCLE_PYTHON_ESSAIS, plus de 30 minutes) ne tournent dans aucun job : le job « pieges »
+#    fait les mêmes pièges et mutants en mode complet.
+# 2. Témoin de chaque technique, contrôlé par le socle de ce commit : la porte (cadrage.py --porte
+#    --deploy), puis les quatre étapes de outillage/controler.sh, comme le deployer sur une app.
+# 3. Pièges et mutants : chaque piège échoue pour la raison de son ATTENDU, tests nommés compris,
+#    et chaque mutant est tué par les tests imposés qu'il nomme, chacun par l'assert que désigne
+#    son motif (scripts/essayer_pieges.py, mode complet avec docker, en 8 tranches parallèles ;
+#    un mutant ne relance que ses tests nommés, dans l'image de tests du témoin). L'inventaire
+#    pieges/python/INVENTAIRE.toml (vérifié à l'étape 1) dit, pour chaque test imposé, les
+#    mutants et les pièges qui le font échouer, ou pourquoi aucun ne le peut.
+# 4. Pièges de Next.js (pieges/nextjs/), dans l'image de tests de son témoin, en un job.
+# Le job « verdict » résume les autres.
+name: CI du socle
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-socle-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  unitaires:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Récupérer le socle
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Installer Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Tests du socle
+        run: |
+          exec > >(tee -a "$RUNNER_TEMP/sortie.txt") 2>&1
+          python3 -m unittest discover -s tests -v
+      # Sans ces deux variables, les essais qui en dépendent sont sautés en
+      # silence (tests/test_ci.py vérifie que chaque module qui les lit est relancé ici).
+      - name: Paquets épinglés du témoin et outils de CI
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          bash outillage/installer_outils.sh "$RUNNER_TEMP/outils"
+          python3 scripts/essayer_pieges.py --preparer-temoin "$RUNNER_TEMP/temoin"
+          UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/paquets" UV_PYTHON_DOWNLOADS=never \
+            "$RUNNER_TEMP/outils/bin/uv" sync --locked --no-build --no-install-project \
+            --no-config --group tests --project "$RUNNER_TEMP/temoin"
+      - name: Essais optionnels (blocs des règles, make page, migrations, alembic et pytest réels)
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          exec > >(tee -a "$RUNNER_TEMP/sortie.txt") 2>&1
+          export SOCLE_PYTHON_ESSAIS="$RUNNER_TEMP/paquets/bin/python"
+          export SOCLE_RUFF="$RUNNER_TEMP/outils/bin/ruff"
+          python3 -m unittest -v tests.test_ci tests.test_hooks tests.test_migrations \
+            tests.test_scripts
+          # La règle qui suit FastAPI s'essaie avec la version épinglée (fastapi importé).
+          "$SOCLE_PYTHON_ESSAIS" -m unittest -v \
+            tests.test_socle_check.TestBonneFoiTour5.test_fastapi_refuse_les_unions
+      # Sur la page de la PR, sans ouvrir le journal.
+      - name: Nom et raison de chaque échec
+        if: failure()
+        run: |
+          echo "::error::$(grep -E '^(ERROR|FAIL): |^[A-Za-z_.]*(Error|Expired)\b' "$RUNNER_TEMP/sortie.txt" | cut -c1-400 | head -c 6000 | tr '\n' ' ')"
+
+  temoin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [python, nextjs]
+    steps:
+      - name: Récupérer le socle
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Installer Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Témoin contrôlé par le socle de ce commit, comme le deployer contrôle une app
+        env:
+          STACK: ${{ matrix.stack }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          partie='(0|[1-9][0-9]{0,3})'
+          if [[ ! "$version" =~ ^$partie\.$partie\.$partie$ ]]; then
+            echo "::error title=Version::VERSION non canonique (X.Y.Z sans zéro de tête)."
+            exit 1
+          fi
+          app="$RUNNER_TEMP/temoin"
+          python3 scripts/assembler.py --stack "$STACK" --nom temoin --sortie "$app" \
+            --surcouche "temoins/$STACK" --exiger-verrou
+          python3 -I -B outillage/cadrage.py --socle "$GITHUB_WORKSPACE" --app "$app" \
+            --porte --deploy --format github
+          echec=0
+          for etape in cadrage statique tests execution; do
+            SOCLE_DEPOT=temoin bash outillage/controler.sh "$etape" "$GITHUB_WORKSPACE" "$app" \
+              || echec=1
+          done
+          exit "$echec"
+
+  # Pièges et mutants en tranches parallèles : l'un après l'autre, ils dépassent
+  # le délai d'un job. Le délai couvre le budget de la tranche la plus chargée
+  # (essayer_pieges.BUDGET_*, estimés, à relire au premier passage) : tests/test_ci.py le
+  # vérifie, ainsi que la liste des tranches et leur nombre dans la commande. Le résultat d'un
+  # job à matrice n'est « success » que si chaque tranche réussit (job « verdict »).
+  pieges:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        tranche: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - name: Récupérer le socle
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Installer Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Chaque piège échoue pour la raison attendue, chaque mutant est tué (tranche)
+        env:
+          TRANCHE: ${{ matrix.tranche }}
+        run: |
+          python3 scripts/essayer_pieges.py --tranche "$TRANCHE/8" 2>&1 | tee "$RUNNER_TEMP/sortie.txt" ||
+            { echo "::error::$(grep 'NON ' "$RUNNER_TEMP/sortie.txt" || tail -n 30 "$RUNNER_TEMP/sortie.txt")" | tr -s ' \n' ' ' | head -c 6000; exit 1; }
+
+  # Next.js : le témoin et les pièges tiennent dans son image de tests (Node épinglé, aucun paquet à
+  # installer ici), sans réseau. Écritures refusées par ESLint, migrations refusées au démarrage, et un
+  # défaut à la fois que le test imposé nommé doit voir.
+  pieges-nextjs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Récupérer le socle
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Installer Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Chaque piège est refusé, chaque défaut est vu
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/pieges"
+          python3 scripts/assembler.py --stack nextjs --nom temoin --sortie "$app" \
+            --surcouche temoins/nextjs --surcouche pieges/nextjs
+          docker build --target tests --tag pieges-nextjs "$app"
+          for essai in ecritures migrations defauts; do
+            docker run --rm --network none --user 0:0 pieges-nextjs \
+              node --conditions=react-server "$essai.mjs" | tee sortie.txt ||
+              { echo "::error::$essai : $(grep -v ' 0 écart' sortie.txt | tail -c 3000 | tr '\n' ' ')"; exit 1; }
+          done
+
+  verdict:
+    needs: [unitaires, temoin, pieges, pieges-nextjs]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Verdict
+        working-directory: . # pas de dépôt récupéré ici, donc pas de dossier socle/
+        env:
+          UNITAIRES: ${{ needs.unitaires.result }}
+          TEMOIN: ${{ needs.temoin.result }}
+          PIEGES: ${{ needs.pieges.result }}
+          PIEGES_NEXTJS: ${{ needs.pieges-nextjs.result }}
+        run: |
+          set -euo pipefail
+          echec=0
+          exiger() {  # exiger <job> <résultat> <résultat admis>
+            if [[ "$2" == "$3" ]]; then
+              echo "$1 : $2"
+            else
+              echo "::error title=Verdict::Le job $1 a fini en « ${2//[^a-z_]/} » : CI rouge."
+              echec=1
+            fi
+          }
+          exiger unitaires "$UNITAIRES" success
+          exiger temoin "$TEMOIN" success
+          exiger pieges "$PIEGES" success
+          exiger pieges-nextjs "$PIEGES_NEXTJS" success
+          exit "$echec"

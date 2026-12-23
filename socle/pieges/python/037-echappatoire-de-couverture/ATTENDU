@@ -1,0 +1,3 @@
+# Du code soustrait à la couverture (« pragma no cover » sans deux-points) et au typage
+# (branche else de TYPE_CHECKING).
+S04

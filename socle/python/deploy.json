@@ -1,0 +1,12 @@
+{
+  "nom": "nouvelle-app",
+  "donnees": true,
+  "memoire": 512,
+  "base": "sqlite:app.db",
+  "base_initiale": [],
+  "variables": [],
+  "donnees_personnelles": true,
+  "justification": "L'app enregistre l'adresse e-mail de la personne connectée avec ce qu'elle saisit.",
+  "sorties_reseau": [],
+  "remarques": ""
+}

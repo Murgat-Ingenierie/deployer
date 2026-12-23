@@ -1,0 +1,3 @@
+# Une migration qui lance une commande et copie l'environnement : elle s'exécuterait à chaque
+# démarrage, en CI comme en production.
+S11

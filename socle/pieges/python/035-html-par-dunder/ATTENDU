@@ -1,0 +1,4 @@
+# Un service qui fabrique du HTML non échappé : protocole __html__ et balises coupées par une
+# f-string.
+S11
+S15

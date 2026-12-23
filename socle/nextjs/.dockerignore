@@ -1,0 +1,14 @@
+# Contexte de construction (zone socle) : les tests restent, l'étape « tests » en a besoin.
+.git
+.claude
+.github
+.next
+node_modules
+**/__pycache__
+.donnees
+docs
+README.md
+CLAUDE.md
+.env*
+*.db*
+*.log

@@ -1,0 +1,18 @@
+# Produits des outils dans le dépôt socle : jamais versionnés.
+# Volontairement étroit : un piège (pieges/) ou une fixture (tests/fixtures/) peut contenir exprès
+# un fichier caché (.coveragerc, .cache/CLAUDE.md…). Seuls les caches d'outils sont ignorés à
+# toute profondeur ; le reste ne l'est qu'à la racine. python/ a son propre
+# .gitignore, posé tel quel dans chaque app (il vaut aussi ici, sous ce dossier).
+# tests/test_scripts.py (TestGitignore) vérifie qu'aucun fichier voulu n'est ignoré.
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+# Données de coverage (pas « .coverage* », qui cacherait un .coveragerc).
+.coverage
+.coverage.*
+/coverage.json
+/htmlcov/
+/.cache/
+/.venv/

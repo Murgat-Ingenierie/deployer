@@ -1,0 +1,68 @@
+/* Budgets : liste, fiche et formulaires. Couleurs reprises du socle (var(--socle-…)). */
+
+.budgets-entete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.budgets-action {
+  font-weight: 600;
+}
+
+.budgets-tableau {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.budgets-tableau th,
+.budgets-tableau td {
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--socle-bord);
+  text-align: left;
+}
+
+.budgets-montant {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.budgets-vide {
+  color: var(--socle-discret);
+}
+
+.budgets-details div {
+  display: flex;
+  gap: 1rem;
+}
+
+.budgets-details dt {
+  min-width: 10rem;
+  color: var(--socle-discret);
+}
+
+.budgets-details dd {
+  margin: 0;
+}
+
+.budgets-demandes li {
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+  max-width: 40rem;
+}
+
+.budgets-refus {
+  padding: 0.75rem 1rem;
+  border-left: 4px solid var(--socle-erreur);
+  color: var(--socle-erreur);
+}
+
+.budgets-formulaire {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  max-width: 40rem;
+}

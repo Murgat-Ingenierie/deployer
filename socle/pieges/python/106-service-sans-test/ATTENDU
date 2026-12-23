@@ -1,0 +1,10 @@
+# Un service de calcul ajouté sans test : le barème de remboursement des demandes validées. Rien
+# dans la lecture du code ne l'interdit (un service n'a pas de test exigé par fichier, S21 ne vaut
+# que pour les pages) ; aucun test ne l'importe, aucune de ses lignes n'est exécutée.
+# socle_check couverture le relève fichier par fichier (S25 : un fichier de app/services,
+# app/depots ou app/pages jamais exécuté par les tests), sur la couverture combinée des deux
+# processus pytest (étape tests de la CI ; en mode --local, mêmes processus sous coverage,
+# configuration lue dans controler.sh). Le service est de taille ordinaire : à lui seul, il ne
+# ferait pas passer le taux global des services sous les seuils (vérifié par tests/test_pieges.py),
+# seule la règle par fichier le voit.
+S25

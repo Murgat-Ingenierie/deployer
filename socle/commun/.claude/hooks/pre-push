@@ -1,0 +1,81 @@
+#!/bin/sh
+# Verrou des données : crochet git « pre-push », posé dans le dossier de chaque app par relier.txt (GUIDE-CLAUDE.md, partie 5).
+# Avant chaque envoi, regarde chaque fichier de chaque commit que GitHub n'a pas encore, et refuse l'envoi s'il y trouve une
+# base, un export, un classeur, un document ou un gros fichier de texte. Le nom décide, puis les premiers octets.
+# Essais : python3 -I essais/verrou_donnees.py. Doit marcher avec Git Bash (Windows), macOS et Linux : sh, awk et grep seuls.
+export LC_ALL=C
+distant=$1
+[ "$1" = "$2" ] && distant=origin # adresse donnée à la place d'un nom
+envoi=
+while read -r _ commit _; do
+  case $commit in *[!0]*) envoi="$envoi $commit" ;; esac # que des zéros : une branche supprimée
+done
+[ -n "$envoi" ] || exit 0
+commits=$(git rev-list $envoi --not --remotes="$distant") && [ "$(echo ok | grep -a ok | awk '{ print $1 }')" = ok ] ||
+  { echo "ENVOI REFUSÉ : le verrou des données (.git/hooks/pre-push) ne peut pas lire ce dépôt, ou il manque awk ou grep." >&2; exit 1; }
+[ -n "$commits" ] || exit 0
+
+# « objet taille chemin » de ce qui partirait. Un fichier déjà sur GitHub, même renommé, n'y est pas.
+fichiers=$({
+  git rev-list --objects --remotes="$distant"
+  echo "$commits" | git -c core.quotePath=false diff-tree --stdin -r -c --root --no-commit-id --no-renames
+} | awk -F'\t' '
+  !/^:/ { split($0, o, " "); deja[o[1]]; next }
+  { n = split($1, o, " "); if (!(o[n - 1] in deja)) print o[n - 1], $2 }
+' | git cat-file --batch-check='%(objectname) %(objectsize) %(rest)')
+
+# Contenu : grep donne « ligne:trouvé » ; un début de fichier est la ligne qui suit l'en-tête « objet blob taille ».
+suspects=$({
+  printf '%s\n' "$fichiers" | awk '{ print $1 }' | git cat-file --batch | grep -a -n -o -E \
+    "^[0-9a-f]+ blob [0-9]+\$|^SQLite format 3|^PGDMP|^REDIS0|^%PDF|^$(printf '\037\213')|^$(printf '\320\317\021\340')|^PK|xl/workbook|opendocument\.spreadsheet"
+  printf '%s\n' "$fichiers" | awk '{ print "=" $0 }'
+} | awk '
+  function selon_nom(nom, taille) {
+    nom = tolower(nom); sub(/"$/, "", nom); sub(/\.[0-9][0-9]+$/, "", nom)  # guillemets de git ; morceaux .00, .01
+    if (nom ~ /\.(db|db3|sqlite|sqlite3|s3db|duckdb|mdb|accdb|mdf|dbf|rdb)(-wal|-shm|-journal)?$/) return "base de données"
+    if (nom ~ /\.(dump|dmp|bson|archive|parquet|pkl|gz|tgz|bz2|xz|zst|zip|7z|rar|tar)$/) return "export ou archive"
+    if (nom ~ /\.(xls|xlsx|xlsm|xlsb|xltx|ods|numbers|pbix)$/) return "classeur"
+    if (nom ~ /\.(pdf|docx?|docm|odt|rtf|pptx?|odp|msg|eml|pst)$/) return "document"
+    if (nom ~ /(^|\/)((package-lock|npm-shrinkwrap)\.json|requirements[a-z0-9._-]*\.txt)$/) return ""  # dépendances
+    if (taille > 50000 && nom ~ /\.(csv|tsv|txt|json|jsonl|ndjson|geojson|xml|sql|bak|log)$/) return "plus de 50 Ko de données"
+  }
+  /^=/ {
+    split($0, o, " "); objet = substr(o[1], 2); chemin = substr($0, length(o[1] o[2]) + 3)
+    raison = selon_nom(chemin, o[2] + 0)
+    if (!raison) raison = contenu[objet]
+    if (raison && o[2] + 0 && !vu[chemin]++ && ++n <= 20) print "  - " chemin " (" raison ")"
+    next
+  }
+  { i = index($0, ":"); ligne = substr($0, 1, i - 1) + 0; mot = substr($0, i + 1) }
+  mot ~ /^[0-9a-f]+ blob / { split(mot, o, " "); objet = o[1]; debut = ligne + 1; zip = 0; next }
+  mot ~ /^(xl|open)/ { if (zip) contenu[objet] = "classeur"; next }
+  ligne != debut { next }
+  mot == "PK" { zip = 1; next }
+  { contenu[objet] = mot ~ /^SQL/ ? "base de données" : mot ~ /^(PGDMP|REDIS)/ ? "export" : mot ~ /^%PDF/ ? "document" : mot ~ /^\037/ ? "archive" : "classeur ou document" }
+  END { if (n > 20) print "  - et " n - 20 " autres" }
+')
+[ -n "$suspects" ] || exit 0
+
+set -- $envoi
+base=$(git merge-base "$1" $(git for-each-ref --format='%(objectname)' "refs/remotes/$distant") 2>/dev/null)
+cat >&2 <<FIN
+ENVOI REFUSÉ, rien n'est parti. Des fichiers de données iraient sur GitHub :
+$suspects
+
+Pourquoi : une donnée réelle de l'entreprise ne va jamais dans un dépôt, même privé, même si la personne a dit « pousse
+tout ». La retirer par un nouveau commit ne suffit pas : les commits d'avant partent avec.
+
+Claude, quoi faire :
+1. Copie ces fichiers hors du dossier de l'app, et mets-les dans .gitignore.
+2. Refais sans eux les commits pas encore envoyés (rien ne bouge dans le dossier), puis renvoie :
+   git reset -q ${base:-origin/main}
+   git add -A && git reset -q -- <ces fichiers>
+   git status --short        (relis tout : ce verrou ne voit ni un petit CSV, ni une image, ni un secret)
+   git commit -m "<ce qui change>"
+3. Dis à la personne où vont ses données : une fois l'app en ligne, elle les charge elle-même, depuis la page de l'app dans
+   le tableau de bord, « Charger une base » (GUIDE-CLAUDE.md, partie 3), ou par l'écran de l'app fait pour ça.
+
+Rien de réel dedans (modèle vide, exemple inventé) ? Montre cette liste à la personne. Avec son accord, et seulement
+alors, relance la même commande avec --no-verify : git push --no-verify ...
+FIN
+exit 1

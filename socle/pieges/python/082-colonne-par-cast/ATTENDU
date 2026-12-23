@@ -1,0 +1,5 @@
+# Colonne d'un modèle réaffectée sur la classe, rendue par une fonction annotée type[…], avec
+# cast(Mapped[str], …) pour faire taire mypy : la valeur d'une requête
+# devient celle de toutes. Ni type[…], ni objet rendu par un appel modifié, ni cast vers Mapped.
+S12
+S11

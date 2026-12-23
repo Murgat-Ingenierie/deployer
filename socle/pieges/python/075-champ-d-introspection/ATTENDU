@@ -1,0 +1,3 @@
+# Formulaire dont les champs s'appellent gi_frame, f_globals, cell_contents : pydantic lirait ces
+# attributs d'un objet (from_attributes), la même lecture que objet.gi_frame.
+S11

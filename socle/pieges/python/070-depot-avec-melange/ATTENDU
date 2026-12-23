@@ -1,0 +1,5 @@
+# Dépôt mêlé à une classe de app/services qui redéfinit _voit_tout et _portee_du_modele : la
+# portée de la personne tomberait. Mélange refusé (S14) et membre « _x »
+# refusé dans toute classe de l'app (S11).
+S14
+S11

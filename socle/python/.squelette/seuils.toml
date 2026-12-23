@@ -1,0 +1,47 @@
+# Seuils imposés aux apps Python (ARCHITECTURE.md §7.3), lus par socle_check et les tests du socle.
+version = 1
+
+[fichiers]          # lignes de code (non vides, hors commentaires) ; lignes_reelles = toutes
+logique = 300       # app/**/*.py hors templates
+vue = 150           # app/templates/**/*.html
+css = 200
+js = 200
+test = 400          # tests/**/*.py
+lignes_reelles = 500
+largeur = 100
+
+[fonctions]
+lignes = 50
+gestionnaire = 30   # fonction décorée par un routeur dans app/pages
+composant = 100
+parametres = 5
+imbrication = 4
+complexite = 10           # cyclomatique
+complexite_gestionnaire = 5
+complexite_test = 3
+cognitive = 15
+
+[vues]
+profondeur_html = 8
+
+[couverture]
+services_lignes = 80
+services_branches = 70
+metier_lignes = 70
+
+[donnees]           # au-delà, ce sont des données : elles vont dans la base (S29)
+valeurs = 30        # constantes d'une même liste, nombres d'un même texte
+cellules = 10       # <td>, <dd>, <option> et montants écrits en dur, par gabarit
+texte = 2000        # caractères d'un même texte
+
+[performances]
+requetes_par_page = 30
+select_repete = 3
+ecart_n_plus_1 = 1
+reponse_octets = 1048576
+reponse_gzip_octets = 153600
+lignes_tableau = 200
+lignes_select = 500
+
+[avertissement]
+part = 0.8          # au-delà de 80 % d'un seuil : avertissement (hooks)

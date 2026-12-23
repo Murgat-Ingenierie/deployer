@@ -1,0 +1,12 @@
+# Outils de CI du socle lancés sur l'hôte (ARCHITECTURE.md §8.3), épinglés en ==, installés par
+# installer_outils.sh dans un environnement virtuel à part. Ils lisent le code de l'app sans
+# l'exécuter. mypy n'y est plus : il a besoin des dépendances de l'app et tourne donc dans le
+# conteneur de tests, depuis le groupe « tests » de l'app (mypy==2.4.1 imposé par S24).
+#
+# Les hachages manquent encore : un dev les génère (uv pip compile --generate-hashes, dépendances
+# transitives comprises) et remplace ce fichier. Dès qu'ils sont là, l'installation les exige ;
+# tant qu'ils manquent, la CI l'annonce en avertissement.
+ruff==0.17.7
+import-linter==2.17
+djlint==1.54.8
+uv==0.13.15

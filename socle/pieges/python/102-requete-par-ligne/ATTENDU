@@ -1,0 +1,2 @@
+# Une requête par ligne de la liste (N+1) : le test imposé de performances le voit.
+tests tests/socle/test_performances.py::test_performances_des_pages GET /demandes : exécutions d'un même SELECT

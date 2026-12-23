@@ -1,0 +1,12 @@
+{
+  "nom": "temoin",
+  "donnees": true,
+  "memoire": 512,
+  "base": "sqlite:app.db",
+  "base_initiale": [],
+  "variables": [],
+  "donnees_personnelles": true,
+  "justification": "L'app enregistre l'adresse e-mail de la personne qui saisit une demande et celle du valideur qui la traite.",
+  "sorties_reseau": ["api.exemple.fr:443"],
+  "remarques": "Envoie les demandes validées à la comptabilité."
+}

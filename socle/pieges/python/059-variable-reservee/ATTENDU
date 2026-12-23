@@ -1,0 +1,3 @@
+# Une variable de deploy.json nommée PATH (puis GIT_SSH_COMMAND) : elle changerait les programmes
+# lancés par l'app, la plateforme ou la CI.
+S22

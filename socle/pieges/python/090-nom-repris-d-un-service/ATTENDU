@@ -1,0 +1,7 @@
+# Une page appelle le réseau elle-même, en reprenant obtenir (socle.http) d'un service qui
+# l'importe : socle.http n'est admis que dans app/services/, et la liste blanche ne suivait que
+# l'import direct ; « from app.services.annuaire import obtenir » passait pour un nom de l'app. De
+# même, un formulaire pouvait reprendre un nom de sqlalchemy d'un modèle, que les formulaires
+# importent depuis la décision D2. D'un module de l'app, on n'importe que ce qu'il définit ou
+# reprend de l'app ; un nom d'une bibliothèque ou du socle s'importe de son module.
+S11

@@ -1,0 +1,11 @@
+# Fichiers à ne jamais versionner (zone socle).
+node_modules/
+.next/
+next-env.d.ts
+# Base de l'ordinateur (npm run essayer).
+.donnees/
+*.db*
+.env*
+*.log
+__pycache__/
+.claude/settings.local.json

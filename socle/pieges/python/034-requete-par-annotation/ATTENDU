@@ -1,0 +1,3 @@
+# Une page qui obtient la requête brute par une annotation écrite en texte et lit ses en-têtes
+# par indice (cookies, identité, navigateur).
+S10

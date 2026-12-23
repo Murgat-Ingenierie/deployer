@@ -1,0 +1,3 @@
+# Un dépôt qui change les options d'exécution de sa requête (execution_options) et lit la
+# connexion : les contrôles de la session du socle reposent sur ces options.
+S14

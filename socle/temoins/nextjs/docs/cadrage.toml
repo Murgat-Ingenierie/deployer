@@ -1,0 +1,6 @@
+[questions]
+calcul = { reponse = "non", mots = "Des totaux seulement." }
+fichiers = { reponse = "non", mots = "Rien à joindre." }
+automatique = { reponse = "non", mots = "Chacun ouvre l'app." }
+liens = { reponse = "non", mots = "" }
+volume = { reponse = "non", mots = "Quelques demandes par semaine." }

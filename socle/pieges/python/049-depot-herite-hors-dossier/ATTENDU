@@ -1,0 +1,3 @@
+# Un dépôt de l'app hérité dans un service : la sous-classe redéfinit la portée et lister(), hors
+# de app/depots/ où les règles [[heritage]] s'appliquaient.
+S14

@@ -1,0 +1,2 @@
+# Fins de ligne identiques partout : sous Windows, git les changerait, et la zone socle ne serait plus la même.
+* text=auto eol=lf

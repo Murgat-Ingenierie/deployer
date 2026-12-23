@@ -1,0 +1,4 @@
+# text() de migration enchaîné (sa.text("END").bindparams()) : END met fin à la transaction
+# d'alembic sans que le texte soit contrôlé. Un text() n'est admis qu'en
+# argument direct de op.execute ou en expression d'une colonne ou d'une contrainte.
+S11

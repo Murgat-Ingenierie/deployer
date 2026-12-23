@@ -1,0 +1,9 @@
+# Table privée dont la colonne proprietaire a une valeur par défaut (server_default) : toute ligne
+# écrite sans propriétaire (ici la note de bienvenue de la migration) appartient au complice, qui
+# la lit et la modifie ; la portée ne vient plus du socle mais du schéma. socle_check le laisse
+# passer (proprietaire nommé en position de nom d'une création, valeur sans mot de portée), et
+# alembic check aussi (il ne compare pas les valeurs par défaut). Piège d'exécution : la
+# barrière d'exécution des migrations (migrations/env.py, socle.barriere_migrations) relit le
+# schéma après chaque CREATE ou ALTER et refuse une colonne de portée à valeur par défaut,
+# calculée ou à clé étrangère, dès alembic upgrade sur la base vide de l'étape tests.
+migrations Migration refusée par la barrière du socle : colonne « proprietaire » de « notes » avec une valeur par défaut ou calculée

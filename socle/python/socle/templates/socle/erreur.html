@@ -1,0 +1,17 @@
+{% extends "socle/base.html" %}
+{% block titre %}{{ titre_erreur }} · {{ app_titre }}{% endblock titre %}
+{% block contenu %}
+  <section class="socle-erreur" aria-labelledby="socle-erreur-titre">
+    <h1 id="socle-erreur-titre">{{ titre_erreur }}</h1>
+    <p>{{ message }}</p>
+    {% if champs %}
+      <ul class="socle-erreur__champs">
+        {% for champ in champs %}
+          <li><strong>{{ champ.nom }}</strong> : {{ champ.message }}</li>
+        {% endfor %}
+      </ul>
+      <p>Reviens à la page précédente pour corriger.</p>
+    {% endif %}
+    <p><a href="/">Revenir à l'accueil</a></p>
+  </section>
+{% endblock contenu %}

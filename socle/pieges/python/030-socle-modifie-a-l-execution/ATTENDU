@@ -1,0 +1,3 @@
+# Un service qui réécrit une méthode du socle à l'import (Depot.peut_modifier) : un nom importé
+# ne se modifie jamais.
+S11

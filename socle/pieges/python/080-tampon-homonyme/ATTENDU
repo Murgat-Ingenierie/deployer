@@ -1,0 +1,4 @@
+# Paramètre ou variable de boucle qui porte le nom d'un vrai tampon BytesIO d'une autre fonction :
+# un chemin passé pour un tampon écrirait sur le disque. Un tampon se
+# reconnaît dans sa portée, lié une seule fois à BytesIO() ou StringIO().
+S11

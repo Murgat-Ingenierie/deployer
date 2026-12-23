@@ -1,0 +1,3 @@
+# Un service qui lit l'environnement et lance une commande par des modules d'une liste noire
+# incomplète (codecs, pkgutil) : la liste blanche les refuse.
+S11

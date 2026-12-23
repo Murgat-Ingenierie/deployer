@@ -1,0 +1,16 @@
+{% extends "socle/base.html" %}
+{% block styles %}
+  <link rel="stylesheet" href="{{ statique('css/accueil.css') }}">
+{% endblock styles %}
+{% block contenu %}
+  <section class="accueil">
+    <h1>{{ app_titre }}</h1>
+    <p>Saisis tes demandes de dépense et suis leur validation.</p>
+    <p>
+      <a href="/demandes">Voir les demandes</a>
+    </p>
+    <p>
+      <a href="/budgets">Voir les budgets</a>
+    </p>
+  </section>
+{% endblock contenu %}

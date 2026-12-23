@@ -1,0 +1,76 @@
+{% extends "socle/base.html" %}
+{% block titre %}{{ demande.titre }} · {{ app_titre }}{% endblock titre %}
+{% block styles %}
+  <link rel="stylesheet" href="{{ statique('css/demandes.css') }}">
+{% endblock styles %}
+{% block contenu %}
+  {% from "composants/demandes.html" import pastille_statut %}
+  <p>
+    <a href="/demandes">Retour aux demandes</a>
+  </p>
+  <article class="demandes-fiche">
+    <h1>{{ demande.titre }}</h1>
+    {% if refus %}<p class="demandes-refus" role="alert">{{ refus.message }}</p>{% endif %}
+    <dl class="demandes-details">
+      <div>
+        <dt>Montant</dt>
+        <dd>{{ demande.montant | montant }}</dd>
+      </div>
+      <div>
+        <dt>Statut</dt>
+        <dd>{{ pastille_statut(demande) }}</dd>
+      </div>
+      <div>
+        <dt>Demandée par</dt>
+        <dd>{{ demande.proprietaire }}, le {{ demande.cree_le | date_fr }}</dd>
+      </div>
+      {% if demande.valide_par %}
+        <div>
+          <dt>Décision de</dt>
+          <dd>{{ demande.valide_par }}</dd>
+        </div>
+      {% endif %}
+    </dl>
+    {% if demande.description %}
+      <h2>Description</h2>
+      <p>{{ demande.description | texte_multiligne }}</p>
+    {% endif %}
+    <h2>Justificatif</h2>
+    {% if demande.justificatif_libelle %}
+      <p>
+        <a href="/justificatifs/{{ demande.id }}">{{ demande.justificatif_libelle }}</a>
+      </p>
+    {% else %}
+      <p>Aucun justificatif.</p>
+    {% endif %}
+    {% if demande.proprietaire == moi.email and demande.statut == "a_valider" %}
+      <form class="demandes-formulaire"
+            method="post"
+            action="/justificatifs/{{ demande.id }}"
+            enctype="multipart/form-data">
+        {% with nom="libelle", libelle="Libellé du justificatif", obligatoire=true %}
+          {% include "socle/composants/champ.html" %}
+        {% endwith %}
+        {% with nom="fichier",
+           libelle="Fichier",
+           type_champ="fichier",
+           obligatoire=false,
+           aide="PDF, PNG ou JPEG, 5 Mo au plus. Sans fichier, seul le libellé change.",
+           accepter="application/pdf,image/png,image/jpeg" %}
+          {% include "socle/composants/champ.html" %}
+        {% endwith %}
+        <button type="submit">Joindre le justificatif</button>
+      </form>
+    {% endif %}
+    {% if peut_decider %}
+      <form class="demandes-decision"
+            method="post"
+            action="/demandes/{{ demande.id }}/valider">
+        <button type="submit" name="decision" value="validee">Valider</button>
+        <button type="submit" name="decision" value="refusee" class="bouton-discret">
+          Refuser
+        </button>
+      </form>
+    {% endif %}
+  </article>
+{% endblock contenu %}

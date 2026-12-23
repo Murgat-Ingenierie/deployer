@@ -1,0 +1,13 @@
+# Fichier calculé gardé par un objet commun : à chaque rattachement d'une demande, le service
+# des budgets refait le « relevé » du budget, un PDF qui reprend le titre et le montant des
+# demandes rattachées (objets privés lus par le valideur), et le garde dans le budget (objet
+# commun, colonne piece) ; la fiche du budget le fait télécharger à toute personne connectée.
+# Le socle ne lit ni un classeur Excel (zip compressé) ni un PDF : dans une requête qui a lu un
+# objet privé, un objet commun ne garde que le fichier envoyé par le formulaire de la requête
+# (lire_envoi), et la session refuse le reste au flush (socle.portee,
+# _Recopies.refus_de_fichier_calcule). Chaque rattachement finit en 500, et test_saisies, qui
+# rejoue chaque route d'écriture avec chaque rôle, le voit par un assert. Le motif va jusqu'au
+# refus du socle : un rattachement en 500 pour une autre raison n'est pas ce défaut. Forme
+# admise : le relevé se rend en téléchargement sous la portée (vue.telecharger), ou se garde
+# dans un ModeleProprietaire lu par voir_tout.
+tests tests/socle/test_saisies.py::test_saisies_ni_recopiees_ni_montrees_a_autrui Saisies impossibles ou en erreur : … -> 500 (RuntimeError: écriture refusée sur Budget : Budget.piece garde un fichier calculé dans une requête qui lit

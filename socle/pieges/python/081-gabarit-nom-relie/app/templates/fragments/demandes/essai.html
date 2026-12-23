@@ -1,0 +1,6 @@
+{% for range in [moi.a_le_role] %}<p>{{ range("valideur") }}</p>{% endfor %}
+{% with dict = tableau.copy %}<p>{{ dict() }}</p>{% endwith %}
+{% macro montrer(statique) %}<p>{{ statique("valideur") }}</p>{% endmacro %}
+<p>{{ montrer(moi.a_le_role) }}</p>
+<p>{{ fonctions|join(",", attribute="gi_frame.f_back.f_globals") }}</p>
+<p>{{ objets|join(",", attribute="0.to_csv") }}</p>

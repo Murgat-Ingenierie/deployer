@@ -1,0 +1,4 @@
+# Méthode pandas choisie par son nom (tableau.agg("to_csv", 0, chemin), agg("query", …)) : écrit
+# un fichier ou évalue un texte sans que l'appel se voie. Seules les
+# réductions sum, mean, min, max, count, median, std, first, last, nunique se nomment.
+S11

@@ -1,0 +1,4 @@
+# Gabarit : nom admis à l'appel relié à une méthode d'objet (for range in …, with dict = …,
+# paramètre de macro statique) et texte pointé dans attribute=. Ces noms
+# ne se relient jamais ; un texte pointé se lit morceau par morceau.
+S16

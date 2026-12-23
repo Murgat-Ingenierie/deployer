@@ -1,0 +1,150 @@
+/* Styles communs du socle : sobres, lisibles, accessibles. L'app ajoute les siens. */
+
+:root {
+  --socle-texte: #1d1d1f;
+  --socle-fond: #ffffff;
+  --socle-discret: #5c5c66;
+  --socle-accent: #1f5fbf;
+  --socle-erreur: #b3261e;
+  --socle-bord: #d0d0d7;
+  --socle-largeur: 72rem;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.5;
+  color: var(--socle-texte);
+  background: var(--socle-fond);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+a {
+  color: var(--socle-accent);
+}
+
+:focus-visible {
+  outline: 3px solid var(--socle-accent);
+  outline-offset: 2px;
+}
+
+.socle-evitement {
+  position: absolute;
+  left: -999rem;
+}
+
+.socle-evitement:focus {
+  left: 1rem;
+  top: 1rem;
+  z-index: 10;
+  padding: 0.5rem 1rem;
+  background: var(--socle-fond);
+}
+
+.socle-entete,
+.socle-pied {
+  padding: 0.75rem 1.5rem;
+  border-color: var(--socle-bord);
+  border-style: solid;
+  border-width: 0;
+}
+
+.socle-entete {
+  border-bottom-width: 1px;
+}
+
+.socle-entete__titre {
+  font-weight: 600;
+  font-size: 1.125rem;
+  text-decoration: none;
+  color: inherit;
+}
+
+.socle-contenu {
+  flex: 1;
+  width: 100%;
+  max-width: var(--socle-largeur);
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+.socle-pied {
+  border-top-width: 1px;
+  color: var(--socle-discret);
+  font-size: 0.875rem;
+}
+
+.socle-bandeau {
+  position: fixed;
+  left: 50%;
+  bottom: 1.5rem;
+  transform: translateX(-50%);
+  max-width: calc(100% - 2rem);
+  padding: 0.75rem 1.25rem;
+  border-radius: 0.5rem;
+  color: #ffffff;
+  background: var(--socle-texte);
+}
+
+.socle-bandeau[hidden] {
+  display: none;
+}
+
+.socle-erreur__champs {
+  color: var(--socle-erreur);
+}
+
+.socle-champ {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-bottom: 1rem;
+}
+
+.socle-champ input,
+.socle-champ select,
+.socle-champ textarea {
+  font: inherit;
+  padding: 0.5rem;
+  border: 1px solid var(--socle-bord);
+  border-radius: 0.25rem;
+}
+
+.socle-champ__aide {
+  margin: 0;
+  color: var(--socle-discret);
+  font-size: 0.875rem;
+}
+
+.socle-champ--erreur input,
+.socle-champ--erreur select,
+.socle-champ--erreur textarea {
+  border-color: var(--socle-erreur);
+}
+
+.socle-champ__erreur {
+  margin: 0;
+  color: var(--socle-erreur);
+}
+
+.socle-pagination {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  margin-top: 1.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none;
+    animation: none;
+  }
+}

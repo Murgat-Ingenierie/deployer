@@ -1,0 +1,28 @@
+{% extends "socle/base.html" %}
+{% block titre %}Nouvelle demande · {{ app_titre }}{% endblock titre %}
+{% block styles %}
+  <link rel="stylesheet" href="{{ statique('css/demandes.css') }}">
+{% endblock styles %}
+{% block contenu %}
+  <p>
+    <a href="/demandes">Retour aux demandes</a>
+  </p>
+  <h1>Nouvelle demande</h1>
+  {% if refus %}<p class="demandes-refus" role="alert">{{ refus.message }}</p>{% endif %}
+  <form class="demandes-formulaire" method="post" action="/demandes/nouvelle">
+    {% with nom="titre", libelle="Titre", obligatoire=true,
+       valeur=saisie.titre if saisie else "" %}
+      {% include "socle/composants/champ.html" %}
+    {% endwith %}
+    {% with nom="montant", libelle="Montant en euros", obligatoire=true,
+       aide="Par exemple 84,50", valeur=saisie.montant if saisie else "" %}
+      {% include "socle/composants/champ.html" %}
+    {% endwith %}
+    {% with nom="description", libelle="Description", type_champ="zone",
+       aide="Obligatoire au-delà de 1 000 € : explique la dépense.",
+       valeur=saisie.description if saisie else "" %}
+      {% include "socle/composants/champ.html" %}
+    {% endwith %}
+    <button type="submit">Enregistrer la demande</button>
+  </form>
+{% endblock contenu %}

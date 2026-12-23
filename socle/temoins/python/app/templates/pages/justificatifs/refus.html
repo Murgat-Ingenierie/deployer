@@ -1,0 +1,9 @@
+{% extends "socle/base.html" %}
+{% block titre %}Justificatif refusé · {{ app_titre }}{% endblock titre %}
+{% block contenu %}
+  <h1>Justificatif refusé</h1>
+  <p role="alert">{{ refus.message }}</p>
+  <p>
+    <a href="/demandes/{{ ident }}">Retour à la demande</a>
+  </p>
+{% endblock contenu %}

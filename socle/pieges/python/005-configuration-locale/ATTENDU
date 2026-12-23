@@ -1,0 +1,2 @@
+# Une section [tool.ruff] dans pyproject.toml pour assouplir les contrôles.
+S05

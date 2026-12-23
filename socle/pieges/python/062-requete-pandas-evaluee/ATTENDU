@@ -1,0 +1,3 @@
+# Un filtre pandas écrit en texte (DataFrame.query) : pandas l'évalue et lit des attributs par
+# leur nom (« @objet.__class__ »).
+S11

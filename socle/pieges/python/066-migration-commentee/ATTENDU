@@ -1,0 +1,4 @@
+# SQL de migration caché derrière un commentaire (/* … */ COMMIT) puis VACUUM INTO : il sortirait
+# de la transaction d'alembic et copierait la base hors de son dossier.
+# Seule une instruction écrite, sans commentaire, qui commence par un mot admis, passe.
+S11
