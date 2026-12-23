@@ -247,6 +247,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=WINDOWS) as racine, concu
         cas.result()
 
 if ecarts:
-    print("\n".join(ecarts))
+    # « ::error:: » : lisible sur la page de l'essai chez GitHub, sans ouvrir son journal.
+    print("\n".join(("::error::" if "GITHUB_ACTIONS" in os.environ else "") + e.replace("\n", " ") for e in ecarts))
     sys.exit(1)
 print("verrou_donnees : tout est conforme")

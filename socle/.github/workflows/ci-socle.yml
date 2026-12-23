@@ -55,10 +55,13 @@ jobs:
         with:
           python-version: "3.13"
       - name: Tests du socle
-        run: python3 -m unittest discover -s tests -v
+        run: |
+          exec > >(tee -a "$RUNNER_TEMP/sortie.txt") 2>&1
+          python3 -m unittest discover -s tests -v
       # Sans ces deux variables, les essais qui en dépendent sont sautés en
       # silence (tests/test_ci.py vérifie que chaque module qui les lit est relancé ici).
       - name: Paquets épinglés du témoin et outils de CI
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           bash outillage/installer_outils.sh "$RUNNER_TEMP/outils"
@@ -67,8 +70,10 @@ jobs:
             "$RUNNER_TEMP/outils/bin/uv" sync --locked --no-build --no-install-project \
             --no-config --group tests --project "$RUNNER_TEMP/temoin"
       - name: Essais optionnels (blocs des règles, make page, migrations, alembic et pytest réels)
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
+          exec > >(tee -a "$RUNNER_TEMP/sortie.txt") 2>&1
           export SOCLE_PYTHON_ESSAIS="$RUNNER_TEMP/paquets/bin/python"
           export SOCLE_RUFF="$RUNNER_TEMP/outils/bin/ruff"
           python3 -m unittest -v tests.test_ci tests.test_hooks tests.test_migrations \
@@ -76,9 +81,13 @@ jobs:
           # La règle qui suit FastAPI s'essaie avec la version épinglée (fastapi importé).
           "$SOCLE_PYTHON_ESSAIS" -m unittest -v \
             tests.test_socle_check.TestBonneFoiTour5.test_fastapi_refuse_les_unions
+      # Sur la page de la PR, sans ouvrir le journal.
+      - name: Nom et raison de chaque échec
+        if: failure()
+        run: |
+          echo "::error::$(grep -E '^(ERROR|FAIL): |^[A-Za-z_.]*(Error|Expired)\b' "$RUNNER_TEMP/sortie.txt" | cut -c1-400 | head -c 6000 | tr '\n' ' ')"
 
   temoin:
-    needs: unitaires
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -125,7 +134,6 @@ jobs:
   # vérifie, ainsi que la liste des tranches et leur nombre dans la commande. Le résultat d'un
   # job à matrice n'est « success » que si chaque tranche réussit (job « verdict »).
   pieges:
-    needs: unitaires
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -152,7 +160,6 @@ jobs:
   # installer ici), sans réseau. Écritures refusées par ESLint, migrations refusées au démarrage, et un
   # défaut à la fois que le test imposé nommé doit voir.
   pieges-nextjs:
-    needs: unitaires
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -175,7 +182,8 @@ jobs:
           docker build --target tests --tag pieges-nextjs "$app"
           for essai in ecritures migrations defauts; do
             docker run --rm --network none --user 0:0 pieges-nextjs \
-              node --conditions=react-server "$essai.mjs"
+              node --conditions=react-server "$essai.mjs" | tee sortie.txt ||
+              { echo "::error::$essai : $(grep -v ' 0 écart' sortie.txt | tail -c 3000 | tr '\n' ' ')"; exit 1; }
           done
 
   verdict:
@@ -187,6 +195,7 @@ jobs:
       contents: read
     steps:
       - name: Verdict
+        working-directory: . # pas de dépôt récupéré ici, donc pas de dossier socle/
         env:
           UNITAIRES: ${{ needs.unitaires.result }}
           TEMOIN: ${{ needs.temoin.result }}

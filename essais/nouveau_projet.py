@@ -237,7 +237,7 @@ with tempfile.TemporaryDirectory() as g:
 
     # L'app change de technique avant d'être en ligne : dossier neuf, besoin repris sans le code.
     suivre(RELIER, INIT, "autre")
-    verifier("parcours, autre technique : repart du besoin seul", (suivre(RELIER, "git show origin/<branche>:.squelette/stack.toml", "autre", branche="premiere-version")[0],
+    verifier("parcours, autre technique : repart du besoin seul", (suivre(RELIER, "MSYS_NO_PATHCONV=1 git show origin/<branche>:.squelette/stack.toml", "autre", branche="premiere-version")[0],
              suivre(RELIER, "git switch main && git switch -c <autre sujet> && git checkout origin/<ancienne branche> -- docs", "autre", autre_sujet="version-deux", ancienne_branche="premiere-version")[0],
              sorted(os.listdir(f"{poste}/autre")), open(f"{poste}/autre/docs/cadrage.toml", encoding="utf-8").read().count('= "oui"')), (0, 0, [".git", "CLAUDE.md", "docs"], 1))
     cadrage = f"{poste}/autre/docs/cadrage.toml"
