@@ -154,7 +154,9 @@ jobs:
       - name: Chaque piège échoue pour la raison attendue, chaque mutant est tué (tranche)
         env:
           TRANCHE: ${{ matrix.tranche }}
-        run: python3 scripts/essayer_pieges.py --tranche "$TRANCHE/8"
+        run: |
+          python3 scripts/essayer_pieges.py --tranche "$TRANCHE/8" 2>&1 | tee "$RUNNER_TEMP/sortie.txt" ||
+            { echo "::error::$(grep 'NON ' "$RUNNER_TEMP/sortie.txt" || tail -n 30 "$RUNNER_TEMP/sortie.txt")" | tr -s ' \n' ' ' | head -c 6000; exit 1; }
 
   # Next.js : le témoin et les pièges tiennent dans son image de tests (Node épinglé, aucun paquet à
   # installer ici), sans réseau. Écritures refusées par ESLint, migrations refusées au démarrage, et un

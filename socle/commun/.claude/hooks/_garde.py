@@ -1363,7 +1363,8 @@ LIEN_TABLEAU = r"https://tableau\.apps\.charlesmurgat\.com/claude/"
 NOM_PROJET = r"(?P<nom>[a-z0-9-]+)"
 VERROU_POSE = (
     "verrou=$(git rev-parse --git-path hooks)/pre-push",
-    "contenu=$(MSYS_NO_PATHCONV=1 git show origin/main:.claude/hooks/pre-push 2>/dev/null || curl -fsSL "
+    "contenu=$(MSYS_NO_PATHCONV=1 git show origin/main:.claude/hooks/pre-push 2>/dev/null || "
+    "curl -fsSL "
     "https://raw.githubusercontent.com/Murgat-Ingenierie/deployer/main/plateforme/pre-push) "
     '&& mkdir -p "${verrou%/*}" && printf \'%s\\n\' "$contenu" >"$verrou" && chmod +x "$verrou" '
     '&& echo "Verrou posé"',

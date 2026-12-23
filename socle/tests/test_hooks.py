@@ -849,7 +849,8 @@ RELIER = [
     'ssh-keygen -q -t ed25519 -N "" -C claude -f ~/.ssh/murgat-mon-app',
     f'curl -sS --data-binary @"$HOME/.ssh/murgat-mon-app.pub" {LIEN}',
     "verrou=$(git rev-parse --git-path hooks)/pre-push",
-    "contenu=$(MSYS_NO_PATHCONV=1 git show origin/main:.claude/hooks/pre-push 2>/dev/null || curl -fsSL "
+    "contenu=$(MSYS_NO_PATHCONV=1 git show origin/main:.claude/hooks/pre-push 2>/dev/null || "
+    "curl -fsSL "
     "https://raw.githubusercontent.com/Murgat-Ingenierie/deployer/main/plateforme/pre-push) "
     '&& mkdir -p "${verrou%/*}" && printf \'%s\\n\' "$contenu" >"$verrou" && chmod +x "$verrou" '
     '&& echo "Verrou posé"',
