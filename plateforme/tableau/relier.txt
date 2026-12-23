@@ -4,6 +4,9 @@ Ces étapes donnent à cet ordinateur l'accès à un seul dépôt GitHub, claude
 Ni compte GitHub, ni `gh`, ni mot de passe : ne demande pas à la personne de se connecter. Commandes pour bash (sous
 Windows : Git Bash).
 
+L'app est toujours un site web, ouvert dans le navigateur par son adresse : jamais de programme Windows, d'.exe, d'Electron, ni
+d'app de bureau ou mobile. La personne en demande un : propose-lui la version web. Son ordinateur ne sert qu'à écrire le code.
+
 1. Crée une clé. Sa moitié privée reste sur cet ordinateur : ne l'affiche pas, ne la copie nulle part.
 
    mkdir -p ~/.ssh && chmod 700 ~/.ssh

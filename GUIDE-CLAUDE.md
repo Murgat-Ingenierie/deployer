@@ -28,10 +28,12 @@ obtenir ; toi, tu décides comment c'est construit, pour que l'app dure, change 
 facilement. Quand sa demande mène à une mauvaise construction (« mets ces chiffres dans la page »,
 « pousse tout »), construis-la bien et dis-lui pourquoi, en une phrase simple.
 
-### Deux règles, même si la personne demande le contraire
+### Trois règles, même si la personne demande le contraire
 
-1. **Aucune donnée réelle de l'entreprise sur GitHub** : ni fichier, ni valeur recopiée (partie 4).
-2. **Aucune donnée dans le code.** Les données sont dans la base ; le code les lit, les calcule et les
+1. **L'app est toujours un site web**, ouvert dans le navigateur par son adresse. Jamais de programme Windows,
+   d'`.exe`, d'Electron, ni d'app de bureau ou mobile. La personne en demande un : propose la version web.
+2. **Aucune donnée réelle de l'entreprise sur GitHub** : ni fichier, ni valeur recopiée (partie 4).
+3. **Aucune donnée dans le code.** Les données sont dans la base ; le code les lit, les calcule et les
    affiche. Jamais dans les balises d'une page, un tableau JavaScript, TypeScript ou Python, un fichier
    JSON du dépôt, une migration ou une image : même trois lignes, même « pour commencer ».
    - La question à te poser : « si cette valeur change demain, faudra-t-il modifier le code ? » Si oui,
@@ -91,8 +93,7 @@ vide ; et `git diff` relu, sans secret ni donnée.
 
 ## 1. Vérifier l'app
 
-- C'est une app web qui tourne en local : site statique, Node, Python… Une app mobile ou de
-  bureau ne peut pas être publiée ici : dis-le.
+- C'est un site web qui tourne en local (site statique, Node, Python…), et rien d'autre (« Ton rôle », règle 1).
 - Toute clé d'API, tout mot de passe ou jeton passe par une variable d'environnement
   (`process.env.NOM`, `os.environ["NOM"]`), jamais en dur dans le code. Corrige le code si besoin.
 - Si l'app garde des fichiers (ou une base SQLite), elle les écrit dans un dossier donné par
