@@ -1151,11 +1151,12 @@ def lancer_etape(etape: str, app: Path, travail: Path) -> tuple[list[str], str]:
     environnement = {**os.environ, "SOCLE_FORMAT": "texte", "SOCLE_TRAVAIL": str(travail)}
     environnement.pop("GITHUB_ACTIONS", None)
     environnement.pop("SOCLE_DEPOT", None)
+    # Erreurs à leur place dans la sortie : section_de_controler y cherche celles d'un contrôle.
     fini = subprocess.run(
-        ["bash", str(CONTROLER), etape, str(SOCLE), str(app)],
-        env=environnement, capture_output=True, text=True, check=False,
+        ["bash", str(CONTROLER), etape, str(SOCLE), str(app)], env=environnement,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False,
     )
-    sortie = fini.stdout + fini.stderr
+    sortie = fini.stdout
     if fini.returncode == 2:
         raise Refus(f"controler.sh {etape} en erreur d'usage : {sortie.strip()[-500:]}")
     echecs = [

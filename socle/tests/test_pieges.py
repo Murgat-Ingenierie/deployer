@@ -388,6 +388,17 @@ class TestPieges(unittest.TestCase):
         self.assertIn(refus, section)
         self.assertNotIn("rien", section)
         self.assertNotIn("ÉCHEC Étape", section)
+        # L'erreur d'alembic, écrite sur la sortie d'erreur, reste dans la section de son contrôle.
+        with tempfile.TemporaryDirectory() as dossier:
+            faux = Path(dossier, "controler.sh")
+            faux.write_text(
+                f"echo '=== {titre} ==='\necho '{refus}' >&2\n"
+                f"echo 'ÉCHEC Étape tests : en échec : {titre}'\nexit 1\n", "utf-8"
+            )
+            with unittest.mock.patch.object(essayer_pieges, "CONTROLER", faux):
+                echecs, sortie = essayer_pieges.lancer_etape("tests", faux, faux)
+        self.assertEqual(echecs, [titre])
+        self.assertIn(refus, essayer_pieges.section_de_controler(sortie, titre))
 
     def test_migrations_du_mode_complet_et_du_mode_local(self) -> None:
         """Mode complet : verdict pris au bilan et à la section du contrôle de controler.sh.
