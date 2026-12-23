@@ -5,6 +5,9 @@ paths:
 
 # Vues (gabarits Jinja)
 
+- Un gabarit ne porte que les textes de l'écran : lignes d'un tableau, montants d'une carte ou d'un
+  graphique, choix d'une liste déroulante viennent du service, par une boucle (S29). Un intitulé va
+  dans `<th>` ou `<dt>`, un texte d'aide dans `<p>`. Rien à montrer : une phrase le dit.
 - Une page étend `socle/base.html` et remplit les blocs `titre`, `styles`, `contenu`, `scripts`.
 - Emplacements : `pages/<r>/<v>.html` (page entière), `fragments/<r>/<v>.html` (morceau renvoyé à
   htmx par `vue.fragment`), `composants/<r>.html` (macros réutilisées).

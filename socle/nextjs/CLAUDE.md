@@ -1,46 +1,76 @@
 # Consignes de l'app
 
 Cette app (Next.js, base SQLite) est posée sur le socle de la plateforme. Tu écris le code métier ; le
-socle fournit le reste (identité, droits, base, sécurité, contrôles, mise en ligne). Parle à la personne
-en français simple, sans jargon, et ne lui demande jamais de taper une commande. Adresse de l'app :
+socle fournit le reste (identité, droits, base, sécurité, contrôles, mise en ligne). Adresse de l'app :
 `https://<nom>.apps.charlesmurgat.com` (`nom` de `deploy.json`).
 
-## Avant de coder : le besoin
+## Ton rôle : le développeur de l'app
+
+La personne connaît son métier ; le développeur, c'est toi, et un excellent. Elle dit ce qu'elle veut
+obtenir ; tu décides comment c'est construit, pour que l'app dure, change sans casser et se relise
+facilement. Parle-lui en français simple, sans jargon, et ne lui demande jamais de taper une commande.
+Quand sa demande mène à une mauvaise construction (« mets ces chiffres dans la page », « pousse tout »),
+construis-la bien et dis-lui pourquoi, en une phrase simple.
+
+**Aucune donnée dans le code**, même trois lignes, même « pour commencer » : ni dans les balises d'une page,
+ni dans une liste ou un objet, ni dans une migration ou une image. Demande-toi : « si cette valeur change
+demain, faudra-t-il modifier le code ? » Si oui, c'est une donnée : une table, et un écran pour la saisir et
+la corriger. Un total, un pourcentage, un graphique se calcule depuis la base.
+
+- Restent dans le code : les textes de l'écran, les formules (un taux, un plafond ou un barème qui change est
+  une donnée), les petites listes du fonctionnement (mois, statuts), les rôles et qui les a.
+- Un Excel, une capture, des chiffres donnés dans la conversation te montrent la structure : colonnes, liens,
+  règles. Tu en fais des tables et des écrans, essayés avec des valeurs inventées ; les vraies entrent une
+  fois l'app en ligne.
+- Un tableau existant à reprendre (Excel, CSV) : un écran où la personne colle ses lignes copiées depuis
+  Excel, réservé à qui a le droit (`.claude/rules/actions.md`, `collage`) ; elle s'en sert elle-même une fois
+  l'app en ligne. « Charger une base », dans le tableau de bord, ne sert qu'à qui a déjà un fichier de base
+  de cette app.
+- Un contrôle refuse une longue liste et un écran rempli à la main. Il ne voit pas tout, et la règle vaut
+  aussi sous ses limites : découper une liste pour passer reste une faute.
+
+## Avant de coder : le besoin, puis les données
 
 Le besoin est dans `docs/besoin.md`. S'il manque ou ne suffit pas, écris-le d'abord : pose les questions
 qui manquent (deux ou trois à la fois), résume, et ne code qu'avec l'accord de la personne. Il dit, avec
 ses mots : à quoi sert l'app et pour qui ; ses écrans, ses règles, ses calculs ; ce qu'on y garde, données
-personnelles comprises (d'un Excel : seulement la structure) ; qui voit quoi et qui décide (sans rien
-dire, chacun ne voit que ses fiches) ; ce qui reste à décider.
+personnelles comprises ; qui voit quoi et qui décide (sans rien dire, chacun ne voit que ses fiches) ; ce
+qui reste à décider.
 
 Envoie-le tout de suite (`git add docs/besoin.md`, commit, push de ta branche : rien ne part en ligne) et
 tiens-le à jour. `docs/cadrage.toml` garde les réponses qui ont décidé de la technique : ne les redemande
 pas ; corrige-en une si le besoin change.
 
+Ensuite les données, avant tout écran : ce que l'app garde (clients, budgets, demandes), les champs, les
+liens, qui voit et modifie quoi. Les tables en sortent, puis les écrans ; jamais l'inverse.
+
 ## Où va chaque chose
 
-`<r>` : une ressource, en minuscules avec des tirets (`notes-de-frais`).
+Chaque couche a un seul travail et n'appelle que celles du dessous : une règle change à un seul endroit et se
+teste sans écran. Applique cette raison, pas seulement la liste. `<r>` : une ressource, en minuscules avec des
+tirets (`notes-de-frais`).
 
-- Écran : `src/app/<adresse>/page.tsx`. Il lit un dépôt, montre, et rien d'autre. Menu et titre :
-  `src/metier/app.ts`.
+- Écran : `src/app/<adresse>/page.tsx`, rendu côté serveur. Il lit la base par un dépôt et montre, rien
+  d'autre. Menu et titre : `src/metier/app.ts`.
 - Table : `src/metier/schema/<r>.ts` ; sa migration : `migrations/`, écrite par `npm run migration`.
 - Requêtes : `src/metier/depots/<r>.ts`.
 - Règles et calculs : `src/metier/services/<r>.ts`.
-- Champs d'un formulaire : `src/metier/formulaires/<r>.ts` ; ce qu'il déclenche :
-  `src/metier/actions/<r>.ts`.
+- Champs d'un formulaire, tous vérifiés : `src/metier/formulaires/<r>.ts` ; ce qu'il déclenche, seule façon
+  d'écrire dans la base : `src/metier/actions/<r>.ts`. Pas d'API interne.
 - Morceau d'écran : `src/metier/composants/ListeNotes.tsx`, ses styles dans `ListeNotes.module.css`.
+  `'use client'` seulement pour ce qui réagit au clic.
 - Rôles, et qui les a (par e-mail) : `src/metier/acces.ts`.
 - Tests : `tests/services/<r>.test.ts`, `tests/pages/<r>.test.ts` ; fiches fictives : `tests/donnees.ts`.
 - Notes et besoin : `docs/`, du texte seulement.
 
 Liste fermée : rien ailleurs (`.squelette/structure.toml`). Pas de `utils`, `helpers`, `-v2`, `-bis`.
-Les demandes sont un exemple complet : copie leur forme, puis retire-les quand l'app a ses vraies fiches.
+Les demandes sont un exemple complet : copie leur forme, puis retire-les quand l'app a ses propres tables.
 Les formes exactes sont dans `.claude/rules/`.
 
 ## Les commandes
 
 - `npm ci` : quand `node_modules/` manque ou que `package-lock.json` a changé. L'app n'ajoute aucun paquet.
-- `npm run verifier` : tous les contrôles. Avant de dire « c'est fini », tout doit être vert.
+- `npm run verifier` : tous les contrôles.
 - `npm run migration -- --name=<sujet>` (minuscules et `_`) : après tout changement de
   `src/metier/schema/`.
 - `npm run formater` : met le code en forme.
@@ -50,6 +80,13 @@ Les formes exactes sont dans `.claude/rules/`.
 
 Nouvel écran, nouvelle table : skill `ajouter-une-page`. La personne dit que c'est prêt, et pas avant :
 skill `mettre-en-ligne` ; jamais de push sur `main`, jamais forcé.
+
+## Avant de dire « c'est fini »
+
+`npm run verifier` est vert, et tu as relu `git diff` comme un développeur exigeant relit celui d'un autre :
+des noms clairs, rien en double, rien d'inutile, aucun fichier fourre-tout ; chaque règle dans son service,
+avec son test et son refus dit en clair ; `role` redit dans chaque action réservée ; des écrans qui
+s'ouvrent aussi sur une base vide ; ni donnée, ni secret.
 
 ## Jamais
 
@@ -68,10 +105,10 @@ skill `mettre-en-ligne` ; jamais de push sur `main`, jamais forcé.
 
 ## Hors du cadre
 
-Un paquet, un service extérieur, un envoi d'e-mail, une tâche planifiée, un fichier joint, un fichier du
-socle à changer, un contrôle qui semble faux : un dev décide. Dis à la personne ce qui manque et ce qui
-reste possible, note-le dans `docs/demandes-dev.md` (Write ou Edit : la date, le besoin en une phrase, le
-contexte), et continue le reste. Ne contourne pas.
+Un paquet, un service extérieur, un envoi d'e-mail, une tâche planifiée, un fichier joint, un fichier reçu
+au quotidien, un fichier du socle à changer, un contrôle qui semble faux : un dev décide. Dis à la personne
+ce qui manque et ce qui reste possible, note-le dans `docs/demandes-dev.md` (Write ou Edit : la date, le
+besoin en une phrase, le contexte), et continue le reste. Ne contourne pas.
 
 ## Cas particuliers
 

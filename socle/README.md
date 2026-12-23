@@ -128,13 +128,13 @@ un test imposé vidé de ses assert laisserait sinon passer le piège. Si le mes
 imposé change, l'`ATTENDU` est à réaligner. Un piège avec un code `S..` et une ligne
 d'exécution est un piège en profondeur : les deux couches doivent le voir.
 
-107 pièges en v0.1 : 87 statiques (`0nn`) et 20 d'exécution (`1nn`), dont 8 en profondeur.
+108 pièges en v0.1 : 88 statiques (`0nn`) et 20 d'exécution (`1nn`), dont 8 en profondeur.
 Chaque mutant (161 en v0.1, liste `MUTANTS` de `scripts/essayer_pieges.py`) retire une garde
 dans le socle, ou prive une aide des tests imposés de son objet ; il doit être tué par un assert
 des tests imposés qu'il nomme, avec son motif. Un mutant posé sur des surcouches est d'abord
 essayé sans la mutation : la garde du socle réel doit tenir sur cette app, sinon il compte comme
 non tué. `pieges/python/INVENTAIRE.toml` le dit à trois grains : pour chaque test imposé, les
-mutants et les pièges qui le font échouer, ou pourquoi il en est exempté (102 tests imposés,
+mutants et les pièges qui le font échouer, ou pourquoi il en est exempté (103 tests imposés,
 dont 4 exemptés) ; pour chaque garde du socle (fonction qui lève un refus) et chaque décideur
 (fonction qu'une garde appelle et qui rend la décision), ses mutants, ses pièges ou son
 exemption (184, dont 72 avec une exemption seule) ; pour chaque assert des tests imposés sans
@@ -312,7 +312,7 @@ est au §13 d'[ARCHITECTURE.md](ARCHITECTURE.md).
 **À faire par un dev dans ce dépôt, avant le pilote.**
 
 1. **Job `pieges`** : mesurer les 8 tranches au premier passage sur GitHub ; avec 161 mutants
-   et 107 pièges, chaque tranche est estimée à près de 54 minutes sur 60 (passer à 10 tranches
+   et 108 pièges, chaque tranche est estimée à près de 54 minutes sur 60 (passer à 10 tranches
    au-delà).
 2. **`make verrou` depuis un vrai poste** : vérifier que `uv lock --no-config --no-build` aboutit
    depuis une session du navigateur ou de l'application de bureau (accès à `pypi.org`). Une app

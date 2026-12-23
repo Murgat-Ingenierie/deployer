@@ -175,6 +175,12 @@ CATALOGUE: dict[str, Message] = {
         "Le style ou le script de l'app contenait une construction interdite ou fragile ; Claude "
         "corrige.",
     ),
+    "S29": Message(
+        "Ce sont des données : une table, un écran pour les saisir ou les importer, et les vraies "
+        "valeurs une fois l'app en ligne ; jamais une liste découpée pour passer sous le seuil.",
+        "Des données étaient écrites dans le code, où personne ne peut les corriger ; Claude les "
+        "met dans la base de l'app, avec un écran pour les saisir.",
+    ),
 }
 
 CODES: frozenset[str] = frozenset(CATALOGUE)

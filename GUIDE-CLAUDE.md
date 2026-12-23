@@ -316,6 +316,9 @@ l'app. » Pour cette reprise, n'ajoute rien à l'app : ni écran d'import, ni sc
 collations, ni volume. (Un fichier qui revient, un Excel chaque mois par exemple, est une fonction de l'app : un
 écran pour l'envoyer.)
 
+App du socle : l'inverse. Un tableau (Excel, CSV) y entre par un écran de l'app, que son `CLAUDE.md` décrit ;
+« Charger une base » ne sert qu'à qui a déjà un fichier de base de cette app.
+
 **Un Excel, un CSV, des chiffres écrits dans une page, un ancien logiciel** : prépare la base sur ton ordinateur,
 hors du dossier de l'app. Lance l'app sur un dossier vide : elle crée sa base elle-même, par ses migrations (une
 base créée autrement l'empêcherait de redémarrer). Remplis-la par un script jetable, compare les totaux à

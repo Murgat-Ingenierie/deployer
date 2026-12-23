@@ -1214,13 +1214,13 @@ réponse 500, et le parcours continue : chaque test qui parcourt échoue alors *
 qui nomme la page (« <profil> GET <url> -> 500 (Type: message) »), jamais par l'exception
 elle-même (§10 : un piège n'est détecté que par un assert).
 
-Les tests imposés comptent 100 fonctions `test_*` en v0.1 (106 cas avec les paramètres).
+Les tests imposés comptent 103 fonctions `test_*` en v0.1.
 Chaque test imposé a son entrée dans `pieges/python/INVENTAIRE.toml` (§10) : un nouveau test
 sans entrée fait échouer les tests du dépôt. Il en va de même au grain de l'assert (section
 `[asserts]` : un assert ajouté, retiré ou dont le texte fixe change demande une mise à jour) et
 de la garde (section `[gardes]` : une fonction de `python/socle` qui lève un refus, ajoutée sans
 entrée, est refusée). Les fonctions du socle et des aides de `tests/socle` que visent les mutants
-(liste `MUTANTS` de `scripts/essayer_pieges.py`, 157 mutants) ne se renomment pas sans mettre
+(liste `MUTANTS` de `scripts/essayer_pieges.py`, 161 mutants) ne se renomment pas sans mettre
 `MUTANTS` à jour : une mutation qui ne s'applique plus est un échec explicite. Le texte fixe
 d'un message d'assert ou d'un refus du socle cité par un motif ne change pas non plus sans
 réaligner les `ATTENDU` et les mutants qui le citent.
@@ -1320,6 +1320,10 @@ profondeur_html = 8
 services_lignes = 80
 services_branches = 70
 metier_lignes = 70
+[donnees]           # au-delà, ce sont des données : elles vont dans la base (S29)
+valeurs = 30        # constantes d'une même liste, nombres d'un même texte
+cellules = 10       # <td>, <dd>, <option> et montants écrits en dur, par gabarit
+texte = 2000        # caractères d'un même texte
 [performances]
 requetes_par_page = 30
 select_repete = 3
@@ -1364,6 +1368,7 @@ d'une règle plus précise gardent son code.
 | S26 | Complexité cyclomatique et cognitive (AST, méthode SonarSource pour la cognitive) au-delà des seuils |
 | S27 | Gestionnaire `async def` dans `app/pages` (le socle travaille en fils) |
 | S28 | CSS et JS métier : `!important`, sélecteur `#id`, imbrication > 2 ; JS : `eval`, `new Function`, `innerHTML`, `document.write`, `fetch(` vers une URL absolue, stockage local, `setInterval` < 60000 |
+| S29 | Données écrites dans `app/` (seuils `[donnees]`, §7.3) : liste, tuple, ensemble ou dictionnaire de plus de 30 nombres et textes, clés et imbrications comprises, compté depuis le plus extérieur ; de même un tableau, un objet ou les arguments d'un appel dans `app/static/js/` et dans un bloc Jinja ; texte Python, hors docstring, de plus de 2 000 caractères ou de plus de 30 nombres suivis d'un séparateur (CSV, JSON) ; gabarit de plus de 10 cellules `<td>`, `<dd>` ou `<option>` au texte constant (ni expression, ni boucle), comptées avec les montants en euros, pourcentages et nombres seuls (« Achats : 1 200 » compris) écrits dans une autre balise. `{{ 1200 | montant }}` est écrit en dur. Ne comptent pas : un nom de code (minuscules, chiffres et `_` : champ, type, statut), un texte vide, une mesure (`30 * mm`), l'indice d'une lecture (`styles["Normal"]`) et les commandes d'un `TableStyle` de reportlab ; `app/acces.py` n'est pas lu (S19 en fixe la forme, et un rôle peut avoir beaucoup de personnes). Pas d'avertissement à 80 % : il dirait de découper. Limites : §13.3 |
 
 Migrations (S11) : les constructions d'Alembic (`op.create_table`, `batch_alter_table`, `op.f`…)
 sont admises. Un SQL en texte est un littéral entier, jamais assemblé (`+`, f-string,
@@ -1695,7 +1700,7 @@ Dans le dépôt deployer, `.github/workflows/socle-ci.yml` a les mêmes jobs ; s
   témoin est essayé dans chaque tranche. Un mutant, et un piège qui ne nomme que des tests, ne
   relancent que pytest sur leurs tests nommés, dans l'image de tests du témoin construite une
   fois. `tests/test_ci.py` exige que le délai du job couvre le budget fixe plus la tranche la
-  plus chargée (environ 51 min estimées en v0.1) : un ajout qui le dépasserait demande une
+  plus chargée (près de 54 min estimées en v0.1) : un ajout qui le dépasserait demande une
   tranche de plus. L'inventaire (tests imposés, gardes, asserts) est vérifié par les tests du
   dépôt (`unitaires`). Ces durées sont des estimations, jamais mesurées sur GitHub (§13.5).
 - `pieges-nextjs` (20 min au plus) : les trois essais de `pieges/nextjs/` (§14), sans réseau, dans
@@ -1732,7 +1737,7 @@ son propre `CLAUDE.md` et sa garde ; une nouvelle session les charge.
 [questions.calcul]      # 1. Calcul au-delà de totaux, moyennes, pourcentages ?
 reponse = "a-poser"     # "oui" | "non" | "doute" | "a-poser"
 mots = ""               # les mots de la personne
-[questions.fichiers]    # 2. Fichiers à importer ou documents à produire ?
+[questions.fichiers]    # 2. Au quotidien, fichiers à importer ou documents à produire ?
 [questions.automatique] # 3. Une action sans clic (rappel, envoi planifié) ?
 [questions.liens]       # 4. Lien avec un autre logiciel, une machine, l'annuaire ?
 [questions.volume]      # 5. Plus de ~100 000 fiches par an ou 30 saisies simultanées ?
@@ -1740,6 +1745,13 @@ mots = ""               # les mots de la personne
 
 Règle : Python dès un « oui » ou un doute ; Next.js si les 5 réponses sont « non ». `STACKS` de
 `scripts/poser_socle.py` est la liste des techniques que le socle sait poser.
+
+Un tableau existant (Excel, CSV) repris une seule fois, au départ, ne compte pas dans `fichiers` :
+presque toutes les apps partent d'un Excel, et cela ne doit pas décider de la technique. L'app a un écran
+pour cela, réservé à qui a le droit, et la personne s'en sert elle-même une fois l'app en ligne : en
+Python, l'envoi du fichier (`rules/pages.md`, `importer`) ; en Next.js, un écran où elle colle ses lignes
+copiées depuis Excel. « Charger une base » (tableau de bord) ne sert qu'à qui a déjà un fichier de base de
+cette app.
 
 La porte refait ce choix (C03, §8.2) : une technique que les réponses ne donnent pas est refusée. Pour
 elle, une réponse ou un fichier absent compte comme un doute. Une app en ligne garde sa technique, même si
@@ -1842,16 +1854,16 @@ Scripts du dépôt : bibliothèque standard de Python 3.13 seulement (plus socle
   si le test avait été vidé ou renommé. Le message du test imposé doit donc rester stable
   (changé, la CI du socle devient rouge jusqu'au réalignement de l'`ATTENDU`). Un piège
   d'exécution (sans code S.. statique) ne doit rien déclencher dans socle_check ; un **piège en
-  profondeur** (codes S.. et lignes d'exécution) exige les deux couches. 107 pièges en v0.1,
-  dont 8 en profondeur. `0nn` (87 pièges) : pièges statiques, au moins un par règle, dont une
+  profondeur** (codes S.. et lignes d'exécution) exige les deux couches. 108 pièges en v0.1,
+  dont 8 en profondeur. `0nn` (88 pièges) : pièges statiques, au moins un par règle, dont une
   migration qui recopie des lignes privées vers une table commune (086, en profondeur : S11 et
   barrière des migrations), un état partagé par un `cast` vers un `Protocol` (087, S12), une
   opération d'alembic placée en argument d'une création (088, S11), un type évalué par un
-  alias de module (089, S11 : pydantic évaluait le texte d'un alias) et un nom de `socle.http`
-  repris d'un service par une page (090, S11) et une mémoire entre requêtes par le validateur
-  d'un champ (091, S12). `1nn` (20 pièges, dont 7 en profondeur) :
-  écriture pendant un GET avalée par la page (101), N+1 (102), objet d'autrui recopié dans un
-  journal commun (103, aussi vu par `test_saisies`), routeur nu (104, en profondeur : S12 et
+  alias de module (089, S11 : pydantic évaluait le texte d'un alias), un nom de `socle.http`
+  repris d'un service par une page (090, S11), une mémoire entre requêtes par le validateur
+  d'un champ (091, S12) et un tableau de l'entreprise recopié dans un service (092, S29). `1nn`
+  (20 pièges, dont 7 en profondeur) : écriture pendant un GET avalée par la page (101), N+1
+  (102), objet d'autrui recopié dans un journal commun (103, aussi vu par `test_saisies`), routeur nu (104, en profondeur : S12 et
   démarrage refusé), Set-Cookie à l'exécution (105), service sans test (106, S25 par fichier :
   le service est de taille normale, et le constat ne dépend plus du taux global), projet commun
   qui recopie le titre d'une tâche privée (107), relation par la table d'une personne (108, en
@@ -1894,7 +1906,7 @@ Scripts du dépôt : bibliothèque standard de Python 3.13 seulement (plus socle
   témoin, parfois avec un piège : il retire une garde **dans le socle** (CSRF, rôles, identité,
   portée, recopies, valeurs imposées, fonctions SQL, bac à sable, méthodes remplacées, en-têtes,
   gel des déclarations, variables réservées…), jamais dans le test, ou prive une aide de
-  `tests/socle` de son objet (fiches jamais reconnues, parcours vide…). 157 mutants en v0.1,
+  `tests/socle` de son objet (fiches jamais reconnues, parcours vide…). 161 mutants en v0.1,
   liste `MUTANTS` ; les contrôles des valeurs imposées ont les leurs (l'entrée, puis
   l'exécution, chacune retirée avec le contrôle du résultat). Trois formes : `Mutation` (corps
   d'une fonction remplacé), `Substitution` (texte exact remplacé une seule fois dans une
@@ -2007,7 +2019,9 @@ travaille depuis le navigateur (claude.ai/code), l'application de bureau (Mac, W
 terminal ; aucun poste n'est réglé par un admin. Ce que le socle pose, et ce qui reste hors
 d'atteinte : `docs/sessions-claude.md`.
 
-- `CLAUDE.md` : court ; où va chaque chose ; `make page` ; liste blanche des imports et skill
+- `CLAUDE.md` : court ; Claude est le développeur de l'app et en décide la construction ; aucune
+  donnée dans le code ; les données avant les écrans ; se relire avant « c'est fini » ; où va chaque
+  chose, et pourquoi ; `make page` ; liste blanche des imports et skill
   `hors-cadre` ; ne jamais faire taire un contrôle ; zone socle intouchable ; besoin écrit dans
   `docs/besoin.md`, et accepté par la personne, avant de coder ; 403 → e-mail
   ajouté dans `app/acces.py`, sauf le 403 d'une écriture d'objet commun, qui se règle par
@@ -2321,6 +2335,15 @@ CHECK dans une migration, `usefixtures`, cellules Excel. Restent les impasses du
   *Exprès.* Rattrapé : la revue. Décision pour v0.1 : pandas reste dans `[metier]`. Fermeture
   prévue : la liste des noms publics admis, relevée par un dev sur les versions épinglées (ces
   paquets manquent là où tourne socle_check), avant une app pilote qui en a besoin.
+- **Données écrites dans le code (S29).** Le contrôle compte, il ne comprend pas. Passent : une
+  liste sous les seuils ou coupée en plusieurs, des constantes ou des appels écrits un par un, une
+  donnée écrite comme un nom de code (« achats »), une liste de noms dans un texte de moins de 2 000
+  caractères, un texte collé dans un script, les membres d'une énumération, des cellules réparties
+  entre plusieurs gabarits ou écrites par une macro appelée ligne par ligne, un montant au milieu
+  d'une phrase, un attribut (`value=`, `data-…`), le tracé d'un graphique SVG, une image, une
+  migration. *Exprès* : les fermer refuserait des formes légitimes. Rattrapé : les consignes ; la
+  revue. À l'inverse, plus de 30 libellés ou titres de colonnes d'un même tableau, ou plus de 10
+  `<dd>` d'un glossaire, sont refusés à tort : un dev relève le seuil.
 - **Refus vus seulement au démarrage.** Un rôle exigé mais non déclaré. *Maladresse.*
   Rattrapé : les tests imposés (démarrage refusé).
 
@@ -2388,10 +2411,11 @@ CHECK dans une migration, `usefixtures`, cellules Excel. Restent les impasses du
 ### 13.5 CI et pièges (§8, §10)
 
 - **Durée du job `pieges`.** 8 tranches parallèles de 60 minutes au plus, réparties par des
-  budgets estimés (20 minutes fixes, puis environ 32 minutes et demie de pièges et de
-  mutants par tranche). Ni les budgets ni le job n'ont été mesurés sur GitHub. Avec 157 mutants et 107
-  pièges, chaque tranche est estimée à 52 minutes et demie, soit 7 minutes de marge ; `tests/test_ci.py` refuse un ajout qui la
-  dépasserait, et il faut alors passer à 10 tranches. À mesurer au premier passage.
+  budgets estimés (20 minutes fixes, puis près de 34 minutes de pièges et de
+  mutants par tranche). Ni les budgets ni le job n'ont été mesurés sur GitHub. Avec 161 mutants et 108
+  pièges, chaque tranche est estimée à près de 54 minutes, soit 6 minutes de marge ;
+  `tests/test_ci.py` refuse un ajout qui la dépasserait, et il faut alors passer à 10 tranches. À
+  mesurer au premier passage.
 - **Ce que l'inventaire ne voit pas.** 72 gardes et décideurs sur 184 n'ont qu'une exemption
   écrite. Le balayage des exemptions (`--balayer-exemptions`) n'a trouvé qu'un trou :
   `_entite_filtree`, neutralisé pour toujours répondre « filtrée », n'est vu par aucun test
@@ -2518,7 +2542,7 @@ change :
   écritures, et l'autorisateur refuse tout accès à la vraie table. `tablePrivee` : chacun ses fiches,
   `voirTout` ouvre à un rôle celles de tous, en lecture et en écriture ; `tableCommune` : lue par tous,
   écrite par les rôles d'`ecrireCommun` (`src/metier/acces.ts`). Une page ne peut pas écrire ; une
-  action est une transaction, annulée en cas d'erreur.
+  action est une transaction, annulée en cas d'erreur ou de refus.
 - **Requête** (`src/proxy.ts`, `src/socle/proteger.ts`) : identité, même origine et en-têtes avant tout
   code de l'app ; CSP à jeton par réponse (B05 l'admet) ; `page()` et `action()` sont les seules formes
   d'écran et de traitement.
@@ -2527,6 +2551,19 @@ change :
   vérifiés avant de valider. Une migration refusée est annulée en entier et l'app ne démarre pas.
 - **Règles** : socle_check juge le rangement (S01, S02, S03, S05, S22) ; ESLint et TypeScript jugent le
   code, avec les limites de `.squelette/seuils.toml`. `eslint-disable` est sans effet.
+- **Données écrites dans le code** (`scripts/donnees.mjs`, règle ESLint `app/donnees`, sur `src/metier` et
+  les `page.tsx`) : refusés, une liste ou un objet de plus de 30 nombres et textes, clés et imbrications
+  comprises ; un texte de plus de 30 nombres (CSV, JSON) ; plus de 10 cellules (`<td>`, `<dd>`, `<option>`)
+  ou montants écrits à la main dans un fichier (`[donnees]` de `seuils.toml`). Un montant : un nombre seul,
+  « Achats : 1 200 », un texte fini par € ou %, `euros(1200)`, ou l'attribut d'un composant. Ne comptent
+  pas : un nom de code (champ, type, statut), les arguments d'un appel (zod, colonnes drizzle), les réglages
+  d'un `<Champ>` ou d'une balise HTML, les droits d'`acces.ts`, le menu `APP`.
+- **Reprise d'un tableau** (`src/socle/collage.ts`) : la personne colle ses lignes copiées depuis Excel dans
+  un champ de texte. `collage(schéma d'une ligne)` les découpe et les vérifie, `nombre` et `date` lisent la
+  forme française, `chaqueLigne` les passe au service. Tout est ajouté, ou rien, et chaque ligne fausse est
+  dite avec son numéro. 2 000 lignes à la fois. Une saisie refusée repart avec l'envoi suivant :
+  `next.config.ts` porte la limite d'une action à 4 Mo, et `Champ` bloque dans le navigateur un texte de plus
+  d'un million de caractères.
 - **Contrôles** : `scripts/verifier.mjs` fait tout, sur le poste (`npm run verifier`, état de la session
   et socle_check compris) comme dans l'image de tests (étape `tests` de `controler.sh`), où comptent son
   code de sortie et ses deux rapports JUnit. J06 lit les `test('…')` de `nextjs/tests/socle`.
@@ -2536,9 +2573,10 @@ change :
 Témoin : `temoins/nextjs/`, trois tables liées, trois rôles. Pièges, une surcouche du témoin lancée
 depuis sa racine :
 
-- `ecritures.mjs` : 38 écritures, chacune refusée par ESLint avec la règle attendue ;
+- `ecritures.mjs` : 51 écritures refusées par ESLint, chacune avec la phrase attendue, et 11 permises, qui
+  passent toutes les règles ;
 - `migrations.mjs` : 8 migrations refusées sans rien écrire, 3 permises ;
-- `defauts.mjs` : 22 défauts mis un à un dans le socle ou le témoin ; le test imposé nommé doit tomber,
+- `defauts.mjs` : 25 défauts mis un à un dans le socle ou le témoin ; le test imposé nommé doit tomber,
   par le message attendu. Un test imposé qu'aucun défaut ne fait tomber est un écart : un nouveau test
   imposé demande donc son défaut.
 
@@ -2546,3 +2584,5 @@ Limites connues : une valeur gardée d'une requête à l'autre par une fonction 
 (`Array.from([])`) n'est pas vue ; ESLint refuse les formes directes (`let`, tableau, objet, `new`) et
 l'appel d'une fonction de l'app au niveau du module. Une requête `RETURNING` peut lire la valeur d'un
 lien d'une autre personne (un identifiant au hasard). **Exprès** seulement. Rattrapé : la revue.
+Des données coupées en petites listes, mêlées à du texte dans un appel, tracées dans un attribut SVG ou
+suivies d'un mot (« 1 200 euros ») ne sont pas vues : les consignes les interdisent, la revue les rattrape.

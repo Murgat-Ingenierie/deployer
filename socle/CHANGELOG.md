@@ -5,6 +5,21 @@ Une section par version publiée. Les changements à venir s'écrivent sous « N
 
 ## Non publié
 
+- Données écrites dans le code refusées dès l'écriture (S29, Python) : liste ou tableau de plus de 30
+  valeurs (code, script, bloc d'un gabarit), gabarit de plus de 10 cellules ou montants écrits en dur, texte
+  de plus de 2 000 caractères ou de plus de 30 nombres (CSV, JSON). Un nom de code (champ, type, statut) ne
+  compte pas. Seuils `[donnees]` de `seuils.toml`, piège 092.
+- Consignes Python et amorce : Claude est le développeur de l'app et en décide la construction ; aucune
+  donnée dans le code, ni un taux ou un barème qui change ; les données avant les écrans ; se relire avant
+  « c'est fini ».
+- Un tableau existant (Excel, CSV) repris une seule fois, au départ, ne décide pas de la technique : seuls
+  les fichiers du quotidien comptent dans `fichiers`. L'app a un écran pour cela, dont la personne se sert
+  elle-même une fois l'app en ligne : envoi du fichier en Python, lignes collées en Next.js.
+- Next.js : mêmes consignes, et ESLint refuse les données écrites dans le code (`scripts/donnees.mjs`, mêmes
+  seuils `[donnees]`).
+- Next.js : reprendre un tableau d'Excel en collant ses lignes (`src/socle/collage.ts`, écran
+  `/budgets/import` du témoin) ; toutes sont ajoutées, ou aucune. Un refus annule maintenant tout ce que
+  l'action a écrit, et une action reçoit 4 Mo au lieu de 1.
 - Next.js pour les apps simples (`nextjs/`, cinq réponses « non ») : la portée des données est tenue par
   SQLite (vues et déclencheurs par personne), les paquets sont ceux du socle, et `npm run verifier` fait
   tous les contrôles. Témoin `temoins/nextjs/`, pièges `pieges/nextjs/`, un job de plus dans la CI.

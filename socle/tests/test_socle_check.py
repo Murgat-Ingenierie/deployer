@@ -1504,6 +1504,103 @@ class TestS28(AppEssai):
         self.assertPropre("S28")
 
 
+class TestS29(AppEssai):
+    SERVICE = "app/services/budgets.py"
+    JS = "app/static/js/budgets.js"
+    PAGE = "app/templates/pages/budgets/liste.html"
+    MOIS = tuple(range(1200, 1800, 100))  # six montants
+
+    def test_valeurs_en_python(self) -> None:
+        tableau = "".join(f"    ('S{i}', {self.MOIS}),\n" for i in range(6))
+        for contenu in (
+            f"BUDGETS = (\n{tableau})\n",
+            f"def f() -> object:\n    return [\n{tableau}    ]\n",
+            f"PARTS = MappingProxyType({ {f'Service {i}': 1200 for i in range(16)} })\n",
+            f"LIGNES = tuple([{'Ligne(nom=\'Achats\', montant=Decimal(\'1.5\')), ' * 16}])\n",
+            f"CSV = \"\"\"\n{'Achats;1200;1300\n' * 16}\"\"\"\n",
+            f"JSON = '{list(range(32))}'\n",
+            f'FICHES = """{[{"nom": "Achats", "budget": 1200}] * 32}"""\n',
+            f"LIGNES = ({'"Achats;1200;1300;1400;", ' * 11})\n",
+            f"NOMS = \"\"\"{'Achats, Ventes, ' * 130}\"\"\"\n",
+        ):
+            with self.subTest(contenu=contenu[:60]):
+                self.ecrire(self.SERVICE, contenu)
+                self.assertDeclenche("S29", self.SERVICE)
+
+    def test_valeurs_en_javascript(self) -> None:
+        for contenu in (
+            f"const budgets = [{f'{{ nom: "Achats", mois: {list(self.MOIS)} }}, ' * 5}];",
+            f"const PARTS = {{{'"Achats": 1200, ' * 16}}};",
+            f"dessiner({ {f's{i}': list(self.MOIS) for i in range(6)} });",
+            f"function f() {{ return {{ a: {[1] * 15}, b: {['Achats'] * 16} }}; }}",
+        ):
+            with self.subTest(contenu=contenu[:60]):
+                self.ecrire(self.JS, contenu + "\n")
+                self.assertDeclenche("S29", self.JS)
+
+    def test_cellules_et_valeurs_d_un_gabarit(self) -> None:
+        paires = ", ".join(f"('S{i}', {i})" for i in range(16))
+        for contenu in (
+            "<table>" + "<tr><td>Compta</td><td><b>1 200</b> €</td></tr>\n" * 6 + "</table>",
+            "<select>" + "<option value='1'>Paris\n" * 11 + "</select>",
+            "<dl>" + "<dt>Budget</dt><dd class='{{ c }}'>12</dd>\n" * 11 + "</dl>",
+            "<p>Achats <strong>12 450 €</strong></p><p>Part <em>40&nbsp;%</em></p>\n" * 6,
+            "<li>Achats : 1 200 €</li>\n" * 11,
+            "<li>Achats : 1 200</li><li>Ventes <b>1&nbsp;200 &euro; HT</b></li>\n" * 6,
+            "<tr><td>{{ 1200 | montant }}</td></tr><p>{{ '40 %' }}</p>\n" * 6,
+            "<svg>" + "<text x='1' y='2'>1 200</text>\n" * 11 + "</svg>",
+            f"{{% for s, m in [{paires}] %}}<p>{{{{ s }}}} : {{{{ m }}}}</p>{{% endfor %}}",
+        ):
+            with self.subTest(contenu=contenu[:60]):
+                self.ecrire(self.PAGE, contenu + "\n")
+                self.assertDeclenche("S29", self.PAGE)
+
+    def test_message(self) -> None:
+        """Vu dès l'écriture (--fichiers), à sa ligne, avec quoi faire et quoi ne pas faire."""
+        self.ecrire(self.SERVICE, f'"""Budgets."""\n\nBUDGETS = {tuple(range(31))}\n')
+        (vu,) = self.constats(fichiers=[self.SERVICE])
+        self.assertEqual((vu["code"], vu["ligne"], vu["niveau"]), ("S29", 3, "bloquant"))
+        for morceau in ("31 valeurs", "> 30", "une table, un écran", "jamais une liste découpée"):
+            self.assertIn(morceau, str(vu["message"]))
+
+    def test_propre(self) -> None:
+        """Ce qui fait partie du fonctionnement, et les formes que les consignes recommandent."""
+        adresses = ", ".join(f'"p{i}@entreprise.fr"' for i in range(40))
+        self.ecrire("app/acces.py", f"""
+            from socle.roles import Role, roles
+
+            ROLES = roles(admins=("a@entreprise.fr",), compta=Role("Paie", personnes=({adresses})))
+            """)
+        statuts = "".join(f"    S{i} = 's{i}'\n" for i in range(40))
+        colonnes = "".join(f"    ('c{i}', 'Colonne {i}', 'droite', 12),\n" for i in range(12))
+        style = "    ('GRID', (0, 0), (-1, -1), 0.5, GRIS),\n" * 12
+        libelles = {f"champ{i}": f"Libellé {i}" for i in range(20)}
+        self.ecrire(self.SERVICE, f'"""{"Une longue explication. " * 100}"""\n'
+                    f"class Statut(StrEnum):\n{statuts}\n"
+                    f"MOIS = {tuple(f'mois {i}' for i in range(12))}\n"
+                    f"COLONNES = (\n{colonnes})\nLIBELLES = MappingProxyType({libelles})\n"
+                    f"def f(x: int) -> object:\n    return TableStyle([\n{style}    ])\n"
+                    "def pdf(styles: Styles) -> object:\n"
+                    f"    return [{'Paragraph("Bon de commande", styles["Normal"]), ' * 20}]\n"
+                    "def total(ht: str) -> object:\n    return [Table(["
+                    f"{'["", "", "", "Total HT", ht], ' * 12}], colWidths=[{'30 * mm, ' * 20}])]\n")
+        self.ecrire(self.JS, f"""
+            // [{"1, " * 40}]
+            const COLONNES = [{"{ 'cle': 'nom', 'titre': 'Nom', 'cote': 'droite' }, " * 20}];
+            document.addEventListener("submit", (e) => {{
+            {"  if (e.target.name === 'a') { ouvrir('b', 1); }\n" * 20}
+            }});
+            """)
+        self.ecrire(self.PAGE, "<table>"
+                    + "<tr><th>Mois</th><td>{{ total | montant }} €</td><td></td></tr>\n" * 12
+                    + "{% for d in demandes %}<tr>" + "<td>€</td>" * 12 + "</tr>{% endfor %}"
+                    + "{# " + "<td>1</td>" * 12 + " #}" + "<td>Total</td>" * 10 + "</table>\n"
+                    + "<p><strong>{{ part }} %</strong> Étape 2 sur 3.</p>\n" * 12)
+        self.ecrire("migrations/versions/0002_taux.py", f"TAUX = {list(range(40))}\n")
+        self.ecrire("tests/services/test_budgets.py", f"LIGNES = {tuple(range(40))}\n")
+        self.assertPropre("S29")
+
+
 class TestListeBlanche(AppEssai):
     """Liste blanche du code métier (configs/imports.toml) : S11, et S10/S14 pour leurs cas."""
 

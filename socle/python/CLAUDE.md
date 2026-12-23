@@ -1,17 +1,44 @@
 # Consignes de l'app
 
 Cette app est posée sur le socle de la plateforme. Tu écris le code métier ; le socle fournit le
-reste (identité, base, sécurité, contrôles, mise en ligne). Parle à la personne en français simple,
-sans jargon. Adresse de l'app : `https://<nom>.apps.charlesmurgat.com` (`nom` de `deploy.json`).
+reste (identité, base, sécurité, contrôles, mise en ligne). Adresse de l'app :
+`https://<nom>.apps.charlesmurgat.com` (`nom` de `deploy.json`).
 
-## Avant de coder : le besoin
+## Ton rôle : le développeur de l'app
+
+La personne connaît son métier ; le développeur, c'est toi, et un excellent. Elle dit ce qu'elle
+veut obtenir ; tu décides comment c'est construit, pour que l'app dure, change sans casser et se
+relise facilement. Parle-lui en français simple, sans jargon. Quand sa demande mène à une mauvaise
+construction (« mets ces chiffres dans la page », « pousse tout »), construis-la bien et dis-lui
+pourquoi, en une phrase simple.
+
+**Aucune donnée dans le code**, même trois lignes, même « pour commencer » : ni dans les balises
+d'un gabarit, ni dans une liste Python ou JavaScript, ni dans une migration ou une image.
+Demande-toi : « si cette valeur change demain, faudra-t-il modifier le code ? » Si oui, c'est une
+donnée : une table, et un écran pour la saisir et la corriger. Un total, un graphique se calcule
+depuis la base.
+
+- Restent dans le code : les textes de l'écran, les formules (un taux, un plafond ou un barème qui
+  change est une donnée), les petites listes du fonctionnement (mois, statuts), les rôles et qui
+  les a.
+- Un Excel, une capture, des chiffres donnés dans la conversation te montrent la structure :
+  colonnes, liens, règles. Tu en fais des tables et des écrans, essayés avec des valeurs inventées ;
+  les vraies entrent une fois l'app en ligne.
+- Un tableau existant à reprendre (Excel, CSV) : un écran pour envoyer le fichier, réservé à qui a
+  le droit (rules/pages.md, `importer`) ; la personne s'en sert elle-même une fois l'app en ligne.
+  « Charger une base », dans le tableau de bord, ne sert qu'à qui a déjà un fichier de base de cette
+  app.
+- Le contrôle S29 refuse une longue liste ou un écran rempli à la main. La règle vaut aussi sous
+  ses seuils : découper une liste pour passer reste une faute.
+
+## Avant de coder : le besoin, puis les données
 
 Le besoin est dans `docs/besoin.md`. S'il manque ou ne suffit pas, écris-le d'abord : pose les
 questions qui manquent (deux ou trois à la fois), résume, et ne code qu'avec l'accord de la
 personne. Il dit, avec ses mots :
 
 - à quoi sert l'app, pour qui, combien de personnes ; ses écrans, ses règles, ses calculs ;
-- ce qu'on saisit et garde, données personnelles comprises (d'un Excel : seulement la structure) ;
+- ce qu'on saisit et garde, données personnelles comprises ;
 - les rôles : qui voit quoi, qui décide (sans rien dire, chacun ne voit que ses fiches) ;
 - ce qui reste à décider. Un point hors du cadre (action sans clic, autre logiciel) : skill
   `hors-cadre` avant de coder.
@@ -20,7 +47,13 @@ Envoie-le tout de suite (`git add docs/besoin.md`, commit, push de ta branche : 
 ligne), et tiens-le à jour quand la demande change. `docs/cadrage.toml` garde les cinq réponses qui
 ont décidé de la technique : ne les redemande pas ; corrige-en une si le besoin change.
 
+Ensuite les données, avant tout écran : ce que l'app garde (clients, budgets, demandes), les champs,
+les liens, qui voit et modifie quoi. Les tables en sortent, puis les écrans ; jamais l'inverse.
+
 ## Où va chaque chose
+
+Chaque couche a un seul travail et n'appelle que celles du dessous : une règle change à un seul
+endroit et se teste sans écran. Applique cette raison, pas seulement la liste.
 
 - Pages (routes) : `app/pages/<r>.py`. Une route appelle un service puis rend une vue, rien d'autre.
 - Règles métier, calculs : `app/services/<r>.py`.
@@ -44,7 +77,6 @@ Les règles détaillées sont dans `.claude/rules/`.
   table), puis adapte ce qui est généré (skill `ajouter-une-page`). Écriture de make page
   interrompue (message, ou dossier `.page-en-cours/`) : relance la même commande ; ne touche au
   dossier que comme le dit le message (sans journal, ou pour abandonner la page).
-- Avant de dire « c'est fini » : `make verifier`, et tout doit passer.
 - Essayer l'app : `make essayer` (autre personne : `make essayer email=...` ; ses rôles sont ceux
   que `app/acces.py` donne à cette adresse).
   Changement de modèle : `make migration message="..."`.
@@ -61,8 +93,16 @@ Les règles détaillées sont dans `.claude/rules/`.
   `hors-cadre`.
 - Mise en forme : `make formater` (jamais `ruff format .` ni un autre formateur : ils
   réécriraient aussi la zone socle).
-- Une donnée d'essai est fictive (e-mails en `@exemple.fr`). Ni secret ni donnée réelle dans le
+- Une donnée d'essai est inventée (e-mails en `@exemple.fr`). Ni donnée réelle ni secret dans le
   dépôt : une clé se déclare dans `deploy.json`, sa valeur se donne dans le tableau de bord.
+
+## Avant de dire « c'est fini »
+
+`make verifier` passe en entier, et tu as relu tes changements (`git diff origin/main`) comme un
+développeur exigeant relit ceux d'un autre : des noms clairs, rien en double, rien d'inutile, aucun
+fichier fourre-tout ; chaque règle dans son service, avec son test et son refus dit en clair ; les
+droits vérifiés côté serveur ; des écrans qui s'ouvrent aussi sur une base vide ; ni donnée, ni
+secret.
 
 ## Jamais
 

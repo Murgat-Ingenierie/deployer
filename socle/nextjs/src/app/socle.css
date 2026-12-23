@@ -13,3 +13,11 @@ nav {
   display: flex;
   gap: 1rem;
 }
+textarea {
+  box-sizing: border-box;
+  width: 100%;
+  height: 10rem;
+}
+[role='alert'] {
+  white-space: pre-line; /* une ligne par faute d'un tableau collé */
+}

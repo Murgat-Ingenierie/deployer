@@ -9,6 +9,7 @@ from .couverture import regle_s25
 from .manifeste import regle_s03
 from .messages import CODES, REGLES_PAR_STACK, pour_la_stack
 from .referentiel import Referentiel
+from .regles_donnees import regle_s29
 from .regles_echappatoires import regle_s04, regle_s06
 from .regles_gabarits import regle_s15_fichiers, regles_gabarits
 from .regles_migrations import regle_portee_des_migrations
@@ -40,6 +41,7 @@ FAMILLES: tuple[tuple[frozenset[str], Regle], ...] = (
     (frozenset({"S22"}), regle_s22),
     (frozenset({"S24"}), regle_s24),
     (frozenset({"S26"}), regle_s26),
+    (frozenset({"S29"}), regle_s29),
 )
 
 

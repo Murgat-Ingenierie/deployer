@@ -9,4 +9,4 @@ contrôles. La CI du socle l'assemble (code de départ, puis ce dossier par-dess
 - `valideur` voit tout et décide ; `compta` voit tout et a une synthèse ; `acheteur` tient les budgets et ne
   voit que ses demandes. Les personnes sont dans `src/metier/acces.ts`.
 - Il exerce ce que le code de départ n'a pas : lien entre tables, page et action réservées à un rôle,
-  formulaire d'une table commune, modification, suppression, liste filtrée.
+  formulaire d'une table commune, modification, suppression, liste filtrée, tableau d'Excel collé.

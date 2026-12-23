@@ -16,7 +16,7 @@
 ## Pour travailler dessus
 
 - Le code de l'app est dans `src/metier/` et `src/app/` ; `src/socle/` est fourni par la plateforme et ne se
-  modifie pas. Les demandes servent d'exemple : elles laissent la place aux vraies fiches.
+  modifie pas. Les demandes servent d'exemple : elles laissent la place aux tables de l'app.
 - Une fois : `npm ci`. Puis `npm run essayer` ouvre l'app sur http://127.0.0.1:3000, avec des données à toi,
   sur ton ordinateur seulement. Pour essayer un rôle, donne l'adresse d'une personne qui l'a :
   `ESSAI_EMAIL=prenom.nom@entreprise.fr npm run essayer`. `npm run verifier` lance les contrôles,

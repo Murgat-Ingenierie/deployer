@@ -94,13 +94,13 @@ class ServiceDemandes:
     def importer(self, contenu: bytes) -> int | Refus:
         """Une demande par ligne « titre;montant » d'un CSV en UTF-8 (colonnes en 1re ligne)."""
         try:
-            lignes = csv.DictReader(StringIO(contenu.decode("utf-8")), delimiter=";")
+            lignes = csv.DictReader(StringIO(contenu.decode("utf-8-sig")), delimiter=";")
             saisies = [
                 FormDemande.model_validate({"titre": ligne["titre"], "montant": ligne["montant"]})
                 for ligne in lignes
             ]
         except (UnicodeDecodeError, KeyError, ValidationError):
-            return Refus("Fichier attendu : un CSV « titre;montant », une demande par ligne.")
+            return Refus("Fichier attendu : un CSV UTF-8 « titre;montant », une demande par ligne.")
         if not saisies or any(saisie.montant > SEUIL_JUSTIFICATION for saisie in saisies):
             return Refus("Au-delà de 1 000 €, une demande se saisit seule, avec son explication.")
         for saisie in saisies:
@@ -389,6 +389,8 @@ class DepotDemandes(Depot[Demande]):
 
 ## Modèles (`app/modeles/<r>.py`)
 
+- Une table par chose que l'app garde, un lien plutôt qu'une valeur recopiée, une ligne par mois
+  plutôt que douze colonnes (même si l'Excel est fait ainsi). Ce qui se calcule ne se garde pas.
 - `ModeleProprietaire` (chaque objet appartient à une personne) ou `ModeleCommun` (visible par
   tous, écrit par le rôle `ecrire_commun` de son dépôt). Ajoute le modèle dans
   `app/modeles/__init__.py`, puis `make migration message="..."`.

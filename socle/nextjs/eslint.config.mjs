@@ -3,6 +3,7 @@ import css from '@eslint/css'
 import next from '@next/eslint-plugin-next'
 import hooks from 'eslint-plugin-react-hooks'
 import ts from 'typescript-eslint'
+import { donnees } from './scripts/donnees.mjs'
 import { seuil } from './scripts/seuils.mjs'
 
 const refus = (selector, message) => ({ selector, message })
@@ -135,6 +136,11 @@ export default ts.config(
     },
   },
   {
+    files: ['src/metier/**/*.{ts,tsx}', 'src/app/**/page.tsx'],
+    plugins: { app: { rules: { donnees } } },
+    rules: { 'app/donnees': 'error' },
+  },
+  {
     files: ['src/app/**/page.tsx'],
     rules: {
       'no-restricted-syntax': [
@@ -201,10 +207,15 @@ export default ts.config(
   ),
   seulement('metier/{app,acces}.ts', '#socle/acces'),
   seulement('metier/actions/*.ts', '#metier/(formulaires|services)/.+', '#socle/proteger'),
-  seulement('metier/services/*.ts', 'zod', '#metier/(depots|services|formulaires|schema)/.+', '#socle/proteger'),
+  seulement(
+    'metier/services/*.ts',
+    'zod',
+    '#metier/(depots|services|formulaires|schema)/.+',
+    '#socle/(proteger|collage)',
+  ),
   seulement('metier/depots/*.ts', 'drizzle-orm', '#metier/(depots|schema)/.+', '#socle/proteger'),
   seulement('metier/schema/*.ts', 'drizzle-orm', 'drizzle-orm/sqlite-core', '#metier/schema/.+', '#socle/schema'),
-  seulement('metier/formulaires/*.ts', 'zod', '#metier/schema/.+'),
+  seulement('metier/formulaires/*.ts', 'zod', '#metier/schema/.+', '#socle/collage'),
   seulement(
     'metier/composants/*.tsx',
     'react',

@@ -20,18 +20,25 @@ On découpe en restant dans la liste fermée de `.squelette/structure.toml`.
 
 ```python
 # app/services/demandes.py
-from decimal import Decimal
 from types import MappingProxyType
 
-TAUX_DE_REMBOURSEMENT = MappingProxyType(
-    {"repas": Decimal("1"), "transport": Decimal("1"), "hotel": Decimal("0.8")}
+from app.modeles.demandes import Statut
+
+SUITES = MappingProxyType(
+    {
+        Statut.A_VALIDER: "Le valideur doit répondre.",
+        Statut.VALIDEE: "Tu peux engager la dépense.",
+        Statut.REFUSEE: "Corrige la demande, puis renvoie-la.",
+    }
 )
 
 
-def rembourse(categorie: str, montant: Decimal) -> Decimal:
-    """Part remboursée d'une dépense ; une catégorie inconnue n'est pas remboursée."""
-    return montant * TAUX_DE_REMBOURSEMENT.get(categorie, Decimal(0))
+def suite(statut: Statut) -> str:
+    """Ce que la personne lit sous sa demande."""
+    return SUITES[statut]
 ```
+- Liste de valeurs ou tableau trop long (S29), taux ou barème qui change : ce sont des données, qui
+  ne se coupent pas ; une table et un écran pour les saisir (skill `ajouter-une-page`).
 - Trop de paramètres : regroupe-les dans une `dataclass` ou un `Formulaire`.
 - Dépôt trop gros : une méthode par requête nommée ; un second dépôt pour une autre table.
 - Gabarit trop long ou trop profond : sors une macro dans `app/templates/composants/<r>.html`

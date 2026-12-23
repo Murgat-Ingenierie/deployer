@@ -9,8 +9,9 @@ argument-hint: "<ressource, ex. : demandes>"
 Ressource demandée : $ARGUMENTS (minuscules, sans accent, `_` admis, au pluriel de préférence :
 `demandes`, `salles`, `inscriptions`). Si elle manque, propose un nom à la personne.
 
-1. Relis `docs/besoin.md` : qui utilise la page, quelles données, quels rôles. S'il manque
-   (app neuve), écris-le d'abord avec la personne (Write), en quelques lignes.
+1. Relis `docs/besoin.md` : quelles données, leurs liens, qui les voit et les modifie, puis ce que
+   montre la page. S'il manque (app neuve), écris-le d'abord avec la personne (Write), en quelques
+   lignes.
 2. Lance `make page nom=<ressource>`. Le générateur crée la tranche complète sur le modèle
    du socle : `app/pages`, `app/services`, `app/depots`, `app/modeles`, `app/formulaires`,
    gabarits, CSS, tests ; il inscrit aussi le routeur dans `app/principal.py`, le modèle dans
@@ -56,7 +57,10 @@ Ressource demandée : $ARGUMENTS (minuscules, sans accent, `_` admis, au pluriel
    - dépôt : requêtes nommées, toujours depuis `self.requete()` ; un total par `compter`,
      `somme` ou `agreger`, jamais `len(self.lister())` ;
    - page : le gestionnaire appelle le service et rend la vue, rien d'autre ;
-   - gabarits : textes en français pour la personne, composants du socle pour les champs.
+   - gabarits : textes en français pour la personne, composants du socle pour les champs ;
+   - tableau existant à reprendre (Excel, CSV) : une route `/import` de cette page (rules/pages.md,
+     `importer`), réservée à qui a le droit (`exiger`), dont la personne se sert elle-même une fois
+     l'app en ligne ; jamais ses lignes dans le code.
 4. Un rôle nouveau (ex. `valideur`, minuscules et chiffres, sans `_` ni `-`) : déclare-le dans
    `app/acces.py` avec l'e-mail de chaque personne qui l'a (`personnes=`, demande-les à la
    personne), puis `exiger("valideur")` sur la route (plusieurs rôles dont l'un suffit :
@@ -66,7 +70,8 @@ Ressource demandée : $ARGUMENTS (minuscules, sans accent, `_` admis, au pluriel
 6. Modèle créé ou changé : `make migration message="ajout des <ressource>"`.
 7. Tests : complète `tests/pages/test_<ressource>.py` et `tests/services/test_<ressource>.py`
    (chaque règle, chaque refus, objet d'autrui invisible, rôle manquant refusé).
-8. `make verifier` jusqu'au vert, puis dis à la personne qu'elle peut essayer avec `make essayer`.
+8. `make verifier` jusqu'au vert et la relecture de `CLAUDE.md` (« Avant de dire « c'est fini » »),
+   puis dis à la personne qu'elle peut essayer avec `make essayer`.
 
 Le générateur laisse 30 % de marge sous chaque seuil : si un fichier grossit trop, applique la
 skill `ranger` au lieu de tout mettre au même endroit.

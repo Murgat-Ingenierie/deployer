@@ -29,6 +29,11 @@ services_lignes = 80
 services_branches = 70
 metier_lignes = 70
 
+[donnees]           # au-delà, ce sont des données : elles vont dans la base (S29)
+valeurs = 30        # constantes d'une même liste, nombres d'un même texte
+cellules = 10       # <td>, <dd>, <option> et montants écrits en dur, par gabarit
+texte = 2000        # caractères d'un même texte
+
 [performances]
 requetes_par_page = 30
 select_repete = 3

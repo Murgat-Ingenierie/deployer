@@ -118,6 +118,11 @@ Des couches, chacune n'importe que celles du dessous (vérifié par import-linte
 - Route en union de réponses : `-> Response`. Fichier ou méthode trop gros (S20, S26) : skill
   `ranger` ; ligne de gabarit de plus de 100 caractères (S20) : coupe la balise sur plusieurs
   lignes (rules/vues.md). Couverture (S25) : des tests qui passent par les lignes signalées.
+- S29 données écrites dans le code (longue liste, longs textes, cellules ou montants d'un gabarit,
+  tableau d'un script) : une table et son écran (`make page`), des valeurs inventées dans
+  `tests/donnees_fictives/`, les vraies saisies ou importées une fois l'app en ligne. Jamais la
+  liste coupée en deux, ni la même en texte. Une petite liste fixe (mois, statuts) : une `StrEnum`
+  ou un tuple, affiché par une boucle.
 - S19 nom de rôle refusé : minuscules et chiffres seulement (`chefchantier`) ; adresse refusée
   dans `personnes=` ou `admins=` : voir `app/acces.py` ci-dessus.
 - 403 à l'écriture d'un objet commun (`ModeleCommun`), dans un test ou dans `test_saisies`
@@ -176,8 +181,9 @@ Des couches, chacune n'importe que celles du dessous (vérifié par import-linte
   migration : un modèle commun devenu modèle à propriétaire, comme recopier des lignes ou
   changer leur propriétaire, est une reprise de données, qui passe par un dev
   (`make demande-dev`).
-- Données de départ d'une table commune (`ModeleCommun`), valeurs écrites dans la migration,
-  chaque colonne obligatoire avec sa valeur :
+- Données de départ d'une table commune (`ModeleCommun`) : seulement une liste de référence sans rien
+  de l'entreprise (départements, taux de TVA), le reste se saisit ou s'importe dans l'app. Valeurs
+  écrites dans la migration, chaque colonne obligatoire avec sa valeur :
   - table créée par la migration : `t = op.create_table(…)`, puis `op.bulk_insert(t, [{…}])`
     (exemple ci-dessous). Ses colonnes sont typées : une date s'écrit
     `datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)` (`import datetime`) dans chaque ligne,

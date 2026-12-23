@@ -8,6 +8,8 @@ paths:
 
 # Données
 
+- Une table par chose que l'app garde, un lien plutôt qu'une valeur recopiée, une ligne par mois plutôt que
+  douze colonnes (même si l'Excel est fait ainsi). Ce qui se calcule ne se garde pas.
 - `tablePrivee` : chaque fiche appartient à qui la crée, personne d'autre ne la voit. `tableCommune` : toute
   personne de l'app la lit. `id`, `creeLe`, `modifieLe` et `proprietaire` (`creePar` pour une commune) sont
   tenus par le socle : ne les redéclare pas et ne filtre pas sur la personne, la base le fait.
@@ -27,6 +29,8 @@ paths:
   lignes lues : `.limit(PAR_PAGE).offset((numero - 1) * PAR_PAGE)`, ou un calcul dans la base (`count()`,
   `sum()`). Deux tables : une jointure, pas une requête par ligne. Ni `onConflict…` ni `REPLACE` : lis la
   fiche (`.get()`), puis ajoute-la ou modifie-la.
+- Une migration change la structure. Elle n'ajoute de lignes que pour une liste de référence sans rien de
+  l'entreprise (départements, taux de TVA) ; le reste se saisit dans l'app.
 - Après un changement de schéma : `npm run migration -- --name=<sujet>`, et le fichier produit part avec le
   code. Une migration déjà en ligne ne se touche plus. Pas encore envoyée, elle se refait : `rm` du `.sql` et
   de son `meta/<numéro>_snapshot.json`, `git restore migrations/meta/_journal.json`, puis la commande.

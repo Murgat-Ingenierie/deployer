@@ -14,7 +14,8 @@ de la conversation ; la personne le relit et le corrige.
 ## Données
 
 <!-- Ce que l'on saisit et garde : une ligne par type de fiche, avec ses champs principaux.
-     Données personnelles ? Lesquelles, et pourquoi elles sont nécessaires. -->
+     Données personnelles ? Lesquelles, et pourquoi elles sont nécessaires.
+     Un tableau existant à reprendre (Excel, CSV) ? Ses colonnes, et qui l'entrera dans l'app. -->
 
 ## Rôles
 

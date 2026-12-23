@@ -1,4 +1,4 @@
-# Seuils imposés aux apps Next.js, lus par eslint.config.mjs et tests/socle/ (scripts/seuils.mjs).
+# Seuils imposés aux apps Next.js, lus par ESLint et tests/socle/ (scripts/seuils.mjs).
 # Un nom ne sert qu'une fois, toutes sections confondues.
 version = 1
 
@@ -9,6 +9,10 @@ css = 200
 complexite = 10
 imbrication = 4
 parametres = 4
+
+[donnees]           # écrites dans le code (scripts/donnees.mjs) : au-delà, leur place est dans la base
+valeurs = 30        # nombres et textes d'une même liste ou d'un même objet, nombres d'un même texte
+cellules = 10       # <td>, <dd>, <option> et montants écrits à la main, par fichier
 
 [couverture]        # en %, dans chaque fichier de src/metier/services et src/metier/depots
 lignes = 80

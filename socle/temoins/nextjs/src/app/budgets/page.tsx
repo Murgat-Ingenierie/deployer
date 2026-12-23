@@ -13,6 +13,11 @@ export default page({}, ({ moi, base }) => (
         </li>
       ))}
     </ul>
-    {moi.roles.has('acheteur') && <Lien vers="/budgets/nouveau">Nouveau budget</Lien>}
+    {moi.roles.has('acheteur') && (
+      <p>
+        <Lien vers="/budgets/nouveau">Nouveau budget</Lien> ·{' '}
+        <Lien vers="/budgets/import">Reprendre des budgets d’Excel</Lien>
+      </p>
+    )}
   </>
 ))

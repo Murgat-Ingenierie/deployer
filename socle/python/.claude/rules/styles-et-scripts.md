@@ -15,4 +15,6 @@ paths:
   `hx-swap`). Interdit : `eval`, `new Function`, `innerHTML`, `outerHTML`, `insertAdjacentHTML`,
   `document.write`, `fetch` vers une autre adresse, `localStorage`, `sessionStorage`,
   `setInterval` de moins d'une minute.
+- Aucune donnée dans un script (S29) : il lit ses valeurs dans la page, où le gabarit les écrit
+  (texte, attribut `data-…`).
 - Aucune bibliothèque externe ni CDN : la politique de sécurité du navigateur les bloque.

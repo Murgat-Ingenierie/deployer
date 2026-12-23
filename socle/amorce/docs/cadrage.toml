@@ -7,7 +7,8 @@
 reponse = "a-poser"
 mots = ""
 
-[questions.fichiers]    # Des fichiers à importer (Excel, CSV...) ou des documents à produire (PDF, Excel...) ?
+[questions.fichiers]    # Au quotidien, des fichiers à importer (Excel, CSV...) ou des documents à produire
+                        # (PDF, Excel...) ? Un tableau repris une seule fois, au départ, ne compte pas.
 reponse = "a-poser"
 mots = ""
 

@@ -21,7 +21,12 @@ export default {
   agentRules: false, // ni AGENTS.md écrit par Next : les consignes viennent du socle
   images: { unoptimized: true }, // ni sharp, ni écriture dans .next/cache
   // forbidden() ; disque en lecture seule ; pas de consignes de mise à jour écrites pour Claude
-  experimental: { authInterrupts: true, isrFlushToDisk: false, agentUpgrade: false },
+  experimental: {
+    authInterrupts: true,
+    isrFlushToDisk: false,
+    agentUpgrade: false,
+    serverActions: { bodySizeLimit: '4mb' }, // 2 000 lignes collées, et celles que l'action vient de refuser
+  },
   outputFileTracingExcludes: { '*': ['node_modules/@img/**', 'node_modules/sharp/**', 'node_modules/typescript/**'] },
   outputFileTracingIncludes: { '*': ['./migrations/**'] },
   headers: () =>

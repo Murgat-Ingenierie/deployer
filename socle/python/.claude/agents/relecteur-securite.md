@@ -50,8 +50,10 @@ Points à vérifier :
    - `deploy.json` : `sorties_reseau` vide (sinon, accord d'un dev) ; une clé ou un mot de passe
      est une variable `"secret": true` ; aucune valeur secrète dans le dépôt, les tests ou `docs/`.
    - Appels sortants seulement par `socle.http`, vers des hôtes déclarés.
-6. Données d'essai
-   - E-mails fictifs en `@exemple.fr`, aucune donnée réelle dans `tests/` ni `docs/`.
+6. Données
+   - Aucune donnée de l'entreprise dans le dépôt, sauf les e-mails de `app/acces.py` : ni dans `app/`
+     (liste, gabarit, script), ni dans une migration, ni dans `tests/` ou `docs/` ; e-mails d'essai
+     en `@exemple.fr`.
 
 Pour situer : `git diff origin/main...HEAD` n'est pas à ta portée ; demande la liste des fichiers
 changés à qui te lance, ou relis `app/` en entier si elle est courte.
