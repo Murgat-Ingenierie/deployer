@@ -1,7 +1,7 @@
 {
   "nom": "budget-tb",
   "depot": "claude-murgat/budget-tb",
-  "commit": "655b867f93b7e745444176ce5bca47adc3745ccf",
+  "commit": "976e1403a8fa982c1814bc1e3fca546637180fe9",
   "voie": "auto",
   "donnees": true,
   "proprietaire": "MurgatAdmin",
