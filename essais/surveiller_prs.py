@@ -271,6 +271,12 @@ verifier("jeton envoyé à l'API", recus[0][2], "Bearer secret")
 for serveur in (api_serveur, autre):
     serveur.shutdown()
 
+# 10 bis. statut_app (tableau.py) : les réglages obligatoires sans valeur, que le rapport de la mise en ligne nomme.
+REGLAGES = [{"nom": "CLE_API", "obligatoire": True}, {"nom": "CLE_B", "obligatoire": True}, {"nom": "TITRE"}]
+for app, manquent in (({}, []), ({"variables": REGLAGES}, ["CLE_API", "CLE_B"]), ({"variables": REGLAGES, "renseignees": ["CLE_B"]}, ["CLE_API"])):
+    dit = t.statut_app({"nom": "essai", "active": True, "etat": "restarting", "image": "local/essai:abc", **app})
+    verifier(f"réglages manquants : {manquent}", (dit["manquent"], dit["statut"], dit["version"]), (manquent, "panne", "abc"))
+
 # 11. refus_version (tableau.py) : ce que le serveur du tableau laisse partir.
 EN_LIGNE, NOUVEAU = "a" * 40, "c" * 40
 app = lambda **nv: {"nom": "essai", "commit": EN_LIGNE, **({"nouvelle_version": {"commit": NOUVEAU, **nv}} if nv else {})}  # noqa: E731
@@ -870,7 +876,8 @@ with tempfile.TemporaryDirectory() as d:
         verifier(f"{workflow} : dépôt, branche et commit", lances, [(workflow, {"depot": DEPOT, "branche": "pret/budget", "commit": commit})])
         verifier(f"{workflow} : rien pendant {delai} minutes", attendu_jusqu_a(delai), True)
         verifier(f"{workflow} : relancé une fois", (passer(), attendu_jusqu_a(delai)), (([workflow], 0, 0), True))
-        verifier(f"{workflow} : puis dit une fois, avec la phrase", (passer(), [(m[0], "« La branche pret/budget n'a pas été fusionnée : mets-la à jour" in m[1], m[2]) for m in dits],
+        phrase = "« L'envoi budget est bloqué : renvoie-le. »" if texte == MARQUE else "« La branche pret/budget n'a pas été fusionnée : mets-la à jour"
+        verifier(f"{workflow} : puis dit une fois, avec la phrase", (passer(), [(m[0], phrase in m[1], m[2]) for m in dits],
                  attendu_jusqu_a(120, 10)), (([], 0, 1), [("gabin@exemple.fr", True, "essai")], True))
         commit = pousser("pret/budget")
 

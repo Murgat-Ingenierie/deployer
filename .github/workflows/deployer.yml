@@ -171,6 +171,7 @@ jobs:
           fi
 
       - name: Publier
+        id: publication
         env:
           JETON_APP: ${{ secrets.APPS_TOKEN }}
           JETON_DEPLOYER: ${{ github.token }}
@@ -298,9 +299,9 @@ jobs:
               fi
               etat=$(jq -r '"version en service : \(.version // "aucune"), \(.message // .erreur // "")"' "$RUNNER_TEMP/sante.json" 2>/dev/null || echo "tableau sans réponse")
             fi
+            echo "$etat" >"$RUNNER_TEMP/releve.txt" # pour « Écrire le rapport »
             sleep 20
           done
-          echo "$etat" >"$RUNNER_TEMP/releve.txt" # pour « Écrire le rapport »
           echo "::error::$url : la version $VERSION n'est pas en ligne après 15 minutes ($etat)"
           echo "## $url : la version $VERSION n'est pas en ligne après 15 minutes ($etat) : transmets le lien de cette page à un référent." >>"$GITHUB_STEP_SUMMARY"
           exit 1
@@ -308,13 +309,15 @@ jobs:
       - name: Écrire le rapport
         # App du socle : son Claude attend ici l'issue de chaque mise en ligne. Il corrige si elle vient de l'app : recherche
         # de secrets ou verifier.sh (sortie.txt), porte (rapport.md), version installée qui ne répond pas (releve.txt).
-        # Sinon (délai, souci de la plateforme), il n'y a rien à corriger dans l'app.
+        # Sinon (délai, souci de la plateforme), il n'y a rien à corriger dans l'app. Une fois la fiche au catalogue, le serveur
+        # continue seul, et personne ne refait ce rapport : il est daté, et dit que l'app a pu démarrer depuis.
         if: always() && env.SOCLE == '1'
         env:
           JETON: ${{ secrets.APPS_TOKEN }}
           ISSUE: ${{ job.status }}
           ECHEC: ${{ steps.recherche.outcome == 'failure' && 'recherche de secrets' || steps.verification.outcome == 'failure' && 'vérification' || '' }}
           CODE: ${{ steps.porte.outputs.code }}
+          PUBLICATION: ${{ steps.publication.outcome }}
         run: |
           rapport="$RUNNER_TEMP/rapport.md" releve="$RUNNER_TEMP/releve.txt"
           commit=$(git --git-dir="$RUNNER_TEMP/app.git" rev-parse HEAD)
@@ -325,13 +328,18 @@ jobs:
             elif [ "$ISSUE" = success ]; then
               echo "# En ligne à la fin de la pause"; echo
               echo "Ce commit est enregistré, mais l'app est en pause : elle repartira avec lui par « Remettre en ligne », sur sa page du tableau de bord."
-            elif grep -qs "version en service : $VERSION," "$releve"; then
-              read -r _ _ attendues <"$RUNNER_TEMP/fiche.txt" || true
-              echo "# Mise en ligne échouée : l'app ne répond pas"; echo
-              echo "Ce commit est installé sur le serveur, mais l'app n'y répond pas : elle est hors service. Relevé du serveur : $(cat "$releve")."; echo
-              [ -z "$attendues" ] || { echo "Elle attend des valeurs : ${attendues//,/, }. Si elles manquent dans sa page du tableau de bord (« Clés et réglages »), c'est la cause : dis-le à la personne, il n'y a rien à corriger."; echo; }
-              echo "Elle répondait pendant les contrôles, sur une base vide : cherche ce qui change avec ses vraies données (une migration de ce commit, une colonne devenue obligatoire)."
-              a_corriger=1
+            elif [ "$PUBLICATION" = success ]; then
+              echo "# Mise en ligne pas confirmée"; echo
+              echo "Ce commit est parti sur le serveur. Son relevé, le $(TZ=Europe/Paris date '+%d/%m/%Y à %H:%M') : $(cat "$releve" 2>/dev/null || echo "aucun"). Il n'est pas refait, et l'app a pu démarrer depuis : si elle s'ouvre chez la personne, elle est en ligne, et il n'y a rien à faire."; echo
+              manquent=$(jq -r '(.manquent // []) | join(", ")' "$RUNNER_TEMP/sante.json" 2>/dev/null || true)
+              if ! grep -qs "version en service : $VERSION," "$releve"; then
+                echo "Le serveur n'avait pas fini de l'installer : rien n'indique un défaut de l'app, il n'y a rien à y corriger. Si elle ne s'ouvre toujours pas dans une heure, un administrateur regarde."
+              elif [ -n "$manquent" ]; then
+                echo "Il lui manque des valeurs : $manquent. Elles se posent dans sa page du tableau de bord, « Clés et réglages », et l'app redémarre toute seule : dis-le à la personne, il n'y a rien à corriger dans l'app."
+              else
+                echo "Il est installé, mais l'app n'y répondait pas. Elle répondait pendant les contrôles, sur une base vide : cherche ce qui change avec ses vraies données (une migration de ce commit, une colonne devenue obligatoire)."
+                a_corriger=1
+              fi
             else
               echo "# Mise en ligne refusée"; echo
               echo "Ce commit est fusionné, mais pas mis en ligne. Une version déjà en ligne y reste."; echo
@@ -344,7 +352,6 @@ jobs:
                 a_corriger=1
               else
                 echo "La mise en ligne n'est pas allée au bout (délai, ou souci de la plateforme) : rien n'indique un défaut de l'app, il n'y a rien à y corriger. Un administrateur la relance depuis le tableau de bord."
-                [ ! -s "$releve" ] || { echo; echo "Relevé du serveur : $(cat "$releve")."; }
               fi
             fi
             if [ -n "${a_corriger:-}" ]; then
@@ -353,5 +360,8 @@ jobs:
             fi
           } >"$RUNNER_TEMP/a-ecrire.md"
           [ -z "$ECHEC" ] || echo "::error::En échec : $ECHEC ; rien n'est publié (détail : branche controles/_mise-en-ligne de l'app)"
-          ./ecrire_rapport.sh "$RUNNER_TEMP/app.git" controles/_mise-en-ligne "$commit" "$RUNNER_TEMP/a-ecrire.md" ||
-            echo "::error::Rapport impossible à écrire dans $DEPOT : GitHub injoignable, ou APPS_TOKEN sans « Contents » en écriture"
+          for essai in 1 2 3; do
+            ./ecrire_rapport.sh "$RUNNER_TEMP/app.git" controles/_mise-en-ligne "$commit" "$RUNNER_TEMP/a-ecrire.md" && break
+            [ "$essai" != 3 ] || echo "::error::Rapport impossible à écrire dans $DEPOT : GitHub injoignable, ou APPS_TOKEN sans « Contents » en écriture"
+            sleep "${PAUSE:-5}"
+          done

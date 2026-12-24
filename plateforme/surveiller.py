@@ -492,6 +492,7 @@ def fusionner(fiche, jeton, jeton_actions, apps):
         elif not note.get("prevenu"):
             gestionnaire = (apps.get(nom) or {}).get("gestionnaire")
             phrase = ("Ça en est où ? Corrige ce qui bloque." if rapport else
+                      f"L'envoi {branche.removeprefix('pret/')} est bloqué : renvoie-le." if permis and note["socle"] else
                       f"La branche {branche} n'a pas été fusionnée : mets-la à jour avec main (ajoute un commit vide s'il n'y a rien à reprendre) et renvoie-la."
                       if permis else f"Le nom de la branche {branche} est refusé : renvoie-la sous un nom sans accent ni signe spécial, et supprime l'ancienne.")
             envois = note.get("envois", 0) + 1

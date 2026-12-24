@@ -278,10 +278,16 @@ if filtre.startswith(".version =="):  # la version attendue répond-elle ?
     sys.exit((donnees["version"], donnees["statut"]) != (sys.argv[sys.argv.index("--arg") + 2], "ok"))
 if filtre.startswith('"version en service'):
     sys.exit(print(f'version en service : {donnees["version"] or "aucune"}, {donnees["message"]}'))
+if filtre.startswith("(.manquent"):
+    sys.exit(print(", ".join(donnees.get("manquent", []))))
 print({".inputs": json.dumps(donnees["inputs"]), ".inputs.branche": donnees["inputs"].get("branche", "null")}[filtre])
 '''
 # git du runner : le vrai ; FAUX_AVANT_ENVOI est joué juste avant son premier push (le Claude pousse à cet instant).
+# FAUX_RAPPORT_RATE : le premier envoi d'un rapport échoue.
 FAUX_GIT = r'''#!/bin/bash
+if [ -n "$FAUX_RAPPORT_RATE" ] && [[ " $* " == *" push "*refs/heads/controles/* ]] && [ ! -e "$FAUX_MONDE/envoi" ]; then
+  touch "$FAUX_MONDE/envoi"; exit 1
+fi
 if [ -n "$FAUX_AVANT_ENVOI" ] && [[ " $* " == *" push "* ]] && [ ! -e "$FAUX_MONDE/envoi" ]; then
   touch "$FAUX_MONDE/envoi"; bash -ec "$FAUX_AVANT_ENVOI" >/dev/null 2>&1
 fi
@@ -597,8 +603,25 @@ for technique, exemple, consigne in (("nextjs", "src/metier/depots/demandes.ts",
         verifier(f"socle plus ancien, {technique}, repoussée entre-temps : la sienne reste", (reussi, m.branches()[PRET], "La branche a changé" in journal), (True, sien, True))
         commit = m.pousser({"Dockerfile": "FROM scratch\n"}, PRET, base=sien)
         reussi, _, journal, _ = m.lancer("controler.yml", branche=PRET, commit=commit)
-        verifier(f"socle changé à la main, {technique} : S03, rien de mis à jour", (reussi, sorted(m.branches()), "Dockerfile:0 · S03" in m.rapport(RAPPORT), m.lances(), fuites(journal)),
-                 (True, [RAPPORT, "main"], True, [], []))
+        verifier(f"socle changé à la main, {technique} : S03, rien de mis à jour", (reussi, sorted(m.branches()), "Dockerfile:0 · S03" in m.rapport(RAPPORT), "À régler d'abord" in m.rapport(RAPPORT), m.lances(), fuites(journal)),
+                 (True, [RAPPORT, "main"], True, False, [], []))
+        # Une autre PR fusionnée depuis, reprise dans la branche : le titre reste celui du Claude. L'app renommée : la pose refuse, le rapport dit pourquoi.
+        m.git("switch", "-q", "main")
+        subprocess.run(["bash", "-ec", "git commit -q --allow-empty -m 'Autre PR (#4)'; git push -q origin main; git switch -q travail"], cwd=f"{m.d}/claude",
+                       env={**m.env_git, "GIT_COMMITTER_DATE": "2040-01-01T00:00:00"}, check=True, timeout=60)
+        m.git("reset", "-q", "--hard", sien)
+        m.git("merge", "-q", "--no-edit", "main")
+        m.git("push", "-qf", "origin", f"HEAD:{PRET}")
+        m.lancer("controler.yml", branche=PRET, commit=m.git("rev-parse", "HEAD"))
+        m.git("fetch", "-q", "--prune", "origin")
+        verifier(f"socle plus ancien, {technique}, autre PR reprise : titre du Claude", m.git("log", "-1", "--format=%P|%s", f"origin/{PRET}"), f"{m.git('rev-parse', 'HEAD')}|Encore")
+        deploy = json.load(open(f"{m.d}/claude/deploy.json"))
+        m.git("push", "-q", "origin", f":{PRET}")
+        commit = m.pousser({"deploy.json": json.dumps({**deploy, "nom": "essais"}, ensure_ascii=False, indent=2) + "\n"}, PRET)
+        reussi, _, journal, _ = m.lancer("controler.yml", branche=PRET, commit=commit)
+        rapport = m.rapport(RAPPORT)
+        verifier(f"socle plus ancien, {technique}, app renommée : le rapport dit pourquoi il n'est pas mis à jour",
+                 (reussi, sorted(m.branches()), "À régler d'abord" in rapport, "    poser_socle : refus : deploy.json nomme" in rapport, fuites(journal), "nomme" in journal), (True, [RAPPORT, "main"], True, True, [], False))
 
 # 2f. deployer.yml, app du socle. L'issue va toujours sur controles/_mise-en-ligne. Refus : rien de retiré ni publié, journal
 #     muet. Puis tout passe : le commit contrôlé est publié tel quel, et le rapport dit « En ligne ».
@@ -626,17 +649,21 @@ with monde() as m:
     verifier("app du socle : « En ligne », ce commit et l'adresse, à la place de l'ancien rapport", m.rapport(MISE_EN_LIGNE),
              f"Commit contrôlé : {commit}\n\n# En ligne\n\nL'app tourne avec ce commit : https://essai.apps.charlesmurgat.com")
     verifier("app du socle en ligne : journal muet", fuites(journal), [])
-    # Publiée, mais le serveur ne la montre pas en ligne : la version installée ne répond pas (à corriger), ou n'est pas installée.
-    for titre, version, message, dits, tait in (
-            ("ne répond pas", commit[:12], "/healthz 500", ["# Mise en ligne échouée", "hors service", "/healthz 500", "HEAD:pret/<sujet>"], "rien à y corriger"),
-            ("pas installée", "0" * 12, "En ligne", ["# Mise en ligne refusée", "rien à y corriger", f"version en service : {'0' * 12}, En ligne"], "HEAD:pret/<sujet>")):
-        sante = json.dumps({"version": version, "statut": "panne" if "healthz" in message else "ok", "message": message})
-        reussi, jouees, journal, _ = m.lancer("deployer.yml", commit=commit, FAUX_SANTE=sante)
+    # Publiée, mais le serveur ne la montre pas en ligne : la version installée ne répond pas (à corriger), il lui manque des
+    # valeurs, elle n'est pas encore installée, ou l'attente est coupée. Le rapport n'est pas refait : il dit que cela a pu changer.
+    for titre, version, message, options, dits, tait in (
+            ("ne répond pas", commit[:12], "/healthz 500", {}, ["/healthz 500", "HEAD:pret/<sujet>"], "rien à y corriger"),
+            ("valeurs manquantes", commit[:12], "Arrêtée (conteneur restarting)", {}, ["des valeurs : CLE_API, CLE_B. ", "rien à corriger dans l'app"], "HEAD:pret/<sujet>"),
+            ("pas installée", "0" * 12, "En ligne", {}, ["rien à y corriger", f"version en service : {'0' * 12}, En ligne"], "HEAD:pret/<sujet>"),
+            ("attente coupée", "0" * 12, "En ligne", {"delai_depasse": "Attendre la mise en ligne"}, [" : aucun. ", "rien à y corriger"], "HEAD:pret/<sujet>")):
+        sante = json.dumps({"version": version, "statut": "ok" if message == "En ligne" else "panne", "message": message, "manquent": ["CLE_API", "CLE_B"] if "manquantes" in titre else []})
+        reussi, jouees, journal, _ = m.lancer("deployer.yml", commit=commit, FAUX_SANTE=sante, **options)
         rapport = m.rapport(MISE_EN_LIGNE)
+        dits = ["# Mise en ligne pas confirmée", "si elle s'ouvre chez la personne, elle est en ligne", *dits]
         verifier(f"publiée, {titre} : rapport", (reussi, jouees[-2:], rapport.splitlines()[0], [x for x in dits if x not in rapport], tait in rapport, fuites(journal)),
                  (False, ["Attendre la mise en ligne", "Écrire le rapport"], f"Commit contrôlé : {commit}", [], False, []))
-    reussi, _, _, _ = m.lancer("deployer.yml", commit=commit, FAUX_SANTE=json.dumps({"version": commit[:12], "statut": "ok", "message": "En ligne"}))
-    verifier("en ligne d'après le serveur", (reussi, "# En ligne\n" in m.rapport(MISE_EN_LIGNE)), (True, True))
+    reussi, _, _, _ = m.lancer("deployer.yml", commit=commit, FAUX_RAPPORT_RATE="1", FAUX_SANTE=json.dumps({"version": commit[:12], "statut": "ok", "message": "En ligne"}))
+    verifier("en ligne d'après le serveur, premier envoi du rapport raté", (reussi, "# En ligne\n" in m.rapport(MISE_EN_LIGNE)), (True, True))
     # Un fichier laissé dans le dossier de l'app, et main qui avance pendant la porte : le commit contrôlé part, lui seul.
     m.ecrire({"app/budget.py": "b = 9\n"})
     m.git("commit", "-qam", "Encore")

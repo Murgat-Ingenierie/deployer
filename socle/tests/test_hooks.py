@@ -222,8 +222,11 @@ AUTORISEES = [
     "sleep 60 && git fetch --prune origin && git branch -r",
     "sleep 60 && git fetch --prune origin && git log --oneline -1 origin/main && git show "
     "origin/controles/_mise-en-ligne:rapport.md",
-    "git fetch --prune origin && git branch -r && git log --oneline -3 origin/main && git show "
+    "git fetch --prune origin && git branch -r && git log -3 --format='%h %ar %s' origin/main && git show "
     "origin/controles/_mise-en-ligne:rapport.md",
+    "git log --oneline origin/main",
+    "git merge origin/pret/ajout-demandes",
+    "git push origin --delete controles/ajout-demandes",
     "git merge 0123456789abcdef0123456789abcdef01234567",
     "git commit --allow-empty -m 'Relance des contrôles'",
     "git config --get user.name",

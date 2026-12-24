@@ -27,6 +27,8 @@ vraiment bloqué, ce qui bloque, en une phrase simple.
 5. Mets ta branche à jour, puis déclare-la prête : `git fetch --prune origin`,
    `git merge origin/main` (un conflit se règle avec Edit, puis `git add` et un commit), et
    `git push origin HEAD:pret/<sujet>` (`<sujet>` : minuscules sans accent, chiffres, tirets).
+   Un envoi du même sujet est encore là (`origin/pret/<sujet>`) : `git merge origin/pret/<sujet>` avant
+   de pousser, car la plateforme a pu y ajouter un commit.
 6. Attends que `origin/pret/<sujet>` disparaisse, en répétant
    `sleep 60 && git fetch --prune origin && git branch -r` (compte plusieurs minutes). Alors :
    - `origin/controles/<sujet>` existe : rien n'est fusionné. Lis pourquoi avec
@@ -50,9 +52,12 @@ vraiment bloqué, ce qui bloque, en une phrase simple.
      pouvoir ouvrir l'app, et qu'elle choisit qui d'autre y a accès sur la page de l'app dans le tableau de
      bord, bouton « Gérer » ;
    - quelque chose à corriger dans l'app : corrige sur une nouvelle branche et reprends à l'étape 1 ;
-   - rien à corriger dans l'app : dis à la personne ce qui bloque, et arrête-toi.
+   - rien à corriger dans l'app : dis à la personne ce que le rapport attend d'elle ou d'un
+     administrateur, et arrête-toi.
 
-   Toujours rien au bout de 45 minutes : c'est la plateforme, comme à l'étape 6.
+   Toujours rien au bout de 45 minutes : c'est la plateforme, et ses administrateurs sont prévenus.
+   Demande à la personne si l'app s'ouvre avec le changement : oui, c'est en ligne ; non, dis-lui que ça
+   prend plus de temps que prévu.
 
 Cas particuliers :
 - Tu ne pousses sous `pret/` que si la personne a dit que c'est prêt. Si elle veut seulement montrer
@@ -61,6 +66,9 @@ Cas particuliers :
   ligne de la même façon.
 - La même cause trois fois de suite, avant ou après la fusion : arrête-toi, et explique à la personne,
   simplement, ce qui bloque et ce que tu as essayé.
+- « L'envoi <sujet> est bloqué : renvoie-le » : étape 5, avec un commit vide s'il n'y a rien à changer.
+- La personne renonce à un envoi : `git push origin --delete controles/<sujet>` (ou `pret/<sujet>`, s'il
+  existe encore), sinon la prochaine session le reprendrait.
 - « ENVOI REFUSÉ » : le verrou des données a trouvé un fichier de données dans tes commits. Refais-les
   sans lui (étape 2 de son message), jamais avec `--no-verify`, même s'il est vide ou inventé, et
   demande à la personne de le sortir du dossier.
@@ -71,16 +79,22 @@ Cas particuliers :
 ## « Ça en est où ? »
 
 La personne le demande : regarde, même si tu n'as pas suivi l'envoi. Au début d'une session, regarde
-aussi, et n'en parle que si quelque chose attend.
-`git fetch --prune origin && git branch -r && git log --oneline -3 origin/main && git show origin/controles/_mise-en-ligne:rapport.md`
+aussi, et n'en parle que s'il y a quelque chose à corriger.
+`git fetch --prune origin && git branch -r && git log -3 --format='%h %ar %s' origin/main && git show origin/controles/_mise-en-ligne:rapport.md`
 
-Le premier cas vrai donne la réponse, en une phrase ; reprends ensuite l'étape indiquée, seul : son
+Réponds en une phrase par sujet, puis reprends seul l'étape indiquée, d'abord ce qui est à corriger : son
 « c'est prêt » vaut encore.
 - `origin/pret/<sujet>` existe : « C'est envoyé, la vérification est en cours. » Étape 6.
-- `origin/controles/<sujet>` existe (`_mise-en-ligne` à part) : « Il reste un point à corriger, je m'en
-  occupe. » Étape 6, son rapport.
-- Ton travail n'est pas dans `origin/main` : « Ce n'est pas encore envoyé : dis-moi quand c'est prêt. »
-- Le rapport de mise en ligne ne nomme pas le dernier commit d'`origin/main`, ou manque : « C'est
-  vérifié, l'installation est en cours : 10 à 20 minutes. » Étape 8.
-- Il le nomme : « C'est en ligne », avec l'adresse, ou « L'installation n'a pas marché, je m'en
-  occupe. » et l'étape 8.
+- Sinon, `origin/controles/<sujet>` existe (`_mise-en-ligne` à part) : « Il reste un point à corriger, je
+  m'en occupe. » Étape 6, son rapport.
+- Ni l'un ni l'autre, et le titre de ton dernier commit n'est pas dans `git log --oneline origin/main` :
+  « Ce n'est pas encore envoyé : dis-moi quand c'est prêt. » (Une fusion y met un seul commit, à ce titre :
+  tes propres commits n'y sont jamais.)
+
+Pour ce qui est fusionné, le rapport de mise en ligne :
+- manque, ou ne nomme pas le dernier commit d'`origin/main` : « C'est vérifié, l'installation est en
+  cours : 10 à 20 minutes. » Étape 8 (ce commit a plus d'une heure : son dernier point) ;
+- « En ligne » : « C'est en ligne », avec l'adresse, ou ce qu'il dit de la pause ;
+- « refusée » : « L'installation n'a pas marché, je m'en occupe. » Étape 8 ;
+- « pas confirmée » : il date peut-être. Demande si l'app s'ouvre avec le changement : oui, c'est en
+  ligne ; non, étape 8.

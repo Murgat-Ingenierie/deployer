@@ -226,7 +226,7 @@ changement.
 - **À la mise en ligne** : pas de commit « Préparation pour la plateforme » (le socle fournit déjà
   `Dockerfile`, `deploy.json` et `CLAUDE.md`). À la place, la porte refait les mêmes contrôles sur le commit à
   publier, puis `verifier.sh` passe comme pour toutes les apps. En échec, rien n'est publié. L'issue va
-  toujours sur `controles/_mise-en-ligne` : en ligne, refusée, ou installée mais sans réponse. Claude l'attend, et
+  toujours sur `controles/_mise-en-ligne` : en ligne, refusée, ou pas confirmée par le serveur. Claude l'attend, et
   corrige seul jusqu'à ce que l'app soit en ligne.
 
 Les contrôles viennent toujours du socle de ce dépôt, jamais de celui de l'app : `controler_socle.sh`

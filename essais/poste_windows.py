@@ -31,11 +31,14 @@ def controle(evenement, **entree):
     return r.returncode, (r.stdout + r.stderr).decode("utf-8", "backslashreplace")
 
 
-# Python installé ne répond parfois qu'à « python » : la commande de la consigne lui ajoute « python3 ».
-if bash("python3 --version").returncode:
+# Python installé ne répond parfois qu'à « python » : la commande de la consigne lui ajoute « python3 ». La machine de
+# GitHub l'a déjà : il y est retiré d'abord.
+if os.name == "nt" and os.environ.get("GITHUB_ACTIONS"):
+    python3 = Path(sys.executable).with_name("python3.exe")
+    python3.unlink(missing_ok=True)
     (ajouter,) = re.findall(r"`(python -c .+)`", (SOCLE / "amorce/CLAUDE.md").read_text("utf-8"))
-    verifier("consigne : python3 ajouté", bash(ajouter).returncode, 0)
-verifier("python3 répond", bash("python3 --version").stdout.decode().split()[:1], ["Python"])
+    verifier("consigne : python3 ajouté", (bash(ajouter).returncode, python3.is_file()), (0, True))
+verifier("python3 répond", bash("python3 --version").stdout, bash("python --version").stdout if os.name == "nt" else bash("python3 -V").stdout)
 
 subprocess.run([sys.executable, "-X", "utf8", str(SOCLE / "scripts/assembler.py"), "--stack", "nextjs", "--nom", "temoin",
                 "--sortie", str(APP), "--surcouche", str(SOCLE / "temoins/nextjs")], check=True)

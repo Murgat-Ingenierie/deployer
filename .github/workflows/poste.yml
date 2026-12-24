@@ -6,6 +6,7 @@ name: Poste Windows
 on:
   pull_request:
     paths:
+      - "socle/amorce/**"
       - "socle/commun/**"
       - "socle/nextjs/**"
       - "socle/outillage/socle_check/**"

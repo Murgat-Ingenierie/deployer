@@ -184,10 +184,12 @@ def github(chemin):
 def statut_app(a):
     """État d'une app pour un superviseur : ok, pause ou panne, et la raison (relevé d'etat.py, chaque minute).
     version : celle du conteneur en service (image local/<app>:<commit>), pas celle de la fiche, qui la
-    précède pendant une mise à jour (le bouton « Déployer » attend qu'elles coïncident)."""
+    précède pendant une mise à jour (le bouton « Déployer » attend qu'elles coïncident).
+    manquent : ses réglages obligatoires sans valeur, sans lesquels elle peut refuser de démarrer."""
     image = a.get("image") or ""
     fiche = {"app": a["nom"], "url": a.get("url"),
-             "version": image.rsplit(":", 1)[1] if image.startswith(f"local/{a['nom']}:") else None}
+             "version": image.rsplit(":", 1)[1] if image.startswith(f"local/{a['nom']}:") else None,
+             "manquent": [v["nom"] for v in a.get("variables") or [] if v.get("obligatoire") and v["nom"] not in (a.get("renseignees") or [])]}
     if not a.get("active"):
         return {**fiche, "statut": "pause", "message": "En pause : date de revue dépassée, à redéployer" if a.get("revue_depassee")
                 else "En pause, depuis le tableau de bord"}

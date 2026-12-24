@@ -100,7 +100,7 @@ jobs:
           app="$RUNNER_TEMP/app" rapport="$RUNNER_TEMP/rapport.md" code=0
           principale=$(git -C "$app" symbolic-ref --short refs/remotes/origin/HEAD)
           if git -C "$app" -c user.name=plateforme -c user.email=plateforme@exemple.invalid merge -q --no-edit "$principale" >"$RUNNER_TEMP/fusion.txt" 2>&1; then
-            if ./actualiser_socle.sh "$app" "$DEPOT" "$COMMIT"; then
+            if ./actualiser_socle.sh "$app" "$DEPOT" "$COMMIT" >"$RUNNER_TEMP/socle.txt"; then
               echo "verdict=socle" >>"$GITHUB_OUTPUT"
               echo "## Socle de l'app mis à jour : contrôles au prochain passage" >>"$GITHUB_STEP_SUMMARY"
               exit 0
@@ -135,6 +135,10 @@ jobs:
               echo
               echo "Rien n'est fusionné ni mis en ligne. La branche \`$branche\` a été retirée : elle attend la correction."
               echo
+              if [ -s "$RUNNER_TEMP/socle.txt" ]; then
+                echo "**À régler d'abord** : la plateforme n'a pas pu mettre le socle de l'app à jour. Tant que c'est le cas, des fichiers du socle peuvent être dits différents (S03) sans que tu y sois pour rien : n'y touche pas."; echo
+                sed 's/^/    /' "$RUNNER_TEMP/socle.txt"; echo
+              fi
               cat "$RUNNER_TEMP/rapport.md"
               echo
               echo "## Quoi faire"
