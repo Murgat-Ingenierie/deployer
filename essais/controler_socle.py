@@ -659,11 +659,18 @@ with monde() as m:
         sante = json.dumps({"version": version, "statut": "ok" if message == "En ligne" else "panne", "message": message, "manquent": ["CLE_API", "CLE_B"] if "manquantes" in titre else []})
         reussi, jouees, journal, _ = m.lancer("deployer.yml", commit=commit, FAUX_SANTE=sante, **options)
         rapport = m.rapport(MISE_EN_LIGNE)
-        dits = ["# Mise en ligne pas confirmée", "si elle s'ouvre chez la personne, elle est en ligne", *dits]
+        dits = ["# Mise en ligne pas confirmée", "Si la personne y voit le changement, elle est en ligne", *dits]
         verifier(f"publiée, {titre} : rapport", (reussi, jouees[-2:], rapport.splitlines()[0], [x for x in dits if x not in rapport], tait in rapport, fuites(journal)),
                  (False, ["Attendre la mise en ligne", "Écrire le rapport"], f"Commit contrôlé : {commit}", [], False, []))
     reussi, _, _, _ = m.lancer("deployer.yml", commit=commit, FAUX_RAPPORT_RATE="1", FAUX_SANTE=json.dumps({"version": commit[:12], "statut": "ok", "message": "En ligne"}))
     verifier("en ligne d'après le serveur, premier envoi du rapport raté", (reussi, "# En ligne\n" in m.rapport(MISE_EN_LIGNE)), (True, True))
+    # App en pause : la fiche avance, l'app non ; le rapport est daté, car « Remettre en ligne » ne le refait pas.
+    deployer = f'cd "$(mktemp -d -p "{m.d}")"; git clone -q "file://{m.d}/github/Murgat-Ingenierie/deployer.git" .; '
+    pause = 'sed -i \'s/"nom": "essai",/&"active": %s,/\' catalogue/essai.json; git commit -qam Pause; git push -q origin HEAD:main'
+    subprocess.run(["bash", "-ec", deployer + pause % "false"], env=m.env_git, check=True, timeout=60)
+    reussi, jouees, _, _ = m.lancer("deployer.yml", commit=commit)
+    verifier("app en pause : rapport", (reussi, jouees[-2:], re.sub(r"\d\d/\d\d/\d{4} à \d\d:\d\d", "DATE", m.rapport(MISE_EN_LIGNE))),
+             (True, ["Publier", "Écrire le rapport"], f"Commit contrôlé : {commit}\n\n# App en pause\n\nCe commit est enregistré, mais l'app était en pause le DATE : elle repart avec lui par « Remettre en ligne », sur sa page du tableau de bord. Rien à corriger."))
     # Un fichier laissé dans le dossier de l'app, et main qui avance pendant la porte : le commit contrôlé part, lui seul.
     m.ecrire({"app/budget.py": "b = 9\n"})
     m.git("commit", "-qam", "Encore")

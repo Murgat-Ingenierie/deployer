@@ -222,9 +222,9 @@ AUTORISEES = [
     "sleep 60 && git fetch --prune origin && git branch -r",
     "sleep 60 && git fetch --prune origin && git log --oneline -1 origin/main && git show "
     "origin/controles/_mise-en-ligne:rapport.md",
-    "git fetch --prune origin && git branch -r && git log -3 --format='%h %ar %s' origin/main && git show "
-    "origin/controles/_mise-en-ligne:rapport.md",
-    "git log --oneline origin/main",
+    "git fetch --prune origin && git status --short && git branch -r && git log --no-merges --format=%s origin/main..",
+    "git log -10 --format='%h %ar %s' origin/main && git show origin/controles/_mise-en-ligne:rapport.md",
+    "git push origin --delete pret/ajout-demandes",
     "git merge origin/pret/ajout-demandes",
     "git push origin --delete controles/ajout-demandes",
     "git merge 0123456789abcdef0123456789abcdef01234567",
