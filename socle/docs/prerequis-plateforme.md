@@ -13,9 +13,12 @@ Le deployer passe ces contrôles deux fois :
    de fusion et la fusionne. Rouge, ou conflit : rien n'est fusionné, un rapport part sur la
    branche `controles/<sujet>` du dépôt privé, et `pret/<sujet>` est retirée dans le même envoi ;
 2. sur le commit fusionné, avant de construire et de lancer l'app (la fusion déclenche la mise en
-   ligne, `deployer.yml`). Au moindre écart, rien ne change en ligne : le rapport est sur
-   `controles/_mise-en-ligne`, qu'une mise en ligne réussie efface, et la personne qui gère l'app
-   est prévenue dans le chat.
+   ligne, `deployer.yml`). Au moindre écart, rien ne change en ligne. L'issue, bonne ou mauvaise, est
+   sur `controles/_mise-en-ligne`, et la personne qui gère l'app est prévenue dans le chat.
+
+Avant les contrôles du point 1, une app dont le socle est plus ancien que celui du deployer, et intact
+(conforme à son propre manifeste), est mise à jour par `scripts/poser_socle.py --mise-a-jour`, dans un
+commit ajouté à `pret/<sujet>` ; le passage suivant la contrôle.
 
 Le Claude de l'app n'a ni compte GitHub ni gh : une clé propre à ce dépôt (30 jours, un
 ordinateur à la fois) lui suffit pour pousser et pour lire les rapports.
@@ -41,8 +44,8 @@ Pour un commit d'app (SHA exact, jamais un nom de branche), le deployer :
    - la stack (`.squelette/stack.toml`) : elle est là (sinon le besoin seul a été envoyé), et c'est
      celle que donnent les réponses de `docs/cadrage.toml`, ou celle déjà en ligne (C03) ;
    - la version (`.squelette/version`) : exactement celle du socle `<socle>` (C02) ; plus ancienne
-     que `VERSION_MINIMALE`, elle est dite retirée ; entre les deux, un dev met l'app à jour
-     (`scripts/poser_socle.py --mise-a-jour`, puis `make verrou` pour une app Python) ;
+     que `VERSION_MINIMALE`, elle est dite retirée ; entre les deux, le deployer met
+     l'app à jour (§1), puis son Claude lance `make verrou` si le rapport le demande (Python) ;
    - aucun dossier `.github/workflows` dans l'app (C05) ;
    - la zone socle de l'app, octet pour octet, contre celle que pose `<socle>` (S03 de
      socle_check, avec un référentiel produit par `<socle>/scripts/referentiel.py`) : un fichier
@@ -103,9 +106,8 @@ le commit contrôlé ; la suite est faite pour le Claude de l'app, qui corrige s
 
 ## 3. Limites voulues
 
-- Une app dont la version n'est pas celle du socle du deployer est rouge jusqu'à sa mise à jour
-  par un dev : à chaque publication du socle (scripts/publier.py), les apps posées montent par
-  `scripts/poser_socle.py --mise-a-jour`. Le deployer ne garde pas plusieurs socles.
+- Le deployer ne garde pas plusieurs socles : il met une app posée au sien au prochain envoi de son
+  Claude (§1). Une app dont le socle a été changé à la main reste rouge jusqu'à ce qu'il soit remis.
 - Les hooks de Claude dans l'app (garde, contrôles après écriture et de fin de tour) aident la
   session à rester dans le cadre ; ils ne garantissent rien. La garantie est cette porte.
 
@@ -121,4 +123,4 @@ le commit contrôlé ; la suite est faite pour le Claude de l'app, qui corrige s
       relie le délai du job à ces budgets.
 - [ ] À chaque publication du socle : `python/uv.lock` et `temoins/python/uv.lock` refaits si une
       épingle change ; `VERSION_MINIMALE` relevée si la publication corrige une
-      faille ; apps posées mises à jour.
+      faille.

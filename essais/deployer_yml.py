@@ -150,8 +150,8 @@ verifier("étapes et conditions", [(n, condition(n)[0]) for n in noms], [
     ("Reconnaître une app du socle", None), ("Chercher des secrets dans le code", None),
     ("Préparer l'app", "env.SOCLE != '1'"), ("Installer Python 3.13 (socle)", "env.SOCLE == '1'"),
     ("Contrôles du socle", "env.SOCLE == '1'"),
-    ("Vérification indépendante", None), ("Écrire le rapport", "failure() && env.SOCLE == '1'"), ("Publier", None),
-    ("Effacer l'ancien rapport", "env.SOCLE == '1'"), ("Attendre la mise en ligne", "env.APP_URL != ''")])
+    ("Vérification indépendante", None), ("Publier", None),
+    ("Attendre la mise en ligne", "env.APP_URL != ''"), ("Écrire le rapport", "always() && env.SOCLE == '1'")])
 porte = condition("Contrôles du socle")[1]
 verifier("porte : aucun secret, script partagé, socle de ce dépôt",
          ("secrets." in porte, "env:" in porte, './controler_socle.sh "$porte" "$DEPOT"' in porte), (False, False, True))

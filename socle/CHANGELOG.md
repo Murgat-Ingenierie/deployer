@@ -5,6 +5,11 @@ Une section par version publiée. Les changements à venir s'écrivent sous « N
 
 ## Non publié
 
+- Mise en ligne suivie jusqu'au bout : l'issue est toujours sur `controles/_mise-en-ligne` (en ligne, refusée,
+  installée mais sans réponse). Le Claude de l'app l'attend et corrige seul, sans jargon, jusqu'à ce que l'app
+  soit en ligne ; il répond à « ça en est où ? » d'après git, et reprend un envoi refusé à la session suivante.
+- Socle changé depuis la pose d'une app : le deployer l'y met à jour lui-même avant ses contrôles, si l'app n'y
+  a rien changé. `poser_socle.py --mise-a-jour` ne remet plus un exemple retiré de l'app.
 - Données écrites dans le code refusées dès l'écriture (S29, Python) : liste ou tableau de plus de 30
   valeurs (code, script, bloc d'un gabarit), gabarit de plus de 10 cellules ou montants écrits en dur, texte
   de plus de 2 000 caractères ou de plus de 30 nombres (CSV, JSON). Un nom de code (champ, type, statut) ne

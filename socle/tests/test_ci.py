@@ -371,7 +371,7 @@ class TestCadrage(unittest.TestCase):
         with unittest.mock.patch.object(cadrage, "VERSION_MINIMALE", "0.2.0"):
             for version, attendu, motif in (
                 ("0.1.9", 1, "retiré"),
-                ("0.2.0", 1, "poser_socle.py --mise-a-jour"),
+                ("0.2.0", 1, "La plateforme met le socle à jour elle-même"),
                 ("0.3.0", 0, ""),
                 ("0.3.1", 1, "plus récent"),
             ):

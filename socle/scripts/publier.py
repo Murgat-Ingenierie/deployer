@@ -10,8 +10,8 @@ Usage :
   « ## Non publié » est rouverte au-dessus.
 Aucun workflow ni aucune référence à une organisation GitHub : les apps n'appellent rien, c'est
 le deployer qui passe les contrôles avec le socle de son propre dépôt (ARCHITECTURE.md §8). Une
-fois la version fusionnée, chaque app posée monte par poser_socle.py --mise-a-jour : le cadrage
-n'admet que la version du socle qui contrôle.
+fois la version fusionnée, le deployer met chaque app posée à jour (poser_socle.py --mise-a-jour) au
+prochain envoi de son Claude : le cadrage n'admet que la version du socle qui contrôle.
 
 Rejouable : relancé avec la même version, après une publication complète ou interrompue, le
 script termine ce qui manque et ne change rien d'autre (code 0, « déjà préparée » si tout y est).
@@ -193,8 +193,8 @@ def principal(arguments: list[str] | None = None) -> int:
     else:
         print(f"Version {options.version} déjà préparée : rien à écrire.")
     print(
-        "Suite : demande de fusion (PR) verte et fusion ; puis chaque app posée monte à "
-        f"{options.version} (scripts/poser_socle.py --mise-a-jour, puis make verrou)."
+        "Suite : demande de fusion (PR) verte et fusion ; puis le deployer met chaque app posée à "
+        f"{options.version} (scripts/poser_socle.py --mise-a-jour) au prochain envoi de son Claude."
     )
     return 0
 

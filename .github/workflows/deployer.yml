@@ -2,7 +2,7 @@
 # Recherche de secrets, verifier.sh construit et essaie l'app, puis sa fiche (dépôt + commit figé) entre au catalogue :
 # la VM construit l'image et publie l'app à sa synchronisation suivante (5 minutes au plus).
 # App du socle (la description de son dépôt le dit) : ses fichiers ne sont pas préparés ; à la place, la porte
-# (controler_socle.sh, socle de ce dépôt) contrôle le commit à publier. En échec, rien n'est publié et la raison va
+# (controler_socle.sh, socle de ce dépôt) contrôle le commit à publier. En échec, rien n'est publié. L'issue va
 # dans son dépôt privé, branche controles/_mise-en-ligne : ce journal est public, rien de l'app n'y paraît.
 name: Déployer une app
 run-name: Déployer ${{ inputs.depot }}
@@ -170,41 +170,6 @@ jobs:
             exit 1
           fi
 
-      - name: Écrire le rapport
-        # App du socle refusée : par la recherche de secrets ou verifier.sh (sortie.txt), par la porte (rapport.md), ou parce
-        # que les contrôles ne sont pas allés au bout (délai, souci de la plateforme), sans rien à corriger dans l'app.
-        if: failure() && env.SOCLE == '1'
-        env:
-          JETON: ${{ secrets.APPS_TOKEN }}
-          ECHEC: ${{ steps.recherche.outcome == 'failure' && 'recherche de secrets' || steps.verification.outcome == 'failure' && 'vérification' || '' }}
-          CODE: ${{ steps.porte.outputs.code }}
-        run: |
-          rapport="$RUNNER_TEMP/rapport.md"
-          commit=$(git --git-dir="$RUNNER_TEMP/app.git" rev-parse HEAD)
-          {
-            echo "# Mise en ligne refusée"
-            echo
-            echo "Ce commit est fusionné, mais pas mis en ligne. Une version déjà en ligne y reste."
-            echo
-            if [ -n "$ECHEC" ] || { [ "$CODE" = 1 ] && [ -s "$rapport" ]; }; then
-              if [ -n "$ECHEC" ]; then
-                echo "En échec : $ECHEC. Fin de sa sortie :"; echo
-                tail -n 100 "$RUNNER_TEMP/sortie.txt" | sed 's/\x1b\[[0-9;]*m//g; s/^/    /' # sans les couleurs
-              else
-                cat "$rapport"
-              fi
-              echo
-              echo "## Quoi faire"
-              echo
-              echo "Corrige chaque point sur une branche à jour, puis renvoie-la : \`git push origin HEAD:pret/<sujet>\`. Contrôles, fusion et mise en ligne repartent tout seuls."
-            else
-              echo "Les contrôles ne sont pas allés au bout (délai, ou souci de la plateforme) : rien n'indique un défaut de l'app, il n'y a rien à y corriger. Un administrateur relance la mise en ligne depuis le tableau de bord."
-            fi
-          } >"$RUNNER_TEMP/a-ecrire.md"
-          [ -z "$ECHEC" ] || echo "::error::En échec : $ECHEC ; rien n'est publié (détail : branche controles/_mise-en-ligne de l'app)"
-          ./ecrire_rapport.sh "$RUNNER_TEMP/app.git" controles/_mise-en-ligne "$commit" "$RUNNER_TEMP/a-ecrire.md" ||
-            echo "::error::Rapport impossible à écrire dans $DEPOT : GitHub injoignable, ou APPS_TOKEN sans « Contents » en écriture"
-
       - name: Publier
         env:
           JETON_APP: ${{ secrets.APPS_TOKEN }}
@@ -304,14 +269,6 @@ jobs:
           [ "$pause" != pause ] ||
             echo "## Version ${commit:0:12} enregistrée. L'app reste en pause : « Remettre en ligne » dans sa page du tableau : https://tableau.$DOMAINE_INTERNE/#/apps/$nom" >>"$GITHUB_STEP_SUMMARY"
 
-      - name: Effacer l'ancien rapport
-        # La porte est passée : la raison d'un refus d'avant ne vaut plus, même si le serveur échoue ensuite.
-        if: env.SOCLE == '1'
-        env:
-          JETON: ${{ secrets.APPS_TOKEN }}
-        run: |
-          ./ecrire_rapport.sh "$RUNNER_TEMP/app.git" controles/_mise-en-ligne || echo "::warning::Ancien rapport pas effacé dans $DEPOT"
-
       - name: Attendre la mise en ligne
         if: env.APP_URL != ''
         env:
@@ -343,6 +300,58 @@ jobs:
             fi
             sleep 20
           done
+          echo "$etat" >"$RUNNER_TEMP/releve.txt" # pour « Écrire le rapport »
           echo "::error::$url : la version $VERSION n'est pas en ligne après 15 minutes ($etat)"
           echo "## $url : la version $VERSION n'est pas en ligne après 15 minutes ($etat) : transmets le lien de cette page à un référent." >>"$GITHUB_STEP_SUMMARY"
           exit 1
+
+      - name: Écrire le rapport
+        # App du socle : son Claude attend ici l'issue de chaque mise en ligne. Il corrige si elle vient de l'app : recherche
+        # de secrets ou verifier.sh (sortie.txt), porte (rapport.md), version installée qui ne répond pas (releve.txt).
+        # Sinon (délai, souci de la plateforme), il n'y a rien à corriger dans l'app.
+        if: always() && env.SOCLE == '1'
+        env:
+          JETON: ${{ secrets.APPS_TOKEN }}
+          ISSUE: ${{ job.status }}
+          ECHEC: ${{ steps.recherche.outcome == 'failure' && 'recherche de secrets' || steps.verification.outcome == 'failure' && 'vérification' || '' }}
+          CODE: ${{ steps.porte.outputs.code }}
+        run: |
+          rapport="$RUNNER_TEMP/rapport.md" releve="$RUNNER_TEMP/releve.txt"
+          commit=$(git --git-dir="$RUNNER_TEMP/app.git" rev-parse HEAD)
+          {
+            if [ "$ISSUE" = success ] && [ -n "${APP_URL:-}" ]; then
+              echo "# En ligne"; echo
+              echo "L'app tourne avec ce commit : $APP_URL"
+            elif [ "$ISSUE" = success ]; then
+              echo "# En ligne à la fin de la pause"; echo
+              echo "Ce commit est enregistré, mais l'app est en pause : elle repartira avec lui par « Remettre en ligne », sur sa page du tableau de bord."
+            elif grep -qs "version en service : $VERSION," "$releve"; then
+              read -r _ _ attendues <"$RUNNER_TEMP/fiche.txt" || true
+              echo "# Mise en ligne échouée : l'app ne répond pas"; echo
+              echo "Ce commit est installé sur le serveur, mais l'app n'y répond pas : elle est hors service. Relevé du serveur : $(cat "$releve")."; echo
+              [ -z "$attendues" ] || { echo "Elle attend des valeurs : ${attendues//,/, }. Si elles manquent dans sa page du tableau de bord (« Clés et réglages »), c'est la cause : dis-le à la personne, il n'y a rien à corriger."; echo; }
+              echo "Elle répondait pendant les contrôles, sur une base vide : cherche ce qui change avec ses vraies données (une migration de ce commit, une colonne devenue obligatoire)."
+              a_corriger=1
+            else
+              echo "# Mise en ligne refusée"; echo
+              echo "Ce commit est fusionné, mais pas mis en ligne. Une version déjà en ligne y reste."; echo
+              if [ -n "$ECHEC" ]; then
+                echo "En échec : $ECHEC. Fin de sa sortie :"; echo
+                tail -n 100 "$RUNNER_TEMP/sortie.txt" | sed 's/\x1b\[[0-9;]*m//g; s/^/    /' # sans les couleurs
+                a_corriger=1
+              elif [ "$CODE" = 1 ] && [ -s "$rapport" ]; then
+                cat "$rapport"
+                a_corriger=1
+              else
+                echo "La mise en ligne n'est pas allée au bout (délai, ou souci de la plateforme) : rien n'indique un défaut de l'app, il n'y a rien à y corriger. Un administrateur la relance depuis le tableau de bord."
+                [ ! -s "$releve" ] || { echo; echo "Relevé du serveur : $(cat "$releve")."; }
+              fi
+            fi
+            if [ -n "${a_corriger:-}" ]; then
+              echo; echo "## Quoi faire"; echo
+              echo "Corrige chaque point sur une branche à jour, puis renvoie-la : \`git push origin HEAD:pret/<sujet>\`. Contrôles, fusion et mise en ligne repartent tout seuls. Un fichier du socle (S03) que tu n'as pas changé : renvoie la branche avec un commit vide, la plateforme met le socle à jour elle-même."
+            fi
+          } >"$RUNNER_TEMP/a-ecrire.md"
+          [ -z "$ECHEC" ] || echo "::error::En échec : $ECHEC ; rien n'est publié (détail : branche controles/_mise-en-ligne de l'app)"
+          ./ecrire_rapport.sh "$RUNNER_TEMP/app.git" controles/_mise-en-ligne "$commit" "$RUNNER_TEMP/a-ecrire.md" ||
+            echo "::error::Rapport impossible à écrire dans $DEPOT : GitHub injoignable, ou APPS_TOKEN sans « Contents » en écriture"

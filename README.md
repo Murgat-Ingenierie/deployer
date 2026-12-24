@@ -220,13 +220,17 @@ changement.
   pour un souci de la plateforme (dépôt illisible, contrôles pas allés au bout, rapport non écrit) :
   `alertes.py` le dit dans support-dev, et `surveiller.py` relance au bout de 45 minutes (10 si une autre
   branche a été fusionnée entre-temps).
+- **Socle changé depuis la pose de l'app** : son Claude n'a pas le droit d'y toucher. La plateforme le remplace
+  donc elle-même (`actualiser_socle.sh`), dans un commit ajouté à `pret/<sujet>`, que le passage suivant
+  contrôle. Seulement si l'app n'y a rien changé : sinon, le rapport dit quoi remettre.
 - **À la mise en ligne** : pas de commit « Préparation pour la plateforme » (le socle fournit déjà
   `Dockerfile`, `deploy.json` et `CLAUDE.md`). À la place, la porte refait les mêmes contrôles sur le commit à
-  publier, puis `verifier.sh` passe comme pour toutes les apps. En échec, rien n'est publié, et la raison va
-  sur `controles/_mise-en-ligne`, effacée à la mise en ligne suivante.
+  publier, puis `verifier.sh` passe comme pour toutes les apps. En échec, rien n'est publié. L'issue va
+  toujours sur `controles/_mise-en-ligne` : en ligne, refusée, ou installée mais sans réponse. Claude l'attend, et
+  corrige seul jusqu'à ce que l'app soit en ligne.
 
 Les contrôles viennent toujours du socle de ce dépôt, jamais de celui de l'app : `controler_socle.sh`
-(seul appel du socle) lance `socle/outillage/cadrage.py --porte --deploy`, puis
+lance `socle/outillage/cadrage.py --porte --deploy`, puis
 `socle/outillage/controler.sh` (cadrage, statique, puis tests et exécution) ; code 1 : l'app est à
 corriger, code 3 : pas allés au bout pour une raison de la plateforme (socle invalide, docker, outils
 de CI). Le code de l'app ne tourne que dans des conteneurs, dans une étape sans secret ; `APPS_TOKEN` n'est
@@ -413,6 +417,7 @@ Actions en écriture).
 - `verifier.sh <dossier>` : construit l'app et la lance avec les contraintes du serveur.
 - `controler_socle.sh <dossier> <dépôt> <rapport.md>` : contrôles du socle sur une app faite
   avec le socle (voir « Apps faites avec le socle ») ; `socle/` : le socle de référence ;
+  `actualiser_socle.sh` : socle d'une app remis à celui de ce dépôt, avant ces contrôles.
   `ecrire_rapport.sh` : leur rapport, dans le dépôt privé de l'app.
 - `catalogue/<app>.json` : une fiche par app publiée.
 - `plateforme/` : ce qui tourne sur la VM (Traefik, oauth2-proxy, script de publication, pare-feu).
