@@ -1,7 +1,7 @@
 {
   "nom": "suivisub",
   "depot": "claude-murgat/suivisub",
-  "commit": "8f371a329c28406b7594a01c1cfbcb6fac45b659",
+  "commit": "7550fd166953994518cf68f60b714c3aa6f94792",
   "voie": "auto",
   "donnees": true,
   "proprietaire": "MurgatAdmin",
@@ -25,5 +25,9 @@
       "description": "route qui liste les factures « Agence de l'eau » ; laisser vide (défaut : /hashtags?nom=Agence%20de%20l'eau)"
     }
   ],
-  "revue_avant": "2027-05-31"
+  "memoire": 512,
+  "base": null,
+  "base_initiale": [],
+  "recharger_base": null,
+  "revue_avant": "2027-06-24"
 }
