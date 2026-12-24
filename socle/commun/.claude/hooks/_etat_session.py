@@ -349,4 +349,5 @@ def principal() -> int:
 
 
 if __name__ == "__main__":
+    sys.stderr.reconfigure(encoding="utf-8")  # sous Windows, Python prendrait cp1252
     sys.exit(principal())

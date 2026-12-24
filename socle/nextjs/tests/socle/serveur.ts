@@ -1,6 +1,7 @@
 // Avant tous les tests : base neuve, données fictives des deux personnes d'essai, puis l'app construite,
 // lancée comme en ligne. Les tests lui parlent en HTTP, à travers tous ses contrôles.
 import { spawn, type ChildProcess } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -36,7 +37,7 @@ export async function globalSetup(): Promise<void> {
     await pret(port)
     await remplir()
   } catch (erreur) {
-    globalTeardown() // sinon l'app resterait en marche derrière un essai raté
+    await globalTeardown() // sinon l'app resterait en marche derrière un essai raté
     throw erreur
   }
 }
@@ -69,7 +70,10 @@ async function remplir(): Promise<void> {
       })
 }
 
-export function globalTeardown(): void {
-  app?.kill()
-  rmSync(dossier, { recursive: true, force: true })
+/** Windows n'efface pas une base encore ouverte : l'app s'arrête d'abord, et ce processus ferme la sienne. */
+export async function globalTeardown(): Promise<void> {
+  if (app?.exitCode === null && app.kill()) await once(app, 'exit')
+  const { fermer } = await import('#socle/base')
+  fermer()
+  rmSync(dossier, { recursive: true, force: true, maxRetries: 10 })
 }

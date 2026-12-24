@@ -25,7 +25,7 @@ Makefile: ;
 SHELL := /bin/sh
 .DEFAULT_GOAL := aide
 
-PYTHON := python3
+PYTHON := python3 -X utf8
 REFERENTIEL := .squelette
 CONFIGS := .squelette/outils/configs
 SOCLE_CHECK := $(PYTHON) -I -B .squelette/outils/socle_check

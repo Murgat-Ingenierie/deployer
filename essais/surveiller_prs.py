@@ -885,7 +885,7 @@ with tempfile.TemporaryDirectory() as d:
     git("push", "-q", "origin", ":pret/budget")
     pousser("controles/budget")
     verifier("rapport : rien avant 30 minutes", (passer(), attendu_jusqu_a(30)), (([], 1, 0), True))
-    verifier("rapport encore là : dit une fois, avec la phrase", (passer(), dits[0][1].endswith("« Lis le rapport de la branche controles/budget et corrige. »"), dits[0][2],
+    verifier("rapport encore là : dit une fois, avec la phrase", (passer(), dits[0][1].endswith("« Ça en est où ? Corrige ce qui bloque. »"), dits[0][2],
              len(dits[0][1]) <= 500, attendu_jusqu_a(120, 10)), (([], 0, 1), True, "essai", True, True))
     pousser("controles/budget")
     verifier("autre rapport : 30 minutes de nouveau, puis dit", (passer(), attendu_jusqu_a(30), passer(publiee=None), dits[0][2]), (([], 1, 0), True, ([], 0, 1), "projet"))

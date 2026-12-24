@@ -18,6 +18,7 @@ d'app de bureau ou mobile. La personne en demande un : propose-lui la version we
    curl -sS --data-binary @"$HOME/.ssh/murgat-{{NOM}}.pub" {{LIEN}}
 
 3. Relie le dossier de l'app (rien de commencé : un dossier neuf {{NOM}}). `git init` ne touche pas à un dépôt existant.
+   Session ouverte sans dossier, ou dans un espace temporaire de l'app Claude : mkdir ~/{{NOM}} && cd ~/{{NOM}}
    Dossier déjà relié par ces étapes (accès redonné) : saute-les. Lance seulement sleep 60 && git fetch --prune origin, 3 fois
    au plus, puis passe à l'étape 4.
 
@@ -39,7 +40,8 @@ d'app de bureau ou mobile. La personne en demande un : propose-lui la version we
    branche que tu vas prendre (une erreur : pas encore choisie, rien à vérifier). Il faut alors sur cet ordinateur python3
    (3.11 ou plus), avec make et uv pour python, node et npm pour nextjs (version de node : « engines » dans package.json, sur
    la même branche). Vérifie-les (--version) et installe maintenant ce qui manque, avec l'accord de la personne : dès l'étape
-   4, le dossier te l'interdit.
+   4, le dossier te l'interdit. Sous Windows, si seul python répond, copie python.exe en python3.exe, à côté ; après une
+   installation, la personne quitte complètement l'app Claude et la rouvre.
 
 4. Dans tous les cas, avant tout envoi, pose le verrou des données : il refuse d'envoyer une base, un Excel, un export…
 
