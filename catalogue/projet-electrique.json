@@ -1,0 +1,14 @@
+{
+  "nom": "projet-electrique",
+  "depot": "claude-murgat/projet-electrique",
+  "commit": "687acd1e327406fed8540d041e641de045439062",
+  "voie": "auto",
+  "donnees": true,
+  "proprietaire": "MurgatAdmin",
+  "variables": [],
+  "memoire": 512,
+  "base": null,
+  "base_initiale": [],
+  "recharger_base": null,
+  "revue_avant": "2027-06-24"
+}
