@@ -8,6 +8,7 @@ Une section par version publiée. Les changements à venir s'écrivent sous « N
 - Mise en ligne suivie jusqu'au bout : l'issue est toujours sur `controles/_mise-en-ligne` (en ligne, refusée,
   pas confirmée par le serveur). Le Claude de l'app l'attend et corrige seul, sans jargon, jusqu'à ce que l'app
   soit en ligne ; il répond à « ça en est où ? » d'après git, et reprend un envoi refusé à la session suivante.
+- La PR d'une app dit ses contrôles réussis, avec le lien de leur passage : GitHub y affiche « Checks 0 ».
 - Socle changé depuis la pose d'une app : le deployer l'y met à jour lui-même avant ses contrôles, si l'app n'y
   a rien changé. `poser_socle.py --mise-a-jour` ne remet plus un exemple retiré de l'app.
 - Sous Windows : les contrôles de la session et `socle_check` écrivent en UTF-8 (leurs accents les faisaient

@@ -49,8 +49,8 @@ FAUX_GH = r'''#!/usr/bin/env python3
 import json, os, sys
 a = [x for x in sys.argv[2:] if x not in ("--silent", "--paginate")]
 s = json.loads(os.environ["GH_SCENARIO"])
-open(os.environ["GH_APPELS"], "a").write(" ".join(a) + "\n")
 ligne = " ".join(a)
+open(os.environ["GH_APPELS"], "a").write(ligne.replace("\n", " ") + "\n")
 if s.get("refus") and s["refus"] in ligne:
     print("gh: Resource not accessible (HTTP 403)", file=sys.stderr); sys.exit(1)
 if a[0].startswith("user/repos?"): print("claude-murgat/mon-app\nclaude-murgat/budget-secret")
@@ -310,8 +310,9 @@ for titre, scenario in (("clé d'un autre type", {"cle": "ssh-rsa AAAA"}), ("dé
     verifier(f"{titre} : aucune clé posée", poser(**scenario)[:2], (1, []))
 
 
-def fusion(branche="pret/budget", depot="claude-murgat/mon-app", **scenario):
-    return creer(etape="Ouvrir la PR et la fusionner", autres={"DEPOT": depot, "BRANCHE": branche, "COMMIT": "a" * 40, "PAUSE": "0"}, **scenario)
+def fusion(branche="pret/budget", depot="claude-murgat/mon-app", controles="", **scenario):
+    return creer(etape="Ouvrir la PR et la fusionner", autres={"DEPOT": depot, "BRANCHE": branche, "COMMIT": "a" * 40, "PAUSE": "0",
+                                                                       "CONTROLES": controles, "GITHUB_REPOSITORY": "Murgat-Ingenierie/deployer"}, **scenario)
 
 
 OUVRE = "repos/claude-murgat/mon-app/pulls -f title=Ajoute le budget -f head=pret/budget -f base=main --jq .number"
@@ -319,6 +320,10 @@ FUSION = lambda n: f"-X PUT repos/claude-murgat/mon-app/pulls/{n}/merge -f merge
 SUPPRIME = "-X DELETE repos/claude-murgat/mon-app/git/refs/heads/pret/budget"
 verifier("branche prête : PR ouverte, fusionnée au commit vu, branche supprimée", fusion()[:2], (0, [OUVRE, FUSION(12), SUPPRIME]))
 verifier("PR déjà ouverte : reprise ; pas encore fusionnable : réessayée", fusion(pr=9, essais=2)[:2], (0, [FUSION(9)] * 3 + [SUPPRIME]))
+code, ecritures, _ = fusion(controles="4321")
+verifier("app du socle : la PR dit ses contrôles, avec leur passage, avant la fusion", (code, len(ecritures), ecritures[1].startswith("-X PATCH repos/claude-murgat/mon-app/pulls/12 -f body=**Contrôles réussis"),
+         "https://github.com/Murgat-Ingenierie/deployer/actions/runs/4321)" in ecritures[1], ecritures[2]), (0, 4, True, True, FUSION(12)))
+verifier("contrôles impossibles à écrire dans la PR : fusionnée quand même", fusion(controles="4321", refus="-X PATCH")[0], 0)
 code, ecritures, sortie = fusion(essais=99)
 verifier("conflit : PR et branche gardées, raison dite", (code, SUPPRIME in ecritures, "git merge origin/main" in sortie), (1, False, True))
 verifier("le journal public ne montre pas le titre", "Ajoute le budget" in fusion()[2] + sortie, False)

@@ -169,4 +169,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          jq .inputs "$GITHUB_EVENT_PATH" | gh workflow run fusionner.yml --repo "$GITHUB_REPOSITORY" --ref main --json
+          jq --arg passage "$GITHUB_RUN_ID" '.inputs + {controles: $passage}' "$GITHUB_EVENT_PATH" | gh workflow run fusionner.yml --repo "$GITHUB_REPOSITORY" --ref main --json

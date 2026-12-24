@@ -280,7 +280,9 @@ if filtre.startswith('"version en service'):
     sys.exit(print(f'version en service : {donnees["version"] or "aucune"}, {donnees["message"]}'))
 if filtre.startswith("(.manquent"):
     sys.exit(print(", ".join(donnees.get("manquent", []))))
-print({".inputs": json.dumps(donnees["inputs"]), ".inputs.branche": donnees["inputs"].get("branche", "null")}[filtre])
+if filtre == ".inputs + {controles: $passage}":
+    sys.exit(print(json.dumps({**donnees["inputs"], "controles": sys.argv[sys.argv.index("--arg") + 2]})))
+print({".inputs.branche": donnees["inputs"].get("branche", "null")}[filtre])
 '''
 # git du runner : le vrai ; FAUX_AVANT_ENVOI est joué juste avant son premier push (le Claude pousse à cet instant).
 # FAUX_RAPPORT_RATE : le premier envoi d'un rapport échoue.
@@ -403,7 +405,7 @@ class Monde:
             ws, temp = tempfile.mkdtemp(dir=d), tempfile.mkdtemp(dir=d)
             subprocess.run(["git", "clone", "-q", "https://github.com/Murgat-Ingenierie/deployer.git", ws], env=self.env_git, check=True, timeout=60)
             commun = {"PATH": f"{d}/bin:/usr/bin:/bin", "HOME": f"{d}/runner-home", "LC_ALL": "C.UTF-8", "GIT_CONFIG_NOSYSTEM": "1", "TMPDIR": temp,
-                      "GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": "Murgat-Ingenierie/deployer", "GITHUB_ACTOR": "moi", "RUNNER_TEMP": temp,
+                      "GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": "Murgat-Ingenierie/deployer", "GITHUB_ACTOR": "moi", "GITHUB_RUN_ID": "4321", "RUNNER_TEMP": temp,
                       "GITHUB_EVENT_PATH": f"{d}/evenement.json", "GITHUB_STEP_SUMMARY": f"{temp}/resume", "GITHUB_ENV": f"{temp}/env",
                       "GITHUB_OUTPUT": f"{temp}/sorties", "FAUX_MONDE": d, "FAUX_SCENARIO": f"{d}/scenario.json", "FAUX_APPELS": f"{d}/appels",
                       **{k: v for k, v in autres.items() if k.startswith("FAUX_")}}
@@ -472,7 +474,7 @@ with monde() as m:
     verifier("vert : contrôlé après fusion de la branche principale, sans les autres branches du dépôt",
              ("nouveau.md" in appels_socle[0]["fichiers"], os.path.basename(appels_socle[0]["args"][3]), len(appels_socle), appels_socle[0]["refs"]),
              (True, "app", 5, ["refs/heads/main", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]))
-    FUSION = [[["fusionner.yml", "--repo", "Murgat-Ingenierie/deployer", "--ref", "main", "--json"], {"depot": APP, "branche": PRET, "commit": commit}, "jeton-du-depot"]]
+    FUSION = [[["fusionner.yml", "--repo", "Murgat-Ingenierie/deployer", "--ref", "main", "--json"], {"depot": APP, "branche": PRET, "commit": commit, "controles": "4321"}, "jeton-du-depot"]]
     verifier("vert : fusionner.yml lancé au commit d'origine, avec le jeton du dépôt", m.lances(), FUSION)
     verifier("vert : rien de repoussé", m.branches(), avant)
     verifier("vert : journal public muet", fuites(journal), [])
