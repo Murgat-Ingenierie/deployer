@@ -214,6 +214,23 @@ class TestPoserSocle(AvecDossier):
         self.assertEqual(fini.returncode, 0, fini.stderr)
         self.assertEqual(readme.read_text(encoding="utf-8"), "# Mon app\n")
 
+    def test_exemple_retire_ne_revient_pas(self) -> None:
+        """Une première pose interrompue (manifeste, écrit en dernier, absent) se termine ; ensuite,
+        un fichier métier que l'app a retiré ne revient pas, mise à jour comprise."""
+        exemples = {"python": "app/pages/accueil.py", "nextjs": "src/metier/depots/demandes.ts"}
+        for stack, exemple in exemples.items():
+            with self.subTest(stack=stack):
+                shutil.rmtree(self.dossier / "app", ignore_errors=True)
+                self.assertEqual(self.poser("--stack", stack).returncode, 0)
+                fichier = self.dossier / "app" / exemple
+                fichier.unlink()
+                for options in ((), ("--mise-a-jour",)):
+                    self.assertEqual(self.poser("--stack", stack, *options).returncode, 0)
+                    self.assertFalse(fichier.exists())
+                (self.dossier / "app/.squelette/manifeste.json").unlink()
+                self.assertEqual(self.poser("--stack", stack).returncode, 0)
+                self.assertTrue(fichier.is_file())
+
     def test_zone_socle_modifiee_exige_la_mise_a_jour(self) -> None:
         self.assertEqual(self.poser("--stack", "python").returncode, 0)
         dockerfile = self.dossier / "app/Dockerfile"
