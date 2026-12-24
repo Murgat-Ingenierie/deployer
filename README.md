@@ -235,7 +235,8 @@ dans la même tâche que ce code. Les journaux de ces passages sont publics : il
 le nom des contrôles en échec. Le détail (chemins, extraits de code) ne va que dans le rapport. Essais :
 `python3 -I essais/controler_socle.py`. CI du socle sur toute PR qui touche `socle/` ou
 `controler_socle.sh` : [CI du socle](.github/workflows/socle-ci.yml) (tests, pièges et mutants en 8 tranches,
-et le témoin contrôlé par `controler_socle.sh` comme une app).
+et le témoin contrôlé par `controler_socle.sh` comme une app). Les personnes travaillent sous Windows :
+[Poste Windows](.github/workflows/poste.yml) y rejoue les contrôles de la session et `npm run verifier`.
 
 ## Connexion Keycloak dans une app
 

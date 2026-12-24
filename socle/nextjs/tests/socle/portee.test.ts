@@ -12,7 +12,7 @@ import { moi } from './personnes.ts'
 
 const dossier = mkdtempSync(join(tmpdir(), 'portee-'))
 process.env.DATA_DIR = dossier // lu par #socle/base, donc importé après
-const { ecriture, Interdit, lecture, TropDeLignes } = await import('#socle/base')
+const { ecriture, fermer, Interdit, lecture, TropDeLignes } = await import('#socle/base')
 const { FICHIER_BASE } = await import('#socle/reglages')
 const SOCLE = 'id TEXT PRIMARY KEY, creeLe INTEGER NOT NULL, modifieLe INTEGER NOT NULL'
 const vraie = new DatabaseSync(FICHIER_BASE)
@@ -22,6 +22,7 @@ vraie.exec(`PRAGMA journal_mode = WAL;
   CREATE TABLE t_commune (${SOCLE}, creePar TEXT NOT NULL, titre TEXT)`)
 after(() => {
   vraie.close()
+  fermer()
   rmSync(dossier, { recursive: true, force: true })
 })
 

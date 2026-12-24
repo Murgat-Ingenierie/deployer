@@ -227,8 +227,8 @@ class Commande(unittest.TestCase):
         """Cinq « non » : ni make ni uv demandés, et la porte admet l'app posée."""
         self.repondre(**NON)
         self.refuse("cet ordinateur : node, npm.", outils=("make", "uv"))
-        for node in ("v24.24.0", "v26.14.9", "v27.0.0"):
-            self.refuse(f"cet ordinateur : node >=26.15.0 <27 (ici {node}).", node=node)
+        for node in ("v24.24.0", "v26.11.9", "v27.0.0"):
+            self.refuse(f"cet ordinateur : node >=26.12.0 <27 (ici {node}).", node=node)
         fini = self.lancer(outils=("node", "npm"))
         self.assertEqual((fini.returncode, fini.stderr), (0, ""))
         self.assertIn("« Ton app sera faite en Next.js : elle est simple", fini.stdout)

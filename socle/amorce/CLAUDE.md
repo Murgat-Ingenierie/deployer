@@ -20,8 +20,10 @@ nom de langage ni d'outil informatique.
    ligne.
 4. **Accord.** Résume le besoin et les cinq réponses en quelques lignes, et attends son accord. Puis :
    `git add docs && git commit -m "Besoin" && git push -u origin <ta branche>` (rien ne part en ligne).
-5. **Code de départ.** Il faut `python3`, 3.11 ou plus : installe-le s'il manque, avec son accord. Lance, à la
-   racine de ce dossier :
+5. **Code de départ.** `python3 --version` doit afficher 3.11 ou plus : installe-le s'il manque, avec son
+   accord. Sous Windows, il ne répond souvent qu'à `python` ; ajoute-lui l'autre nom, que l'app utilise :
+   `python -c "import pathlib, shutil, sys; e = pathlib.Path(sys.executable); shutil.copy(e, e.with_name('python3.exe'))"`.
+   Puis lance, à la racine de ce dossier :
 
    ```
    d=$(mktemp -d) && git clone -q --depth 1 -c core.autocrlf=false https://github.com/Murgat-Ingenierie/deployer.git "$d" && python3 -I -B -X utf8 "$d/socle/scripts/choisir.py" --app . --nom {{NOM}}; rm -rf "$d"
@@ -33,6 +35,8 @@ nom de langage ni d'outil informatique.
 6. **Suite.** `git add -A && git commit -m "Code de départ" && git push -u origin <ta branche>`. Ne code pas
    dans cette session : les règles de l'app ne se chargent qu'au démarrage. Donne à la personne le chemin
    du dossier ; elle y ouvre une nouvelle session Claude Code et écrit « Lis docs/besoin.md et continue ».
+   Tu as installé un outil : elle quitte d'abord l'app Claude complètement (sous Windows, aussi par son
+   icône près de l'horloge) et la rouvre, sinon la nouvelle session ne le trouverait pas.
 
 Rien ne se met en ligne avant le code de départ : pas de branche `pret/…` d'ici là.
 

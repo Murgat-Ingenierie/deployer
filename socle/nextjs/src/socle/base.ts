@@ -118,7 +118,11 @@ const connexions = new Map<string, Connexion>()
 /** Une connexion par mode et par jeu de tables ouvertes : quelques-unes au plus, partagées entre personnes. */
 function connexion(moi: Moi, mode: 'lecture' | 'ecriture'): Connexion {
   const a = (roles: readonly Role[] = []) => moi.admin || roles.some((r) => moi.roles.has(r))
-  tables ??= lireTables(new DatabaseSync(FICHIER_BASE, { readOnly: true }))
+  if (!tables) {
+    const sqlite = new DatabaseSync(FICHIER_BASE, { readOnly: true })
+    tables = lireTables(sqlite)
+    sqlite.close()
+  }
   const ouvertes = tables.map((t) => a((t.personne === 'creePar' ? ACCES.ecrireCommun : ACCES.voirTout)[t.nom]))
   const cle = mode + ouvertes.join()
   let trouvee = connexions.get(cle)
@@ -134,6 +138,12 @@ function connexion(moi: Moi, mode: 'lecture' | 'ecriture'): Connexion {
     connexions.set(cle, trouvee)
   }
   return trouvee
+}
+
+/** Pour les essais : Windows n'efface pas une base encore ouverte. */
+export function fermer(): void {
+  for (const { sqlite } of connexions.values()) sqlite.close()
+  connexions.clear()
 }
 
 const dialecte = new SQLiteSyncDialect()
