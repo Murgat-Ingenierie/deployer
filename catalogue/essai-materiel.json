@@ -1,0 +1,14 @@
+{
+  "nom": "essai-materiel",
+  "depot": "claude-murgat/essai-materiel",
+  "commit": "3639b607667fc2c9d84e3bed76bbd5d0c9b284c2",
+  "voie": "auto",
+  "donnees": true,
+  "proprietaire": "MurgatAdmin",
+  "variables": [],
+  "memoire": 512,
+  "base": "sqlite:app.db",
+  "base_initiale": [],
+  "recharger_base": null,
+  "revue_avant": "2027-06-24"
+}
