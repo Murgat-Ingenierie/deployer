@@ -10,7 +10,8 @@ Usage :
 Version (C02) : une app annonce la version du socle posée chez elle ; elle doit être celle du
 socle qui contrôle. Une version antérieure à VERSION_MINIMALE est dite retirée (correctif de
 sécurité) ; toute autre version différente demande la mise à jour du socle de l'app
-(scripts/poser_socle.py --mise-a-jour), faite par un dev.
+(scripts/poser_socle.py --mise-a-jour), que le deployer fait avant ces contrôles, si l'app n'y a rien
+changé.
 
 Technique (C03) : une app sans .squelette/ n'a pas encore son code de départ. À la porte, celui qui
 est posé doit être celui que donnent les réponses de docs/cadrage.toml, par la règle de
@@ -226,7 +227,7 @@ def en_tuple(version: str) -> tuple[int, int, int]:
 
 def lire_version(app: Path, version_socle: str) -> tuple[str | None, list[Constat]]:
     relatif = ".squelette/version"
-    phrase = "L'app n'est pas à la version du socle attendue ; un dev met le socle à jour."
+    phrase = "L'app n'est pas à la version du socle attendue ; la plateforme le met à jour."
 
     def refus(message: str) -> tuple[None, list[Constat]]:
         return None, [Constat("C02", "bloquant", relatif, 1, message, phrase)]
@@ -238,8 +239,8 @@ def lire_version(app: Path, version_socle: str) -> tuple[str | None, list[Consta
     if not MOTIF_VERSION.fullmatch(version):
         return refus(f"{relatif} : version « {nettoyer(version)} » mal formée (attendu X.Y.Z).")
     mise_a_jour = (
-        "Un dev met le socle de l'app à jour (scripts/poser_socle.py --mise-a-jour, puis ce qu'il "
-        "dit de faire)."
+        "La plateforme met le socle à jour elle-même, sauf s'il a été changé dans l'app : remets "
+        "chaque fichier du socle changé, puis renvoie la branche (un commit vide suffit)."
     )
     if en_tuple(version) < en_tuple(VERSION_MINIMALE):
         return refus(
@@ -269,8 +270,8 @@ def verifier_workflows(app: Path, stack: str | None) -> list[Constat]:
     message = (
         f"{DOSSIER_WORKFLOWS}/ présent : une app ne lance aucun workflow GitHub, ses contrôles "
         "tournent chez le deployer. .github/ est dans la zone socle : retire chaque "
-        f"fichier{moyen} ; s'il vient d'un ancien socle, un dev met l'app à jour "
-        "(scripts/poser_socle.py --mise-a-jour)."
+        f"fichier{moyen} ; s'il vient d'un ancien socle, la plateforme "
+        "met l'app à jour quand tu renvoies la branche."
     )
     phrase = (
         "L'app contient un fichier qui lancerait des programmes chez GitHub ; Claude le retire."

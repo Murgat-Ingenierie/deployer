@@ -21,6 +21,10 @@ on:
         description: "Son dernier commit, vu par la plateforme : SHA complet (40 caractères)"
         required: true
         type: string
+      controles:
+        description: "App du socle : numéro du passage de « Contrôler » qui l'a trouvée verte, dit dans la PR"
+        required: false
+        type: string
 
 permissions: {}
 
@@ -37,6 +41,7 @@ jobs:
       DEPOT: ${{ inputs.depot }}
       BRANCHE: ${{ inputs.branche }}
       COMMIT: ${{ inputs.commit }}
+      CONTROLES: ${{ inputs.controles }}
     steps:
       - name: Ouvrir la PR et la fusionner
         env:
@@ -54,6 +59,17 @@ jobs:
               refuser "Changements de $DEPOT illisibles : $droit"
             pr=$(gh api "repos/$DEPOT/pulls" -f title="${titre:-$BRANCHE}" -f head="$BRANCHE" -f base="$principale" --jq .number) ||
               refuser "PR impossible à ouvrir : la branche n'apporte rien de plus que $principale, ou $droit"
+          fi
+          if [[ "$CONTROLES" =~ ^[0-9]{1,20}$ ]]; then # sinon la PR semble n'avoir été testée par personne
+            gh api -X PATCH "repos/$DEPOT/pulls/$pr" --silent -f body="**Contrôles réussis avant cette fusion** : [voir le passage](https://github.com/$GITHUB_REPOSITORY/actions/runs/$CONTROLES)
+
+          - aucun secret dans le code, règles du code respectées, code de départ intact
+          - tests imposés et tests de l'app, avec la part du code qu'ils essaient
+          - migrations de la base
+          - app construite, lancée et essayée comme en ligne
+
+          Ils tournent dans le dépôt de la plateforme, où l'app ne peut pas les changer : GitHub affiche donc « Checks 0 » ici. Ils sont refaits avant la mise en ligne." ||
+              echo "::warning::Contrôles pas écrits dans la PR #$pr de $DEPOT"
           fi
           # GitHub calcule encore si la PR se fusionne, ou une autre vient de passer : quelques essais.
           for essai in 1 2 3 4 5 6; do

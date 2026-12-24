@@ -5,6 +5,8 @@
 # - Vert : l'ancien rapport est effacé, et fusionner.yml ouvre la PR et la fusionne, au commit reçu.
 # - Rouge, ou conflit : un rapport part sur controles/<sujet>, dans le dépôt privé, et pret/<sujet> est retirée
 #   (ecrire_rapport.sh). Le passage réussit : une app à corriger n'est pas une panne.
+# - Socle de l'app plus ancien que celui de ce dépôt, et intact : la plateforme le met à jour dans un commit ajouté à
+#   pret/<sujet>, et surveiller.py lance un nouveau passage, à ce commit.
 # - Panne de la plateforme (dépôt illisible, délai, code 3) : le passage échoue (alertes.py le dit dans support-dev),
 #   rien n'est écrit, pret/<sujet> reste, et surveiller.py relance.
 # - pret/<sujet> repoussée entre-temps : on s'arrête là, son nouveau commit a son propre passage.
@@ -98,6 +100,11 @@ jobs:
           app="$RUNNER_TEMP/app" rapport="$RUNNER_TEMP/rapport.md" code=0
           principale=$(git -C "$app" symbolic-ref --short refs/remotes/origin/HEAD)
           if git -C "$app" -c user.name=plateforme -c user.email=plateforme@exemple.invalid merge -q --no-edit "$principale" >"$RUNNER_TEMP/fusion.txt" 2>&1; then
+            if ./actualiser_socle.sh "$app" "$DEPOT" "$COMMIT" >"$RUNNER_TEMP/socle.txt"; then
+              echo "verdict=socle" >>"$GITHUB_OUTPUT"
+              echo "## Socle de l'app mis à jour : contrôles au prochain passage" >>"$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
             ./controler_socle.sh "$app" "$DEPOT" "$rapport" | tee "$RUNNER_TEMP/controles.txt" || code=$?
           else
             code=1
@@ -118,7 +125,8 @@ jobs:
           JETON: ${{ secrets.APPS_TOKEN }}
           VERDICT: ${{ steps.controles.outputs.verdict }}
         run: |
-          branche=$(jq -r .inputs.branche "$GITHUB_EVENT_PATH") rapport="" code=0
+          branche=$(jq -r .inputs.branche "$GITHUB_EVENT_PATH") rapport="" suivant="" code=0
+          [ "$VERDICT" != socle ] || suivant=$(git -C "$RUNNER_TEMP/app" rev-parse HEAD)
           if [ "$VERDICT" = rouge ]; then
             rapport="$RUNNER_TEMP/a-ecrire.md"
             principale=$(git -C "$RUNNER_TEMP/app" symbolic-ref --short refs/remotes/origin/HEAD)
@@ -127,18 +135,22 @@ jobs:
               echo
               echo "Rien n'est fusionné ni mis en ligne. La branche \`$branche\` a été retirée : elle attend la correction."
               echo
+              if [ -s "$RUNNER_TEMP/socle.txt" ]; then
+                echo "**À régler d'abord** : la plateforme n'a pas pu mettre le socle de l'app à jour. Tant que c'est le cas, des fichiers du socle peuvent être dits différents (S03) sans que tu y sois pour rien : n'y touche pas."; echo
+                sed 's/^/    /' "$RUNNER_TEMP/socle.txt"; echo
+              fi
               cat "$RUNNER_TEMP/rapport.md"
               echo
               echo "## Quoi faire"
               echo
-              echo "1. Reprends la branche principale : \`git fetch origin\`, puis \`git merge $principale\` (règle les conflits s'il y en a)."
+              echo "1. Reprends la version contrôlée, où la plateforme a pu mettre le socle à jour, et la branche principale : \`git fetch origin\`, \`git merge $COMMIT\`, puis \`git merge $principale\` (règle les conflits s'il y en a)."
               echo "2. Corrige chaque point ci-dessus dans l'app. « make verifier » (« npm run verifier » pour une app Next.js) en montre la plupart sur ton poste."
               echo "3. Enregistre (un commit vide s'il n'y a rien à changer), puis \`git push origin HEAD:$branche\` : les contrôles repartent, et la fusion suit s'ils sont verts."
               echo
               echo "Hors du cadre du socle (paquet, réseau, secret, fichier du socle) : un administrateur."
             } >"$rapport"
           fi
-          ./ecrire_rapport.sh "$RUNNER_TEMP/app/.git" "controles/${branche#pret/}" "$COMMIT" "$rapport" "$branche" || code=$?
+          ./ecrire_rapport.sh "$RUNNER_TEMP/app/.git" "controles/${branche#pret/}" "$COMMIT" "$rapport" "$branche" "$suivant" || code=$?
           case "$code" in
             0) echo "suite=$VERDICT" >>"$GITHUB_OUTPUT" ;;
             3) echo "## La branche a changé pendant les contrôles : rien n'est écrit ni fusionné, son nouveau commit a son propre passage" >>"$GITHUB_STEP_SUMMARY" ;;
@@ -157,4 +169,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          jq .inputs "$GITHUB_EVENT_PATH" | gh workflow run fusionner.yml --repo "$GITHUB_REPOSITORY" --ref main --json
+          jq --arg passage "$GITHUB_RUN_ID" '.inputs + {controles: $passage}' "$GITHUB_EVENT_PATH" | gh workflow run fusionner.yml --repo "$GITHUB_REPOSITORY" --ref main --json

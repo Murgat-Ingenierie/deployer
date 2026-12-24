@@ -165,9 +165,11 @@ sans elle.
 
 Rien de technique. Elle parle à Claude ; Claude ne lui demande jamais de taper une commande.
 Quand elle dit que c'est prêt, Claude pousse sa branche sous `pret/<sujet>`, attend les contrôles
-de la plateforme, corrige jusqu'à la fusion, et lui dit que l'app sera en ligne dans 10 à 20
-minutes (skill `mettre-en-ligne`). Quand l'accès de 30 jours est fini, Claude lui demande de
-cliquer « Redonner accès » dans le tableau de bord et de lui coller la ligne affichée.
+de la plateforme, corrige seul jusqu'à ce que l'app soit en ligne, 10 à 20 minutes après la
+fusion, et le lui dit (skill `mettre-en-ligne`). « Ça en est où ? » : il répond en une phrase, d'après
+git, même dans une nouvelle session, où il reprend seul un envoi refusé. Quand l'accès de 30 jours est
+fini, Claude lui demande de cliquer « Redonner accès » dans le tableau de bord et de lui coller la
+ligne affichée.
 
 Un fichier du socle abîmé se remet par `make remettre fichier=<chemin>`, lancé par Claude : la
 commande ne remet que la version dont l'empreinte est celle du manifeste du socle, prise dans

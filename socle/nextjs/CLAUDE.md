@@ -79,7 +79,8 @@ Les formes exactes sont dans `.claude/rules/`.
   `ESSAI_EMAIL=<adresse> npm run essayer`.
 
 Nouvel écran, nouvelle table : skill `ajouter-une-page`. La personne dit que c'est prêt, et pas avant :
-skill `mettre-en-ligne` ; jamais de push sur `main`, jamais forcé.
+skill `mettre-en-ligne` ; jamais de push sur `main`, jamais forcé. « Ça en est où ? », et au début de chaque
+session (un envoi refusé attend peut-être ta correction) : la même skill, « Ça en est où ? ».
 
 ## Avant de dire « c'est fini »
 

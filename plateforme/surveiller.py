@@ -329,7 +329,7 @@ def suivre_lancement(fiche, jeton_actions, apps):
         # l'ancien conteneur qu'une fois la nouvelle image construite et sa base lancée.
         if not publiee and premiere:  # pas encore d'app, donc pas de page : la liste des déploiements dit la raison
             texte = (f"La première mise en ligne de {nom} a échoué. Il suffit de dire à Claude, dans la conversation où l'app est faite : "
-                     "« La mise en ligne a échoué, regarde pourquoi et corrige par une PR. » La fusion de cette PR la relance.")
+                     "« La mise en ligne a échoué, regarde pourquoi et corrige. » Elle repart ensuite toute seule.")
             lien = lien_tableau(nom, "deployer")
         elif not publiee:
             texte = (f"La mise en ligne automatique de {nom} a échoué : l'ancienne version reste en ligne. "
@@ -491,7 +491,8 @@ def fusionner(fiche, jeton, jeton_actions, apps):
                 print(f"{nom} : fusion de {branche} refusée par GitHub ({code or 'injoignable'}), réessayée au passage suivant", flush=True)
         elif not note.get("prevenu"):
             gestionnaire = (apps.get(nom) or {}).get("gestionnaire")
-            phrase = (f"Lis le rapport de la branche {branche} et corrige." if rapport else
+            phrase = ("Ça en est où ? Corrige ce qui bloque." if rapport else
+                      f"L'envoi {branche.removeprefix('pret/')} est bloqué : renvoie-le." if permis and note["socle"] else
                       f"La branche {branche} n'a pas été fusionnée : mets-la à jour avec main (ajoute un commit vide s'il n'y a rien à reprendre) et renvoie-la."
                       if permis else f"Le nom de la branche {branche} est refusé : renvoie-la sous un nom sans accent ni signe spécial, et supprime l'ancienne.")
             envois = note.get("envois", 0) + 1

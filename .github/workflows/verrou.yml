@@ -1,5 +1,5 @@
 # Essaie le verrou des données (plateforme/pre-push) là où il sert : l'ordinateur des personnes, sous Windows
-# (Git Bash) ou macOS. Lancé quand une branche change le verrou, son essai ou les consignes que l'essai relit.
+# (Git Bash). Lancé quand une branche change le verrou, son essai ou les consignes que l'essai relit.
 name: Verrou des données
 
 on:
@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        systeme: [windows-latest, macos-latest, ubuntu-latest]
+        systeme: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.systeme }}
     timeout-minutes: 15
     steps:

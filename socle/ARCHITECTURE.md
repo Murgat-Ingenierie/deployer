@@ -154,10 +154,10 @@ jamais ces copies** : ils prennent tout dans le socle du deployer.
   `git push origin HEAD:pret/<sujet>`. Pour une app du socle, le deployer contrôle avant de
   fusionner (« socle / contrôles ») : vert, il fusionne dans `main` ; rouge, rien n'est fusionné
   et le rapport est sur la branche `controles/<sujet>`. Il contrôle encore le commit fusionné
-  avant de construire ; l'app est en ligne 10 à 20 minutes après la fusion, et la personne qui
-  gère l'app est prévenue dans le chat. Claude n'a ni compte GitHub ni gh, seulement la clé de ce
-  dépôt. App « du socle » : description du dépôt GitHub `Projet créé depuis le tableau de bord
-  (socle)` ; toute autre app garde son chemin actuel.
+  avant de construire ; l'app est en ligne 10 à 20 minutes après la fusion, l'issue est sur
+  `controles/_mise-en-ligne`, et la personne qui gère l'app est prévenue dans le chat. Claude n'a
+  ni compte GitHub ni gh, seulement la clé de ce dépôt. App « du socle » : description du dépôt
+  GitHub `Projet créé depuis le tableau de bord (socle)` ; toute autre app garde son chemin actuel.
 - `Dockerfile` à la racine ; `USER` numérique non nul (10001:10001) ; écoute HTTP sur 8080
   (`PORT`) ; `GET /healthz` répond 200 quand l'app est prête ; système de fichiers en lecture
   seule sauf `/tmp` (64 Mo) et `/data` ; aucune capacité ; 1 CPU ; 512 Mo ; pas de serveur de
@@ -1576,9 +1576,13 @@ qui tourne ni avec quelle configuration (docs/prerequis-plateforme.md).
   fusionnée avec la branche principale chez le deployer seulement. Vert : le deployer fusionne.
   Rouge ou conflit : il écrit un rapport (§8.4) sur `controles/<sujet>` et retire `pret/<sujet>`,
   dans un seul envoi. Le Claude de l'app le lit, corrige et repousse (skill `mettre-en-ligne`).
+  Avant ces contrôles, un socle plus ancien que celui du deployer, et intact dans l'app (S03 contre
+  son propre manifeste), est mis à jour par `poser_socle.py --mise-a-jour`, dans un commit ajouté à
+  `pret/<sujet>` ; le passage suivant le contrôle.
 - Sur le commit fusionné, avant de construire et de lancer l'app : la fusion déclenche la mise
-  en ligne, que ces contrôles peuvent encore arrêter (rien ne change en ligne ; rapport sur
-  `controles/_mise-en-ligne`, et la personne qui gère l'app est prévenue).
+  en ligne, que ces contrôles peuvent encore arrêter (rien ne change en ligne). L'issue, bonne ou
+  mauvaise, est sur `controles/_mise-en-ligne` : le Claude de l'app l'attend, et corrige jusqu'à ce que
+  l'app soit en ligne. La personne qui gère l'app est prévenue.
 - Une app qui n'est pas du socle (§4) garde son chemin actuel, sans ces contrôles.
 
 ### 8.2 Quoi : la porte, puis `outillage/controler.sh`
@@ -1775,7 +1779,8 @@ Scripts du dépôt : bibliothèque standard de Python 3.13 seulement (plus socle
   dossier temporaire : ce que la CI attend est exactement ce que la pose écrit.
 - `scripts/poser_socle.py --stack STACK --app DIR --nom NOM [--mise-a-jour]` : copie la
   zone socle, `.squelette/outils/` (socle_check + configs), le manifeste et la version ; pose les
-  fichiers métier initiaux s'ils manquent (`nom` dans `deploy.json` et `pyproject.toml` créés).
+  fichiers métier initiaux s'ils manquent (`nom` dans `deploy.json` et `pyproject.toml` créés), à la
+  première pose seulement : un exemple retiré depuis ne revient pas.
   Une app dont la zone socle diffère n'est remplacée qu'avec `--mise-a-jour`, qui réécrit aussi
   les seules épingles du socle dans `pyproject.toml` (`requires-python`, `[socle]`, groupe
   `tests`). Un paquet que l'ancien socle imposait (`[socle]`, lu dans la copie
@@ -1940,8 +1945,8 @@ Scripts du dépôt : bibliothèque standard de Python 3.13 seulement (plus socle
   socle_check, et date la section « Non publié » du CHANGELOG. La version demandée et `VERSION`
   suivent le motif de `cadrage.py` : X.Y.Z, sans zéro de tête ni espace (`00.3.0` est refusée
   ici plutôt qu'au contrôle de chaque app). Aucune référence à une organisation ni à un
-  workflow : le deployer contrôle avec le socle de son dépôt, et chaque app posée monte ensuite
-  par `poser_socle.py --mise-a-jour` (le cadrage n'admet que la version du socle qui contrôle).
+  workflow : le deployer contrôle avec le socle de son dépôt, et y met chaque app posée au prochain
+  envoi de son Claude (§8.1 ; le cadrage n'admet que la version du socle qui contrôle).
   Rejouable : relancé avec la même version après une publication complète ou interrompue, il
   termine ce qui manque (« déjà préparée »). Une version déjà datée n'accepte plus de
   changement : il faut une version postérieure. Refuse tant que `temoins/python/uv.lock` manque
@@ -2027,8 +2032,8 @@ d'atteinte : `docs/sessions-claude.md`.
   ajouté dans `app/acces.py`, sauf le 403 d'une écriture d'objet commun, qui se règle par
   `ecrire_commun` dans le dépôt ;
   mise en ligne quand la personne dit que c'est prêt (`git push origin HEAD:pret/<sujet>`, puis
-  rapport de `controles/<sujet>` lu et corrigé jusqu'à la fusion) ; accès de 30 jours fini : la
-  phrase à dire, et la ligne à suivre ; aucune commande à faire
+  rapport de `controles/<sujet>` lu et corrigé, jusqu'à ce que l'app soit en ligne) ; accès de
+  30 jours fini : la phrase à dire, et la ligne à suivre ; aucune commande à faire
   taper à la personne, et rien de poussé tant que `.git` est signalé abîmé ; options de git
   collées, pas de `curl` ; une
   écriture de `make page` interrompue (message, ou dossier `.page-en-cours/`) se termine en
@@ -2435,9 +2440,10 @@ CHECK dans une migration, `usefixtures`, cellules Excel. Restent les impasses du
   porte `variables_reservees.toml` et les codes B.. de la boîte noire n'ont tourné que dans leur
   équivalent local (`--local`, et la boîte noire contre uvicorn). La CI du socle n'a jamais
   tourné sur GitHub, et le workflow du deployer qui lance ces contrôles n'existe pas encore.
-- **Une seule version admise.** Le deployer contrôle avec un seul socle : une app dont
-  `.squelette/version` diffère est rouge (C02) jusqu'à sa mise à jour par un dev
-  (`poser_socle.py --mise-a-jour`). À chaque publication, toutes les apps posées sont à monter.
+- **Une seule version admise.** Le deployer contrôle avec un seul socle, et y met lui-même une app
+  posée au prochain envoi de son Claude (§8.1). « Redéployer », dans le tableau, une version posée avec
+  un socle plus ancien est refusé (S03) : il faut un envoi. *Exprès.* Un manifeste d'app réécrit pour
+  cacher un changement ne trompe que cette mise à jour, qui remet alors le socle du deployer.
 - **Plus de dependabot.** Retiré avec les workflows d'app : ses PR n'auraient personne pour les
   fusionner, et les paquets de l'app suivent les épingles du socle (S24). Les failles des
   dépendances ne sont donc signalées par rien tant qu'osv-scanner n'est pas là (§12) ; une

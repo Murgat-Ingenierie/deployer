@@ -69,7 +69,8 @@ def lancer() -> int:
         )
     armer_le_delai()
     sys.dont_write_bytecode = True
-    sys.stdin.reconfigure(encoding="utf-8")  # sous Windows, Python lirait en cp1252
+    for flux in (sys.stdin, sys.stdout, sys.stderr):  # sous Windows, Python prendrait cp1252
+        flux.reconfigure(encoding="utf-8")
     texte = sys.stdin.read()
     return int(charger_les_regles().principal(texte))
 

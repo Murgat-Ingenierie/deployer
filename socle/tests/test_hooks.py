@@ -220,6 +220,14 @@ AUTORISEES = [
     "git show origin/controles/ajout-demandes:rapport.md",
     "git show origin/controles/_mise-en-ligne:rapport.md",
     "sleep 60 && git fetch --prune origin && git branch -r",
+    "sleep 60 && git fetch --prune origin && git log --oneline -1 origin/main && git show "
+    "origin/controles/_mise-en-ligne:rapport.md",
+    "git fetch --prune origin && git status --short && git branch -r && git log --no-merges --format=%s origin/main..",
+    "git log -10 --format='%h %ar %s' origin/main && git show origin/controles/_mise-en-ligne:rapport.md",
+    "git push origin --delete pret/ajout-demandes",
+    "git merge origin/pret/ajout-demandes",
+    "git push origin --delete controles/ajout-demandes",
+    "git merge 0123456789abcdef0123456789abcdef01234567",
     "git commit --allow-empty -m 'Relance des contrôles'",
     "git config --get user.name",
     "git stash && git stash pop",
@@ -1748,15 +1756,27 @@ class Lanceurs(unittest.TestCase):
             with self.subTest(lanceur=str(lanceur.relative_to(RACINE))):
                 ast.parse(lanceur.read_text(encoding="utf-8"), feature_version=(3, 6))
 
-    def test_entree_lue_en_utf8(self) -> None:
+    def test_entree_et_sorties_en_utf8(self) -> None:
         """Sous Windows, Python ouvre l'entrée en cp1252 : un guillemet courbe fermant (octet 9D)
-        faisait tomber la garde, et l'action passait sans contrôle."""
+        faisait tomber la garde, et l'action passait sans contrôle. Ses sorties aussi : le constat de
+        socle_check, lu en UTF-8, faisait tomber la garde et les autres contrôles."""
         dossier = tempfile.TemporaryDirectory(prefix="hooks-")
         self.addCleanup(dossier.cleanup)
         app = monter_app(Path(dossier.name))
         lancer = ("import io, runpy, sys\n"
-                  "sys.stdin = io.TextIOWrapper(sys.stdin.buffer, encoding='cp1252')\n"
-                  "runpy.run_path(sys.argv[1], run_name='__main__')\n")
+                  "for nom in ('stdin', 'stdout', 'stderr'):\n"
+                  "    flux = io.TextIOWrapper(getattr(sys, nom).buffer, encoding='cp1252')\n"
+                  "    setattr(sys, nom, flux)\n"
+                  "del sys.argv[0]\n"
+                  "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+        (app / "app/services/utils.py").write_text("", encoding="utf-8")
+        commande = ["verifier", "--referentiel", ".squelette", "--app", ".", "--regles", "S02"]
+        resultat = subprocess.run(
+            [sys.executable, "-I", "-B", "-S", "-c", lancer,
+             str(app / ".squelette/outils/socle_check"), *commande],
+            cwd=app, capture_output=True, timeout=300, env=ENVIRONNEMENT, check=False)
+        self.assertIn("« utils.py » refusé", resultat.stdout.decode("utf-8"))
+        (app / "app/services/utils.py").unlink()
         for chemin, code in (("Makefile", 2), ("docs/notes.md", 0)):
             entree = {"tool_name": "Write", "cwd": str(app), "hook_event_name": "PreToolUse",
                       "tool_input": {"file_path": str(app / chemin), "content": "Dit “oui”.\n"}}
@@ -1767,7 +1787,7 @@ class Lanceurs(unittest.TestCase):
                          str(app / ".claude" / "hooks" / f"{nom}.py")],
                         input=json.dumps(entree, ensure_ascii=False).encode("utf-8"),
                         capture_output=True, timeout=300, env=ENVIRONNEMENT, check=False)
-                    sortie = (resultat.stdout + resultat.stderr).decode("utf-8", "replace")
+                    sortie = (resultat.stdout + resultat.stderr).decode("utf-8")
                     self.assertNotIn("UnicodeDecodeError", sortie)
                     if nom == "garde":
                         self.assertEqual(resultat.returncode, code, sortie)

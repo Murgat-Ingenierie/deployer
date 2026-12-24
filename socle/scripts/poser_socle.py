@@ -9,8 +9,9 @@ Usage :
   app ; un même chemin des deux côtés est un refus. S'y ajoutent les outils de la session de
   Claude : .squelette/outils/socle_check/ et, pour python, .squelette/outils/configs/. Puis
   .squelette/version et .squelette/manifeste.json sont écrits.
-- Fichiers métier initiaux : posés seulement s'ils manquent ; « nom » est posé dans deploy.json,
-  pyproject.toml et uv.lock quand ils sont créés. Un fichier métier existant n'est jamais écrasé.
+- Fichiers métier initiaux : posés à la première pose, seulement s'ils manquent ; « nom » est posé
+  dans deploy.json, pyproject.toml et uv.lock quand ils sont créés. Un fichier métier existant n'est
+  jamais écrasé ; un exemple retiré depuis ne revient pas.
 - Une app déjà posée ne voit sa zone socle remplacée qu'avec --mise-a-jour ; sans cette option,
   le script s'arrête si la zone socle diffère (relancé sur une app à jour, il ne change rien).
 - --mise-a-jour réécrit aussi, dans pyproject.toml, les seules épingles du socle
@@ -969,7 +970,7 @@ def poser(
         # Existence réelle, pas la liste vue par git : un fichier métier ignoré reste intact.
         if os.path.lexists(sans_lien(cible.app, relatif)):
             bilan.metier_gardes.append(relatif)
-        else:
+        elif EXCLU_DU_MANIFESTE not in cible.existants:  # écrit en dernier : première pose pas finie
             ecrire(cible.app, relatif, contenu_metier(relatif, source, nom))
             bilan.metier_poses.append(relatif)
     ecrire(cible.app, EXCLU_DU_MANIFESTE, manifeste(plan, empreintes(plan)))

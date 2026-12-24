@@ -1,0 +1,42 @@
+# Essaie le socle là où travaille le Claude des personnes : un ordinateur sous Windows. L'app témoin Next.js y passe
+# « npm run verifier », et les contrôles de la session y répondent (essais/poste_windows.py). Les apps, elles, tournent
+# sous Linux : socle-ci.yml les y essaie. Node : la plus ancienne version admise (« engines » de package.json).
+name: Poste Windows
+
+on:
+  pull_request:
+    paths:
+      - "socle/amorce/**"
+      - "socle/commun/**"
+      - "socle/nextjs/**"
+      - "socle/outillage/socle_check/**"
+      - "socle/scripts/**"
+      - "socle/temoins/nextjs/**"
+      - essais/poste_windows.py
+      - .github/workflows/poste.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: poste-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  poste:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - run: git config --global core.autocrlf false # les fichiers tels que GitHub les donne, comme la consigne
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26.12.0"
+      - shell: bash # Git Bash, comme Claude Code
+        run: python -X utf8 -I essais/poste_windows.py "$RUNNER_TEMP/temoin"

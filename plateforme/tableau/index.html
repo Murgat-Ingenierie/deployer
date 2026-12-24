@@ -674,7 +674,7 @@
             ? el('p', { class: 'note' }, `Le code en ligne est le dernier que le tableau a vu sur GitHub. Le redéployer le reprend tel quel (après un échec, par exemple).${app.revue_depassee ? suite : ''}`)
             : echecAuto(nv)
             ? el('p', { class: 'avertissement' }, 'Une nouvelle version est prête', contenu, ", mais sa mise en ligne automatique a échoué : l'ancienne version reste en ligne. "
-              + `Pour la faire corriger, dites à Claude, dans la conversation où l'app est faite : « La mise en ligne a échoué, regarde pourquoi et corrige. » Si ce n'était qu'une panne passagère, le bouton ci-dessous la relance.${suite}`)
+              + `Si Claude n'est pas déjà en train de la corriger, dites-lui, dans la conversation où l'app est faite : « La mise en ligne a échoué, regarde pourquoi et corrige. » Si ce n'était qu'une panne passagère, le bouton ci-dessous la relance.${suite}`)
             : el('p', { class: 'note' }, 'Une nouvelle version est prête', contenu, ` : elle part en ligne toute seule, en 5 à 10 minutes (recherche de secrets et vérification d'abord). ${app.gestionnaire || "La personne qui gère l'app"} reçoit un message dans le chat quand c'est fait.${suite}`),
             el('div', { class: 'gerer' },
               lancee ? null : el('button', { type: 'button', class: neuve || app.revue_depassee ? 'bouton bouton--plein' : 'bouton', dataset: { cle: 'mettre-en-ligne' }, onclick: () => mettreEnLigne(app) },

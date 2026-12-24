@@ -1,6 +1,6 @@
 # Verrou des données (plateforme/pre-push), avec de vrais dépôts git et sans GitHub : python3 -I essais/verrou_donnees.py.
 # Chaque cas a son « GitHub » (dépôt nu) et son dossier d'app, relié par les commandes mêmes de relier.txt ; un faux curl rend
-# le crochet de ce dépôt-ci. Sortie 1 s'il y a un écart. Tourne aussi sous Windows (Git Bash) et macOS : verrou.yml.
+# le crochet de ce dépôt-ci. Sortie 1 s'il y a un écart. Tourne aussi sous Windows (Git Bash) : verrou.yml.
 import concurrent.futures, gzip, io, json, os, re, shutil, sqlite3, subprocess, sys, tempfile, zipfile
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace("\\", "/")

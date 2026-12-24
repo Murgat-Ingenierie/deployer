@@ -150,12 +150,12 @@ motif, sa catégorie et sa raison (75 sur 186). Un test, une garde, un décideur
 python3 -B scripts/choisir.py --app ../mon-app --nom mon-app
 # Poser une technique précise
 python3 -B scripts/poser_socle.py --stack python --app ../mon-app --nom mon-app
-# Monter une app posée à la version courante du socle (remplace la zone socle)
+# Mettre une app posée au socle courant (remplace la zone socle) ; le deployer le fait avant ses contrôles
 python3 -B scripts/poser_socle.py --stack python --app ../mon-app --nom mon-app --mise-a-jour
 ```
 
 La pose copie la zone socle, `.squelette/outils/` (socle_check et configurations), le manifeste et
-la version ; les fichiers métier initiaux ne sont posés que s'ils manquent, jamais écrasés. Une
+la version ; les fichiers métier initiaux ne sont posés qu'à la première pose, s'ils manquent, jamais écrasés. Une
 app déjà posée dont la zone socle diffère n'est remplacée qu'avec `--mise-a-jour`. La pose refuse
 un dossier qui n'a pas l'air d'une app (fichiers hors de la liste fermée, racine, dossier
 personnel, dépôt socle) et un `deploy.json` dont le nom diffère de `--nom`.

@@ -131,8 +131,10 @@ secret.
 - Mise en ligne, quand la personne dit que c'est prêt (« go »), et pas avant : skill
   `mettre-en-ligne`. Tu pousses `git push origin HEAD:pret/<sujet>` ; la plateforme contrôle
   (« socle / contrôles »), fusionne si c'est vert et met en ligne, 10 à 20 minutes après la
-  fusion. Rouge : `git show origin/controles/<sujet>:rapport.md`, corrige, repousse. Ni compte
-  GitHub, ni gh. Jamais de push sur `main`, jamais forcé.
+  fusion. Rouge : `git show origin/controles/<sujet>:rapport.md`, corrige, repousse, seul, jusqu'à ce
+  que l'app soit en ligne. Ni compte GitHub, ni gh. Jamais de push sur `main`, jamais forcé.
+- « Ça en est où ? », et au début de chaque session (un envoi refusé attend peut-être ta correction) :
+  skill `mettre-en-ligne`, « Ça en est où ? ».
 - `Permission denied (publickey)` : ton accès à GitHub (30 jours, un ordinateur à la fois) s'est
   arrêté ; ton travail est intact. Dis à la personne : « Mon accès au projet s'est arrêté, c'est
   normal : les 30 jours sont passés, ou un autre ordinateur a pris le relais. Ouvre
