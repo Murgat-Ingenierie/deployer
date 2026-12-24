@@ -51,7 +51,7 @@ GitHub n'a pas encore, commits d'avant compris, et refuse bases, exports, archiv
 plus de 50 Ko. Il ne voit pas un petit CSV, une image, des données recopiées dans le code, ni un envoi fait sans lui
 (dossier relié avant, `--no-verify`, page de GitHub) : là, les consignes seules jouent (`GUIDE-CLAUDE.md`, « Ton rôle » :
 Claude est le développeur de l'app, les données vont dans sa base, jamais dans son code). Essais :
-`python3 -I essais/verrou_donnees.py`, que `verrou.yml` rejoue sous Windows, macOS et Linux.
+`python3 -I essais/verrou_donnees.py`, que `verrou.yml` rejoue sous Windows et Linux.
 
 **Jeton `PROJETS_TOKEN`.** Jeton fine-grained du compte `claude-murgat`, « All repositories », sans date de fin,
 en écriture sur « Administration » (créer les dépôts et leurs clés), « Contents » (leur `CLAUDE.md`) et « Pull
