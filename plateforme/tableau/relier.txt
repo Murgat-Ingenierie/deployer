@@ -60,11 +60,12 @@ d'app de bureau ou mobile. La personne en demande un : propose-lui la version we
      git switch main
      git switch -c premiere-version        (ou le nom du sujet, si l'app existe déjà)
    - La personne dit que l'app change de technique : dans ce dossier neuf, reprends le besoin, pas le code, puis suis CLAUDE.md.
-     git switch main && git switch -c <autre sujet> && git checkout origin/<ancienne branche> -- docs
+     git switch main && git switch -c <autre sujet> && git checkout origin/<ancienne branche> -- CLAUDE.md
+     (app du socle : -- docs, au lieu de CLAUDE.md)
    - App faite dans ce dossier, jamais envoyée, mais le dépôt est celui d'une app du socle : arrête-toi, ne mélange pas les deux.
-     La personne choisit : garder son app telle quelle (elle crée un autre projet en cochant « J'ai déjà une app », et te colle
-     la nouvelle ligne), ou la refaire sur le socle (étape 3 dans un dossier neuf et code de départ posé, puis son code, morceau
-     par morceau, aux places que dit alors CLAUDE.md).
+     La personne choisit : garder son app telle quelle (elle crée un autre projet, et te colle la nouvelle ligne), ou la refaire
+     sur le socle (étape 3 dans un dossier neuf et code de départ posé, puis son code, morceau par morceau, aux places que dit
+     alors CLAUDE.md).
    - App faite dans ce dossier, jamais envoyée : seul le code part, même si la personne a dit « pousse tout ». Mets dans
      .gitignore, sans les déplacer ni les supprimer, les secrets (.env) et toutes les données réelles (bases, exports, Excel,
      CSV, PDF, pièces jointes, copies d'écran). Des données sont écrites dans le code (balises, tableau, JSON) : sors-les
@@ -93,9 +94,10 @@ d'app de bureau ou mobile. La personne en demande un : propose-lui la version we
    Pars de ses réponses, ci-dessous, et pose seulement les questions qui manquent, en français simple, deux ou trois à la fois.
    Un fichier existant (Excel…) reste hors de ce dossier : n'en reprends que la structure.
    App du socle : suis CLAUDE.md, qui mène du besoin au code de départ. La technique se déduit du besoin par une commande : ne la
-   demande pas à la personne, ne la choisis pas toi-même.
-   Autre app : résume en quelques lignes, attends son accord, puis écris ce résumé dans CLAUDE.md, nouvelle section « Besoin »,
-   et envoie-le tout de suite :
+   demande pas à la personne, ne la choisis pas toi-même. Elle en veut une autre que Python ou Next.js : c'est possible, mais pas
+   dans ce projet. Elle en crée un autre, et te colle la nouvelle ligne.
+   Autre app : toute technique web convient, celle que la personne demande d'abord. Résume en quelques lignes, attends son
+   accord, puis écris ce résumé dans CLAUDE.md, nouvelle section « Besoin », et envoie-le tout de suite :
    git add CLAUDE.md && git commit -m "Besoin" && git push -u origin HEAD      (rien ne part en ligne)
    App déjà faite : ne la recommence pas. Si elle ne correspond pas aux réponses ci-dessous, dis-le. Si elle a déjà des données,
    dis à la personne qu'elles ne passent pas par GitHub : tu prépares le fichier, hors de ce dossier, et elle le charge une fois

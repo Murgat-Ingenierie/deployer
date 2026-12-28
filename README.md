@@ -18,10 +18,9 @@ compte Keycloak) : il suffit d'un nom. Trois questions facultatives (ce que fait
 données) : les réponses restent dans le navigateur, puis passent à Claude par le lien ci-dessous ; jamais
 par un workflow, dont le journal est public. Le workflow
 [Nouveau projet](https://github.com/Murgat-Ingenierie/deployer/actions/workflows/nouveau-projet.yml) crée
-le dépôt privé `claude-murgat/<nom>`, avec seulement de quoi recueillir le besoin (`socle/amorce/`) : la
-technique, Python ou Next.js, se choisit ensuite d'après ce besoin (voir « Apps faites avec le socle »).
-Case « J'ai déjà une app » cochée : le dépôt n'a qu'un `CLAUDE.md` qui dit à Claude tout ce qu'il
-doit savoir (`plateforme/CLAUDE-projet.md`, le besoin y va aussi), et l'app garde son code. La page donne
+le dépôt privé `claude-murgat/<nom>`, avec un `CLAUDE.md` qui dit à Claude tout ce qu'il doit savoir
+(`plateforme/CLAUDE-projet.md`, le besoin y va aussi). **Toute technique web convient** (Symfony, Vue, Django, Go…) :
+celle que la personne demande, ou que son Claude choisit ; une app déjà faite garde son code. La page donne
 alors une ligne à coller au Claude de la personne : un lien
 du tableau, `/claude/<nom>/<code>`, sans Keycloak, valable une heure et une seule fois. Claude y lit la
 marche à suivre (`plateforme/tableau/relier.txt`), crée une clé sur l'ordinateur de la personne et en envoie
@@ -97,7 +96,7 @@ ce qu'elle utilise) : au-delà de quelques grosses apps, ajouter de la mémoire 
 plafond (verifier.sh, synchro.sh).
 
 Toutes les technos qui tournent dans un conteneur Linux passent : site statique (servi par nginx),
-Node, Python… Les WebSockets passent par le port de l'app. Toutes les réponses reçoivent des
+PHP (Symfony…), Node, Python… Les WebSockets passent par le port de l'app. Toutes les réponses reçoivent des
 en-têtes de sécurité (HTTPS imposé, pas d'intégration dans un site tiers).
 
 Le Claude de la personne écrit `Dockerfile`, `.dockerignore` et `deploy.json` avec l'app, selon `CONSIGNE.md`, avec
@@ -211,11 +210,13 @@ répond 503 et seule la synchro (5 minutes) repère les fusions.
 
 ## Apps faites avec le socle
 
-Le socle (`socle/`) est le squelette imposé aux nouvelles apps que Claude écrit : cadre, règles et
-contrôles. « Nouveau projet » l'écrit dans la description du dépôt GitHub : « Projet créé depuis
-le tableau de bord (socle) ». C'est à elle seule que la plateforme reconnaît une app du socle ; la clé du
-Claude de la personne ne peut pas la changer. Les autres apps suivent le chemin décrit plus haut, sans
-changement.
+**Le socle n'est plus proposé** (28 décembre 2026) : il tenait les nouvelles apps à Python ou à Next.js. Son code
+(`socle/`) et cette section ne servent plus qu'à un projet commencé avec lui avant cette date, et s'enlèveront quand ce
+projet en sera sorti.
+
+C'est un squelette pour les apps que Claude écrit : cadre, règles et contrôles. La plateforme reconnaît une app du
+socle à la seule description de son dépôt GitHub, « Projet créé depuis le tableau de bord (socle) », que la clé du
+Claude de la personne ne peut pas changer. Les autres apps suivent le chemin décrit plus haut.
 
 - **Au départ** : Claude part des réponses au formulaire, pose les questions qui manquent, écrit
   `docs/besoin.md`, répond aux cinq questions de `docs/cadrage.toml` et fait valider le tout par la personne.
@@ -453,7 +454,8 @@ Actions en écriture).
 - `essais/` : apps d'essai, avis du Claude expert sur elles (`lancer.sh`) et contrôle des bases
   (variables, filtres d'import : `python3 -I essais/controle_bases.py`). Règle « prête » et mise en
   ligne automatique : `python3 -I essais/surveiller_prs.py` ; garde-fous du workflow « Déployer une
-  app » : `python3 -I essais/deployer_yml.py` (sans GitHub ni serveur).
+  app » : `python3 -I essais/deployer_yml.py` (sans GitHub ni serveur). Exceptions de la recherche de
+  secrets : `python3 -I essais/cherche_secrets.py` (télécharge gitleaks).
 
 Sur la VM (172.16.1.213), `/srv/deployer` est un clone de ce dépôt : `plateforme/synchro.sh`
 fait `git pull` toutes les 5 minutes et applique le catalogue. Après une modification de
