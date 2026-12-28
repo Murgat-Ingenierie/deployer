@@ -330,6 +330,8 @@ class Monde:
         for nom, variable in (("verifier.sh", "FAUX_VERIFIER"), ("chercher_secrets.sh", "FAUX_SECRETS")):
             open(f"{p}/{nom}", "w").write(FAUX_SCRIPT % (variable, variable))
             os.chmod(f"{p}/{nom}", 0o755)
+        open(f"{p}/expert.sh", "w").write('#!/bin/bash\neval "$FAUX_EXPERT"\n')  # le vrai : essais/expert.py
+        os.chmod(f"{p}/expert.sh", 0o755)
         if vrai_socle == "copie":  # le vrai, sauf ses contrôles : on peut le changer
             shutil.copytree(os.path.join(RACINE, "socle"), f"{p}/socle", ignore=shutil.ignore_patterns("__pycache__", ".ruff_cache", "node_modules", ".next", "pieges", "temoins", "tests"))
             open(f"{p}/socle/outillage/controler.sh", "w").write(FAUX_CONTROLER)
@@ -684,7 +686,7 @@ for description in ("Projet créé depuis le tableau de bord", "", f"{MARQUE}.")
     with monde(description=description) as m:
         reussi, jouees, journal, appels_socle = m.lancer("deployer.yml")
         verifier(f"hors du socle ({description!r}) : étapes d'avant", (reussi, jouees, appels_socle), (True, ["Récupérer la plateforme", "Vérifier la demande", "Récupérer l'app",
-                 "Reconnaître une app du socle", "Chercher des secrets dans le code", "Préparer l'app", "Vérification indépendante", "Publier", "Attendre la mise en ligne"], []))
+                 "Reconnaître une app du socle", "Chercher des secrets dans le code", "Claude examine l'app", "Préparer l'app", "Vérification indépendante", "Publier", "Attendre la mise en ligne"], []))
         m.git("fetch", "-q", "origin")
         verifier("hors du socle : préparée, publiée à ce commit, aucun rapport", (m.git("log", "-1", "--format=%s", "origin/main"), m.catalogue()["commit"], sorted(m.branches())),
                  ("Préparation pour la plateforme", m.branches()["main"], ["main"]))
@@ -692,6 +694,15 @@ with monde(description="Projet créé depuis le tableau de bord") as m:
     reussi, jouees, journal, _ = m.lancer("deployer.yml", FAUX_VERIFIER="Traceback app/x.py\nECHEC : /healthz ne répond pas")
     verifier("hors du socle, verifier.sh en échec : l'annonce contient la fin de sa sortie", (reussi, jouees[-1], sorted(m.branches()),
              "::error::ECHEC : /healthz ne répond pas%0A%0ATraceback app/x.py%0AECHEC : /healthz ne répond pas" in journal), (False, "Vérification indépendante", ["main"], True))
+with monde(description="Projet créé depuis le tableau de bord") as m:
+    reussi, jouees, _, _ = m.lancer("deployer.yml", FAUX_EXPERT="echo ::error::raison; exit 1")
+    verifier("hors du socle, bloquée par Claude : rien de publié", (reussi, jouees[-1], m.catalogue(), sorted(m.branches())), (False, "Claude examine l'app", None, ["main"]))
+    _, _, journal, _ = m.lancer("deployer.yml", FAUX_EXPERT='echo "EXPERT_ABSENT=plus de crédit" >>"$GITHUB_ENV"', FAUX_VERIFIER="ECHEC : x")
+    verifier("hors du socle, vérification en échec sans Claude : l'annonce le dit", "::error::ECHEC : x (Claude n'a pas pu l'examiner : plus de crédit)%0A" in journal, True)
+    reussi, _, journal, _ = m.lancer("deployer.yml", FAUX_EXPERT='echo x >"$1/ajout"; echo "Corrige budget." >"$RUNNER_TEMP/changements.txt"')
+    m.git("fetch", "-q", "origin")
+    verifier("hors du socle, corrigée par Claude : expliquée dans le dépôt de l'app, pas dans ce journal public",
+             (reussi, m.git("log", "-1", "--format=%B", "origin/main"), m.git("show", "origin/main:ajout"), "budget" in journal), (True, "Préparation pour la plateforme\n\nCorrige budget.", "x", False))
 with monde(description=None) as m:
     reussi, jouees, journal, _ = m.lancer("deployer.yml")
     verifier("description illisible : arrêt, rien de publié", (reussi, jouees[-1], "::error::Description du dépôt" in journal, m.catalogue(), sorted(m.branches())),
@@ -705,7 +716,7 @@ verifier("controler.yml : jobs et droits", {n: re.findall(r"^      ([a-z]+: \w+)
 verifier("controler.yml : secrets, étape par étape", {e["name"]: re.findall(r"secrets\.\w+", e.get("env", "")) for j in CONTROLER.values() for e in etapes(j) if "secrets." in str(e.get("env"))},
          {"Récupérer l'app": ["secrets.APPS_TOKEN"] * 2, "Rendre le verdict": ["secrets.APPS_TOKEN"]})
 verifier("deployer.yml : secrets, étape par étape", sorted(e["name"] for e in etapes(jobs(WORKFLOWS["deployer.yml"])["deployer"]) if "secrets." in str(e.get("env"))),
-         sorted(["Récupérer l'app", "Reconnaître une app du socle", "Écrire le rapport", "Publier", "Attendre la mise en ligne"]))
+         sorted(["Récupérer l'app", "Reconnaître une app du socle", "Claude examine l'app", "Écrire le rapport", "Publier", "Attendre la mise en ligne"]))
 for nom in ("controler.yml", "deployer.yml"):
     texte = WORKFLOWS[nom]
     verifier(f"{nom} : aucun secret pour tout un job, jamais PROJETS_TOKEN", ([n for n, j in jobs(texte).items() if "secrets." in j.split("\n    steps:\n")[0]], "secrets.PROJETS_TOKEN" in texte), ([], False))

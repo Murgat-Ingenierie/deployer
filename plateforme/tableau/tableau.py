@@ -45,7 +45,7 @@ QUESTIONS, MAX_REPONSE = {"but": "Ce que doit faire l'app", "qui": "Qui s'en ser
 LIENS, VERROU_LIENS, DUREE_LIEN = {}, threading.Lock(), 3600
 EMAIL = re.compile(r"[a-z0-9._+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+")  # même règle que demandes.py
 # Étapes du workflow « Déployer une app », dans l'ordre : la page les suit en direct (GET /suivi).
-ETAPES = ["Récupérer l'app", "Chercher des secrets dans le code", "Préparer l'app",
+ETAPES = ["Récupérer l'app", "Chercher des secrets dans le code", "Claude examine l'app", "Préparer l'app",
           "Vérification indépendante", "Publier", "Attendre la mise en ligne"]
 SUIVIS, RAISONS = {}, {}
 MAX_IMPORT = 1000 * 2**20  # base à charger : le relais (Apache) refuse plus d'1 Go  # réponses récentes (3 s : plusieurs onglets, un seul appel) ; raisons d'échec, définitives

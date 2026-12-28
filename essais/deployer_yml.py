@@ -74,17 +74,19 @@ code, _, resume = jouer("Récupérer l'app", "claude-murgat/factures", "c" * 40,
 verifier("commit attendu : le dernier passe", (code, resume), (0, ""))
 
 # 3. Ordre des étapes : la vérification avant toute récupération ; la ligne « Mise à jour » posée dans
-#    le CLAUDE.md ; aucune IA ; le catalogue envoyé avec plusieurs essais.
+#    le CLAUDE.md ; la clé de Claude dans sa seule étape ; le catalogue envoyé avec plusieurs essais.
 noms = re.findall(r"^      - name: (.+)$", WORKFLOW, re.M)
 verifier("vérification juste avant la récupération",
          noms.index("Vérifier la demande") + 1 == noms.index("Récupérer l'app") and noms.index("Vérifier la demande") == 1, True)
 preparation = etape("Préparer l'app")
 verifier("CLAUDE.md et nom de l'app : posés, jamais bloquants",
          [bool(re.search(rf'python3 -I plateforme/{s} .*>>"\$GITHUB_STEP_SUMMARY" \|\| true', preparation)) for s in (r"consigne_claude_md\.py", r"nom_du_depot\.py")], [True, True])
-verifier("mise en ligne sans IA : ni crédit ni quota pour la bloquer", re.findall(r"(?i)anthropic|claude-code|\bclaude -p", WORKFLOW), [])
+verifier("Claude expert : une étape, avant la vérification qui tranche (essais/expert.py : elle ne bloque jamais faute de crédit)",
+         (WORKFLOW.count("ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}\n        run: ./expert.sh \"$APP\" \"$DEPOT\"\n"), WORKFLOW.count("secrets.ANTHROPIC_API_KEY"),
+          noms.index("Vérification indépendante") > noms.index("Préparer l'app") > noms.index("Claude examine l'app")), (1, 1, True))
 textes = {f: open(os.path.join(RACINE, f), encoding="utf-8").read() for f in ("CONSIGNE.md", "GUIDE-CLAUDE.md", "README.md", "plateforme/CLAUDE-projet.md", "plateforme/tableau/index.html")}
-verifier("aucun texte ne promet encore un Claude de la plateforme",
-         [f for f, t in textes.items() if re.search(r"Claude\s+du\s+déploiement|Claude\s+(la\s+|l'app\s+)?prépare|Claude\s+en\s+déclare|preparer\.sh|ANTHROPIC", t)], [])
+verifier("aucun texte ne parle encore de l'ancienne préparation par Claude",
+         [f for f, t in textes.items() if re.search(r"Claude\s+du\s+déploiement|Claude\s+(la\s+|l'app\s+)?prépare|Claude\s+en\s+déclare|preparer\.sh", t)], [])
 tableau, page = (open(os.path.join(RACINE, "plateforme/tableau", f), encoding="utf-8").read() for f in ("tableau.py", "index.html"))
 suivies = re.findall(r'"([^"]+)"', re.search(r"^ETAPES = \[(.*?)\]", tableau, re.M | re.S).group(1))
 verifier("étapes suivies par le tableau : celles du workflow", [e for e in suivies if e not in noms or not re.search(rf'''\[["']{re.escape(e)}["'],''', page)], [])
@@ -148,7 +150,7 @@ def condition(nom):
 verifier("étapes et conditions", [(n, condition(n)[0]) for n in noms], [
     ("Récupérer la plateforme", None), ("Vérifier la demande", None), ("Récupérer l'app", None),
     ("Reconnaître une app du socle", None), ("Chercher des secrets dans le code", None),
-    ("Préparer l'app", "env.SOCLE != '1'"), ("Installer Python 3.13 (socle)", "env.SOCLE == '1'"),
+    ("Claude examine l'app", "env.SOCLE != '1'"), ("Préparer l'app", "env.SOCLE != '1'"), ("Installer Python 3.13 (socle)", "env.SOCLE == '1'"),
     ("Contrôles du socle", "env.SOCLE == '1'"),
     ("Vérification indépendante", None), ("Publier", None),
     ("Attendre la mise en ligne", "env.APP_URL != ''"), ("Écrire le rapport", "always() && env.SOCLE == '1'")])

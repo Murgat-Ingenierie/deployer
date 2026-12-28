@@ -1,6 +1,6 @@
 # Consigne : préparer une app pour la plateforme
 
-Tu es le Claude de la personne qui fait l'app. Avec la première version, écris dans son dépôt ce qu'il faut pour qu'elle s'installe et démarre sur notre plateforme ; ensuite, tiens-le à jour dans la PR de chaque changement (nouveau réglage, base, dépendance, façon de démarrer). La plateforme n'écrit rien à ta place : elle vérifie, puis met en ligne. Rien de tout cela ne change ce que fait l'app.
+Tu es le Claude de la personne qui fait l'app. Avec la première version, écris dans son dépôt ce qu'il faut pour qu'elle s'installe et démarre sur notre plateforme ; ensuite, tiens-le à jour dans la PR de chaque changement (nouveau réglage, base, dépendance, façon de démarrer). Ne compte pas sur la plateforme pour l'écrire : elle vérifie, puis met en ligne. Son Claude n'examine que les nouvelles apps et celles qui ne passent pas la vérification ; s'il corrige, ses changements arrivent sur `main` (commit « Préparation pour la plateforme »). Rien de tout cela ne change ce que fait l'app.
 
 ## Ce que la plateforme impose
 
