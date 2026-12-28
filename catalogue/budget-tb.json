@@ -1,7 +1,7 @@
 {
   "nom": "budget-tb",
   "depot": "claude-murgat/budget-tb",
-  "commit": "87b2b8fb48f21aea4ac88c871a9c30d2fccbde53",
+  "commit": "e7b843de09f908a1d168fad1705617cea05bd7de",
   "voie": "auto",
   "donnees": true,
   "proprietaire": "MurgatAdmin",
@@ -10,5 +10,5 @@
   "base": "sqlite:app.db",
   "base_initiale": [],
   "recharger_base": null,
-  "revue_avant": "2027-06-24"
+  "revue_avant": "2027-06-28"
 }
