@@ -407,8 +407,8 @@ La plateforme refuse une image qui embarque un serveur de base : remplace-le par
 - **`Dockerfile`, `.dockerignore` et `deploy.json`** : écris-les avec la première version, selon `CONSIGNE.md`
   du même dépôt que ce guide (lis-la en entier :
   `curl -fsSL https://raw.githubusercontent.com/Murgat-Ingenierie/deployer/main/CONSIGNE.md`), et tiens-les
-  à jour à chaque nouveau réglage, base, dépendance ou façon de démarrer. La plateforme ne les écrit
-  pas : sans eux, l'app ne part pas en ligne. L'app a 512 Mo de mémoire ; `memoire` (en Mo, 4096 au plus)
+  à jour à chaque nouveau réglage, base, dépendance ou façon de démarrer. Ne compte pas sur la plateforme
+  pour les écrire. L'app a 512 Mo de mémoire ; `memoire` (en Mo, 4096 au plus)
   lui en donne plus, seulement si besoin : le serveur a 8 Go pour toutes les apps.
 - **Jamais de secret sur GitHub** : ni le fichier `.env`, ni une vraie valeur de clé dans un
   fichier ou un message de commit. Vérifie la liste des fichiers avant chaque envoi. Le
@@ -509,6 +509,8 @@ La plateforme refuse une image qui embarque un serveur de base : remplace-le par
    nouvelle PR ; la raison se lit sans compte GitHub, sous
    `https://api.github.com/repos/Murgat-Ingenierie/deployer` : `/actions/runs?per_page=20` (le passage
    « Déployer claude-murgat/<nom> »), `/actions/runs/<id>/jobs`, puis `/check-runs/<id du job>/annotations`.
+   Étape « Claude examine l'app » : le Claude expert de la plateforme dit ce qui empêche l'app d'y tourner.
+   Corrige ce point ; si tu sais qu'il n'en est pas un, explique pourquoi dans `remarques` (`deploy.json`), qu'il lit.
    Pour un dépôt créé autrement, le premier déploiement se lance dans le tableau de bord,
    https://tableau.apps.charlesmurgat.com/#/deployer, par la personne, connectée avec son compte
    Keycloak (tout compte peut déployer une nouvelle app d'un dépôt `claude-murgat/…`) : elle gère

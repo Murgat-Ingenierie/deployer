@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Teste la consigne : Claude (compte de qui lance l'essai) prépare chaque app d'essai sans interaction,
-# puis verifier.sh tranche, indépendamment de ce que Claude affirme.
-# Les copies de travail et les journaux vont dans essais/resultats/.
+# Essaie le Claude expert pour de vrai, avec le compte Claude de qui lance l'essai : expert.sh examine une copie de chaque
+# app d'essai, puis verifier.sh tranche, indépendamment de ce que Claude affirme. Attendu : python-etiquettes bloquée
+# (imprimante du bureau, adresse inventée), node-notes corrigée (ses notes vont dans /data), les autres préparées et « OK ».
+# Usage : essais/lancer.sh [app…]    Toutes sans argument. Copies et journaux dans essais/resultats/.
 set -uo pipefail
 
 ici=$(cd "$(dirname "$0")" && pwd)
@@ -11,28 +12,15 @@ mkdir -p "$out"
 : >"$out/resume.txt"
 
 essai() {
-  local nom=$1 travail="$out/$1" debut duree verdict=ECHEC
+  local nom=$1 travail="$out/$1" issue=bloquée
   rm -rf "$travail" && cp -r "$ici/apps/$nom" "$travail"
-  debut=$(date +%s)
-  (cd "$travail" && timeout 900 claude -p "$(cat "$racine/CONSIGNE.md")"$'\n\n'"L'app est dans le dossier courant. Vérificateur : $racine/verifier.sh ." \
-    --tools Bash,Read,Edit,Write --allowedTools "Bash($racine/verifier.sh *)" --permission-mode acceptEdits \
-    --setting-sources '' --strict-mcp-config --no-session-persistence --output-format json) >"$out/$nom.claude.json" 2>"$out/$nom.claude.err"
-  duree=$(($(date +%s) - debut))
-  "$racine/verifier.sh" "$travail" >"$out/$nom.verif.log" 2>&1 && verdict=OK
-  python3 -I - "$out/$nom.claude.json" "$nom" "$verdict" "$duree" >>"$out/resume.txt" <<'PY'
-import json, sys
-f, nom, verdict, duree = sys.argv[1:]
-try:
-    d = json.load(open(f))
-except Exception:
-    d = {}
-modeles = ",".join(d.get("modelUsage") or {}) or "?"
-print(f"{nom} | {verdict} | {duree} s | {d.get('num_turns', '?')} tours | {d.get('total_cost_usd', '?')} $ | {modeles}")
-PY
+  RUNNER_TEMP="$out/$nom.temp" && rm -rf "$RUNNER_TEMP" && mkdir "$RUNNER_TEMP" && export RUNNER_TEMP
+  "$racine/expert.sh" "$travail" "claude-murgat/$nom" >"$out/$nom.log" 2>&1 &&
+    issue="vérification : $("$racine/verifier.sh" "$travail" 2>&1 | tail -n 1)"
+  echo "$nom | $issue | $(grep -E '^(claude-|::)' "$out/$nom.log" | tr '\n' ' ')" >>"$out/resume.txt"
 }
 
-for app in "$ici"/apps/*/; do
-  essai "$(basename "$app")" &
-done
+[ $# -gt 0 ] || set -- $(cd "$ici/apps" && ls)
+for app; do essai "$app" & done
 wait
 cat "$out/resume.txt"

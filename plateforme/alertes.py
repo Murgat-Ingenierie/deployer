@@ -119,7 +119,7 @@ for ligne in lignes:
 
 # 2. Runs en échec sur GitHub : déploiements (avant d'arriver au serveur), contrôles avant fusion.
 jeton = lire_env(f"{SECRETS}/tableau.env").get("GITHUB_TOKEN", "")
-ETAPES = {"Récupérer l'app": "depot", "Chercher des secrets dans le code": "secret", "Vérification indépendante": "verification"}
+ETAPES = {"Récupérer l'app": "depot", "Chercher des secrets dans le code": "secret", "Claude examine l'app": "verification", "Vérification indépendante": "verification"}
 # Workflows dont les runs en échec sont annoncées : premier mot de leur titre, début du détail.
 WORKFLOWS_SUIVIS = {"deployer.yml": ("Déployer", ""), "controler.yml": ("Contrôler", "contrôles avant fusion : ")}
 if jeton:

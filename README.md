@@ -100,13 +100,25 @@ Toutes les technos qui tournent dans un conteneur Linux passent : site statique 
 Node, Python… Les WebSockets passent par le port de l'app. Toutes les réponses reçoivent des
 en-têtes de sécurité (HTTPS imposé, pas d'intégration dans un site tiers).
 
-Aucune IA dans les mises en ligne, donc ni crédit ni quota qui les bloquerait : le Claude de la personne
-écrit `Dockerfile`, `.dockerignore` et `deploy.json` avec l'app, selon `CONSIGNE.md`, avec son abonnement
-habituel. Sans `Dockerfile` ou `deploy.json`, ou si l'app ne démarre pas, la mise en ligne s'arrête et la raison lui est lisible.
+Le Claude de la personne écrit `Dockerfile`, `.dockerignore` et `deploy.json` avec l'app, selon `CONSIGNE.md`, avec
+son abonnement habituel. **Un Claude expert de la plateforme** (`expert.sh`, sa consigne : `EXPERT.md`) examine
+ensuite toute nouvelle app, et toute mise à jour que `verifier.sh` refuse. Il corrige ce qui l'empêche de tourner,
+sans changer ce qu'elle fait (commit « Préparation pour la plateforme » dans le dépôt de l'app), ou arrête la mise en
+ligne avec la raison précise : ce qui bloque, où, et quoi faire, dans le tableau et dans support-dev. Haiku s'en
+charge (0,01 à 0,02 $ par app d'essai). Sonnet (0,07 à 0,20 $) reprend l'app telle qu'envoyée seulement si Haiku veut
+la bloquer, ne répond pas ou n'arrive pas à la faire passer. Une mise à jour qui passe la vérification part sans lui :
+aucun coût, et une vérification de plus (moins d'une minute). Il ne remplace aucun contrôle (gitleaks et `verifier.sh`
+repassent après lui) et ne touche ni à la base ni à l'emplacement des données d'une app en ligne. **Rien ne dépend de
+lui** : sans clé, sans crédit ou en panne, une app qui passe la vérification part quand même, et l'échec d'une autre
+dit pourquoi il manquait. Les apps du socle ne passent pas par lui : leurs contrôles ont leur propre rapport, et la
+plateforme n'y écrit rien. Essais : `python3 -I essais/expert.py`, et ses avis, avec un vrai Claude :
+`essais/lancer.sh`.
 
 Secrets du dépôt (Settings → Secrets and variables → Actions) : `APPS_TOKEN` (jeton du compte qui héberge les apps, contenu en lecture et
-écriture) et `JETON_SANTE` (jeton du tableau, page Réglages : « Attendre la mise en ligne » vérifie
-que la nouvelle version tourne ; sans lui, seulement que l'adresse répond). Pour les dépôts privés, la VM lit le code avec `/etc/deployer/secrets/github-lecture.token`
+écriture), `JETON_SANTE` (jeton du tableau, page Réglages : « Attendre la mise en ligne » vérifie
+que la nouvelle version tourne ; sans lui, seulement que l'adresse répond) et `ANTHROPIC_API_KEY` (Claude expert : clé
+d'un espace de travail de la Console Claude réservé à la plateforme, avec sa limite de dépense mensuelle : elle se règle par
+espace, pas par clé ; un examen est arrêté vers 2 $, 1 $ par modèle). Pour les dépôts privés, la VM lit le code avec `/etc/deployer/secrets/github-lecture.token`
 (jeton fine-grained en lecture seule : « Contents » et « Pull requests », voir « Mettre à jour une
 app »).
 
@@ -438,7 +450,7 @@ Actions en écriture).
   `GID_APPS` (`plateforme/groupe.sh`) : ce compte ne lit plus son environnement (ses secrets) par
   `/proc`. Limites : un compte de même UID peut encore lui envoyer des signaux (arrêt) ; et rien de
   tout cela ne tient face à un compte qui a sudo.
-- `essais/` : apps d'essai, script de test de la consigne (`lancer.sh`) et contrôle des bases
+- `essais/` : apps d'essai, avis du Claude expert sur elles (`lancer.sh`) et contrôle des bases
   (variables, filtres d'import : `python3 -I essais/controle_bases.py`). Règle « prête » et mise en
   ligne automatique : `python3 -I essais/surveiller_prs.py` ; garde-fous du workflow « Déployer une
   app » : `python3 -I essais/deployer_yml.py` (sans GitHub ni serveur).

@@ -1,5 +1,6 @@
 # Bouton « Déployer » : Actions → « Déployer une app » → Run workflow → dépôt de l'app.
-# Recherche de secrets, verifier.sh construit et essaie l'app, puis sa fiche (dépôt + commit figé) entre au catalogue :
+# Recherche de secrets, examen par Claude (expert.sh) si l'app est nouvelle ou ne passe pas la vérification, verifier.sh
+# construit et essaie l'app, puis sa fiche (dépôt + commit figé) entre au catalogue :
 # la VM construit l'image et publie l'app à sa synchronisation suivante (5 minutes au plus).
 # App du socle (la description de son dépôt le dit) : ses fichiers ne sont pas préparés ; à la place, la porte
 # (controler_socle.sh, socle de ce dépôt) contrôle le commit à publier. En échec, rien n'est publié. L'issue va
@@ -118,10 +119,16 @@ jobs:
           if [ "$SOCLE" = 1 ]; then GITHUB_STEP_SUMMARY=/dev/null ./chercher_secrets.sh "$APP" >"$RUNNER_TEMP/sortie.txt" 2>&1; exit; fi
           ./chercher_secrets.sh "$APP"
 
+      - name: Claude examine l'app
+        if: env.SOCLE != '1'
+        # Sans clé, sans crédit ou en panne, il passe son tour : une mise en ligne ne dépend jamais de lui.
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: ./expert.sh "$APP" "$DEPOT"
+
       - name: Préparer l'app
         if: env.SOCLE != '1'
-        # Sans IA, donc sans crédit ni quota qui bloquerait une mise en ligne : Dockerfile, .dockerignore et
-        # deploy.json arrivent avec l'app, écrits par le Claude de la personne (CONSIGNE.md).
+        # Après Claude : ce que la plateforme pose elle-même ne dépend pas de lui.
         run: |
           { echo "## Base de données repérée dans le projet"; echo; python3 -I plateforme/detecter_base.py "$APP" || true; echo; } >>"$GITHUB_STEP_SUMMARY"
           # Ligne « Mise à jour : une branche et une PR par sujet » du CLAUDE.md, posée mot pour mot :
@@ -162,6 +169,7 @@ jobs:
           set -o pipefail # sans lui, le code de sortie serait celui de tee et un échec passerait
           if ! ./verifier.sh "$APP" 2>&1 | tee "$RUNNER_TEMP/verif.txt"; then
             raison=$(tail -n 1 "$RUNNER_TEMP/verif.txt")
+            [ -z "${EXPERT_ABSENT:-}" ] || raison+=" (Claude n'a pas pu l'examiner : $EXPERT_ABSENT)"
             # Avec la fin du journal : sans compte GitHub, le Claude de l'app ne peut lire que cette annotation.
             detail="$raison"$'\n\n'"$(tail -n 20 "$RUNNER_TEMP/verif.txt" | cut -c1-180 | iconv -c -f utf-8 -t utf-8 || true)"
             detail=${detail//%/%25}
@@ -181,13 +189,13 @@ jobs:
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           . plateforme/config.env
 
-          # 1. Nom et ligne « Mise à jour » enregistrés dans le dépôt de l'app, historique remis en place. Une app
-          #    du socle n'est pas préparée : le commit contrôlé part tel quel.
+          # 1. Nom, ligne « Mise à jour » et corrections de Claude enregistrés dans le dépôt de l'app, historique remis
+          #    en place. Une app du socle n'est pas préparée : le commit contrôlé part tel quel.
           git_app=(git --git-dir="$RUNNER_TEMP/app.git" --work-tree="$APP")
           if [ "$SOCLE" != 1 ]; then
             "${git_app[@]}" add -A
             "${git_app[@]}" diff --cached --quiet ||
-              "${git_app[@]}" commit -q -m "Préparation pour la plateforme"
+              "${git_app[@]}" commit -q -m "Préparation pour la plateforme" -m "$(cat "$RUNNER_TEMP/changements.txt" 2>/dev/null || true)"
           fi
           commit=$("${git_app[@]}" rev-parse HEAD)
 
