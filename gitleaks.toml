@@ -9,3 +9,13 @@ title = "deployer"
 
 [extend]
 useDefault = true
+
+# Projet Symfony neuf : sa recette tire au hasard un APP_SECRET de développement, que l'app en ligne ne lit pas. Garder
+# targetRules : sans lui, gitleaks saute tout le fichier dès que son chemin convient (essais/cherche_secrets.py).
+# La copie du socle (socle/outillage/configs), Python ou Next.js seulement, s'en passe.
+[[allowlists]]
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)\.env\.dev$''']
+regexTarget = "line"
+regexes = ['''^\s*APP_SECRET=[0-9a-f]{32}\s*$''']

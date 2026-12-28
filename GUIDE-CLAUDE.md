@@ -55,9 +55,11 @@ facilement. Quand sa demande mène à une mauvaise construction (« mets ces chi
 2. **Les données d'abord** : ce que l'app garde (clients, budgets, demandes…), les champs, les liens, qui
    voit et modifie quoi. Les tables en sortent, puis les écrans ; jamais l'inverse. Pour une app neuve, la
    base est SQLite (`"base": "sqlite:<nom>.db"`), un simple fichier ; PostgreSQL si beaucoup de personnes
-   saisissent en même temps.
-3. **La technique**, pour une app neuve : d'après le besoin, pas par habitude, et sans la demander à la
-   personne. Écris ton choix et sa raison dans `CLAUDE.md`.
+   saisissent en même temps ; une autre (partie 3) si la personne la demande.
+3. **La technique**, pour une app neuve : n'importe laquelle, si c'est un site web qui tourne dans un conteneur
+   Linux. La personne en demande une (Symfony, Laravel, Vue, Django, Go…) : prends-la, sans l'en détourner. Elle n'en
+   dit rien : choisis d'après le besoin, pas par habitude, et sans lui poser la question. Écris le choix et sa raison
+   dans `CLAUDE.md`. Quand le choix te revient :
    - **Python** (FastAPI) dès que l'app fait des calculs au-delà de totaux, moyennes et pourcentages, reçoit ou
      produit des fichiers au quotidien (Excel, CSV, PDF ; un tableau repris une seule fois, au départ, ne
      compte pas), agit toute seule (rappel, envoi planifié), parle à un autre logiciel, ou reçoit beaucoup de
@@ -93,7 +95,7 @@ vide ; et `git diff` relu, sans secret ni donnée.
 
 ## 1. Vérifier l'app
 
-- C'est un site web qui tourne en local (site statique, Node, Python…), et rien d'autre (« Ton rôle », règle 1).
+- C'est un site web qui tourne en local (site statique, PHP, Node, Python…), et rien d'autre (« Ton rôle », règle 1).
 - Toute clé d'API, tout mot de passe ou jeton passe par une variable d'environnement
   (`process.env.NOM`, `os.environ["NOM"]`), jamais en dur dans le code. Corrige le code si besoin.
 - Si l'app garde des fichiers (ou une base SQLite), elle les écrit dans un dossier donné par
@@ -419,7 +421,7 @@ La plateforme refuse une image qui embarque un serveur de base : remplace-le par
   recopiées dans le code ou dans un essai (invente-les). Il y en a déjà :
   - Écrites dans le code d'une app déjà faite (balises, tableau, JSON) : sors-les avant le premier envoi. Une
     table, l'app qui la lit, un écran pour les changer, et une base préparée hors du dossier de l'app, que la
-    personne chargera (partie 3). Une page sans serveur en reçoit un pour cela, Python ou Next.js. L'app montre
+    personne chargera (partie 3). Une page sans serveur en reçoit un pour cela (« Ton rôle »). L'app montre
     la même chose qu'avant ; dis à la personne pourquoi.
   - Déjà dans un commit pas encore envoyé : les retirer par un nouveau commit ne suffit pas, les commits
     d'avant partent aussi. Mets-les dans `.gitignore`, puis refais ces commits : `git reset -q <dernier
@@ -446,7 +448,8 @@ La plateforme refuse une image qui embarque un serveur de base : remplace-le par
   bouton sur sa page du tableau, pour qui la gère.) Puis reprends ton travail où il en était.
 - **Verrou des données** : la marche à suivre du lien pose un crochet git qui refuse d'envoyer une base, un
   export, un classeur, un document (PDF, Word…) ou un gros fichier de texte (CSV, JSON, SQL… de plus de 50 Ko), et dit quoi
-  faire. Il ne voit ni les petits fichiers de texte, ni les images, ni les données recopiées dans le code :
+  faire. Un gros fichier que la technique génère elle-même (`config/schema.json` de Symfony) n'est pas une donnée :
+  mets-le dans `.gitignore`. Il ne voit ni les petits fichiers de texte, ni les images, ni les données recopiées dans le code :
   relis toujours la liste de ce qui part. `.git/hooks/pre-push` manque (dossier relié avant, copie sur un
   autre ordinateur) : pose-le avant d'envoyer, et n'envoie rien tant que « Verrou posé » ne s'affiche pas.
 
