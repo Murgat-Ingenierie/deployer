@@ -36,6 +36,13 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+    # Keycloak par le relais HTTPS du bureau : sans Internet, on se connecte encore. Sortie par un pont à lui seul, que
+    # parefeu.sh n'ouvre que vers ce relais.
+    extra_hosts: ["auth.${DOMAINE_DIRECT}:${RELAIS_LOCAL}"]
+    networks:
+      default:
+      keycloak:
+        gw_priority: 1
     env_file: # OAUTH2_PROXY_CLIENT_SECRET et OAUTH2_PROXY_COOKIE_SECRET
       - path: /etc/deployer/secrets/oauth2-proxy.env
         required: false
@@ -157,6 +164,10 @@ services:
       - /var/lib/deployer/relais-chat:/table:ro # apps.json : sous-réseau → app, écrit par synchro.sh
 
 networks:
+  keycloak:
+    name: deployer-keycloak
+    driver_opts:
+      com.docker.network.bridge.name: br-keycloak # nom connu de parefeu.sh
   # Créé par synchro.sh, pont nommé br-relais-chat : parefeu.sh le reconnaît sans demander à Docker.
   relais:
     name: deployer-relais

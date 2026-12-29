@@ -4,7 +4,7 @@
 # - aucun accès aux réseaux privés (réseau du bureau, VPN…) ni à l'adresse publique du bureau
 #   (IP_ENTREPRISE : la box du bureau y répond comme sur le réseau local) ;
 # - aucun accès à la VM elle-même (SSH…), en IPv4 comme en IPv6 ;
-# - DNS des constructions (docker0) : le routeur du bureau est remplacé par un résolveur public ;
+# - DNS des conteneurs et des constructions : le routeur du bureau est remplacé par un résolveur public ;
 # - mêmes interdits pour dockerd et containerd, qui téléchargent depuis la VM elle-même ce qu'un
 #   Dockerfile demande (ADD <url>, FROM, dépôt git), et pour le client « docker build » (jetons des
 #   registres) : seul le DNS du routeur leur reste ouvert, et un refus immédiat (REJECT) fait
@@ -16,9 +16,10 @@
 # - exceptions par app : /srv/deployer/parefeu-exceptions, « app ip port » (TCP) par ligne. Une app
 #   listée ne joint plus rien d'autre que ses lignes, sauf « app internet port » : une app qui touche
 #   au réseau local ne peut pas servir de pont avec Internet. Le DNS n'en dépend pas : le résolveur
-#   intégré de Docker le fait depuis la VM (dockerd vers le routeur) ; sans ligne « internet »,
+#   intégré de Docker le fait depuis la VM (dockerd) ; sans ligne « internet »,
 #   synchro.sh le coupe au conteneur de l'app (--dns 127.0.0.1) ;
-# - relais vers le chat (pont br-relais-chat) : le serveur du chat seulement (config.env).
+# - relais vers le chat (pont br-relais-chat) : le serveur du chat seulement (config.env) ;
+# - connexion (oauth2-proxy, pont br-keycloak) : le relais HTTPS du bureau seulement, qui mène à Keycloak.
 # Tout est remplacé d'un seul coup (iptables-restore) : aucun instant sans règles.
 # « parefeu.sh avant » : lancé par Docker juste avant son démarrage (ExecStartPre), sans les
 # exceptions (elles demandent Docker) : au redémarrage de la VM, aucun conteneur ne tourne sans règles.
@@ -70,6 +71,14 @@ elif [ -n "${RELAIS_CHAT_IP:-}${RELAIS_CHAT_PORT:-}" ]; then
   echo "config.env : RELAIS_CHAT_IP ou RELAIS_CHAT_PORT invalide, le relais ne joint pas le chat" >&2
 fi
 ponts+="$PONT_RELAIS "
+# Connexion : oauth2-proxy (pont nommé dans compose.yml) ne joint que Keycloak, par le relais HTTPS du bureau. Posé aussi
+# « avant » : après un redémarrage, il ne démarre pas sans Keycloak.
+if ip_valide "${RELAIS_LOCAL:-}"; then
+  locales+="-A DOCKER-USER -i br-keycloak -o $carte -d $RELAIS_LOCAL -p tcp --dport 443 -j RETURN"$'\n'
+else
+  echo "config.env : RELAIS_LOCAL invalide, plus personne ne peut se connecter aux apps" >&2
+fi
+ponts+="br-keycloak "
 
 # Comptes de la VM autres que root : refus de toute connexion qu'ils ouvrent vers un conteneur, sauf
 # vers un port publié (DNAT : Traefik). Les paquets sans processus (réponses du noyau) ne sont pas
@@ -116,10 +125,14 @@ regles=$(
   # Seuls les conteneurs passent par PREROUTING pour joindre le DNS du routeur (l'hôte passe par OUTPUT).
   echo "*nat"
   echo ":DEPLOYER-DNS - [0:0]"
+  echo ":DEPLOYER-DNS-DEMONS - [0:0]"
   for dns in $routeur; do
     echo "-A DEPLOYER-DNS -d $dns -p udp --dport 53 -j DNAT --to-destination $DNS_PUBLIC"
     echo "-A DEPLOYER-DNS -d $dns -p tcp --dport 53 -j DNAT --to-destination $DNS_PUBLIC"
   done
+  # Les noms demandés par une app le sont par dockerd, depuis la VM : redirigés aussi. Le DNS interne du bureau donnerait à
+  # Keycloak son adresse locale (README, « Au bureau, sans Internet »), fermée aux apps.
+  for m in "${demons[@]}"; do echo "-A DEPLOYER-DNS-DEMONS $m -j DEPLOYER-DNS"; done
   echo "COMMIT"
 )
 # IPv6 : le réseau du bureau n'a que des adresses locales (fe80::, fc00::), joignables par la VM.
@@ -152,3 +165,4 @@ ip6tables -w -C OUTPUT -j DEPLOYER-DEMONS 2>/dev/null || ip6tables -w -I OUTPUT 
 iptables -w -C OUTPUT -j DEPLOYER-COMPTES 2>/dev/null || iptables -w -I OUTPUT -j DEPLOYER-COMPTES
 ip6tables -w -C OUTPUT -j DEPLOYER-COMPTES 2>/dev/null || ip6tables -w -I OUTPUT -j DEPLOYER-COMPTES
 iptables -w -t nat -C PREROUTING -j DEPLOYER-DNS 2>/dev/null || iptables -w -t nat -I PREROUTING -j DEPLOYER-DNS
+iptables -w -t nat -C OUTPUT -j DEPLOYER-DNS-DEMONS 2>/dev/null || iptables -w -t nat -I OUTPUT -j DEPLOYER-DNS-DEMONS

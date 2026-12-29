@@ -222,8 +222,8 @@ adresse ; relais, sauvegarde de nuit et tableau la retrouvent sur l'un ou l'autr
 
 **Depuis le réseau local**, l'app s'ouvre aussi par l'adresse IP de sa VM (ligne « Machine » de sa page), toujours derrière
 Keycloak : son trafic ne passe alors plus par le relais. Le navigateur y signale un certificat inconnu, aucune autorité n'en
-délivrant pour une adresse privée. La connexion, elle, passe toujours par Internet. Une app qui n'admet que son nom (« hôtes
-autorisés ») refuse cette adresse. Essai : `bash essais/adresse_locale.sh`.
+délivrant pour une adresse privée. La connexion, elle, passe par Internet, sauf sur un poste réglé comme dans « Au bureau, sans
+Internet ». Une app qui n'admet que son nom (« hôtes autorisés ») refuse cette adresse. Essai : `bash essais/adresse_locale.sh`.
 
 Ensuite, rien ne change pour la personne qui la gère : PR fusionnée, tableau, clés, accès, « Charger une base », alertes.
 Sa VM fait tourner cette même plateforme, limitée à elle par `/etc/deployer/vm.env` (`SEULE_APP`, `HOTE`) : son trafic et sa
@@ -271,6 +271,36 @@ chez OVH à sa sortie. Après la première, lancer une fois la sauvegarde `deplo
   `{"nom": "gmao", "hote": "gmao.charlesmurgat.com", "vmid": 119, "ip": "172.16.1.220", "etape": null, "erreur": null, "en_service": true}`.
   Sauvegarde d'avant la toute première sortie : `/etc/deployer/secrets/vm.cle` manque aussi. En garder une copie hors de cette
   VM ; sinon, poser une nouvelle clé sur la VM de chaque app par `qm guest exec`, dans Proxmox.
+
+## Au bureau, sans Internet
+
+Les apps, leurs bases et Keycloak sont dans nos locaux, mais on y va par Internet : DNS public, puis VPS. Le nœud `app` sert
+donc aussi leurs adresses sur le réseau local (`172.16.1.186`, HTTPS, mêmes règles et mêmes certificats que le VPS). Un poste
+ouvre une app sans Internet dès que son DNS y envoie trois noms :
+
+- celui de l'app, `<nom>.charlesmurgat.com`, ou `<nom>.apps.charlesmurgat.com` si elle est sur la VM commune ;
+- `auth.charlesmurgat.com` (Keycloak) et `auth.apps.charlesmurgat.com` (retour de la connexion).
+
+**Pour quelques postes fixes** : une ligne dans leur fichier `hosts` (Windows, en administrateur :
+`C:\Windows\System32\drivers\etc\hosts`), un nom de plus par app. Pas sur un portable : hors du bureau, ces adresses ne
+répondraient plus.
+
+    172.16.1.186 blood-web.charlesmurgat.com auth.charlesmurgat.com auth.apps.charlesmurgat.com
+
+**Pour tout le bureau** : les mêmes noms dans le DNS du routeur Meraki, par son API (« Local DNS », firmware 19.1 ou plus, DHCP
+sur « Proxy to upstream DNS »). Pas sur un réseau qui ne joint pas `172.16.1.186` (invités) : ces noms n'y répondraient plus.
+
+Pendant une coupure, restent fermés l'accès de l'extérieur, les mises en ligne et ce que l'app va chercher sur Internet
+(l'annuaire Keycloak de `ANNUAIRE_APPS` et du tableau compris : ils y vont par l'adresse publique).
+
+Les VM ne dépendent pas de ce DNS : oauth2-proxy joint Keycloak par ce relais (`RELAIS_LOCAL`, `config.env`), et ne joint que
+lui ; les apps, elles, gardent les adresses publiques (`parefeu.sh`). Relais fermé ou certificat périmé, plus aucune app ne
+s'ouvrirait : `essais/isolement.sh` contrôle les deux chaque jour, et le dit dans support-dev.
+
+**Installation, une fois** (faite le 29 décembre 2026) :
+`cat plateforme/config.env plateforme/vm-dediees/relais-local.sh | ssh root@172.16.1.186 bash`. Au premier passage, elle s'arrête et
+donne une ligne à ajouter sur le VPS ; la lancer alors une seconde fois. Cette ligne est une clé ssh qui ne sait que lire les
+deux certificats : le nœud les reprend chaque jour (`/etc/cron.daily/deployer-certs`), puisque le VPS les renouvelle.
 
 ## Apps faites avec le socle
 
@@ -499,14 +529,14 @@ Actions en écriture).
   `ecrire_rapport.sh` : leur rapport, dans le dépôt privé de l'app.
 - `catalogue/<app>.json` : une fiche par app publiée.
 - `plateforme/` : ce qui tourne sur la VM (Traefik, oauth2-proxy, script de publication, pare-feu) ;
-  `vm-dediees/` : relais et Proxmox des apps sorties sur leur propre VM, à lancer une fois.
+  `vm-dediees/` : relais et Proxmox des apps sorties sur leur propre VM, relais du bureau ; à lancer une fois.
 - `parefeu-exceptions` : les seules machines du réseau local qu'une app peut joindre, « app ip
   port » par ligne ; une app listée perd Internet, sauf les ports rouverts par une ligne
   « app internet port » (elle ne peut pas servir de pont entre Internet et le réseau local). Sinon,
   apps, bases et constructions d'images (client « docker build » compris) ne joignent que Internet :
-  ni le réseau du bureau, ni le VPN, ni l'adresse publique du bureau, ni la VM (IPv4 et IPv6). Le DNS
-  d'une construction passe par 1.1.1.1 ; celui d'une app, par le résolveur de Docker, qui interroge
-  le routeur depuis la VM ; une app listée sans ligne « internet » n'en a pas (`--dns 127.0.0.1`,
+  ni le réseau du bureau, ni le VPN, ni l'adresse publique du bureau, ni la VM (IPv4 et IPv6). Leur
+  DNS passe par 1.1.1.1, même quand Docker le demande pour elles depuis la VM : celui du bureau peut
+  donner des adresses locales. Une app listée sans ligne « internet » n'en a pas (`--dns 127.0.0.1`,
   posé par `synchro.sh`). Règles : `plateforme/parefeu.sh`, appliqué à chaque synchro et avant que
   Docker relance les conteneurs au démarrage de la VM. Contrôle : `bash essais/isolement.sh` sur la
   VM (fait aussi chaque jour).
