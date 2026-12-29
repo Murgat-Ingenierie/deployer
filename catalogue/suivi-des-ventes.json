@@ -1,0 +1,21 @@
+{
+  "nom": "suivi-des-ventes",
+  "depot": "claude-murgat/suivi-des-ventes",
+  "commit": "b76d20f5dad493769efec5785fc4308ccee47622",
+  "voie": "auto",
+  "donnees": true,
+  "proprietaire": "MurgatAdmin",
+  "variables": [
+    {
+      "nom": "ADMINISTRATEURS",
+      "secret": false,
+      "obligatoire": true,
+      "description": "adresses e-mail professionnelles des personnes qui administrent l'app (celles de leur connexion), séparées par des virgules ; elles donnent ensuite les droits aux autres dans l'écran Réglages"
+    }
+  ],
+  "memoire": 512,
+  "base": "sqlite:ventes.db",
+  "base_initiale": [],
+  "recharger_base": null,
+  "revue_avant": "2027-06-29"
+}
