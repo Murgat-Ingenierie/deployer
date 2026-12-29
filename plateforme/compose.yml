@@ -43,9 +43,13 @@ services:
       OAUTH2_PROXY_PROVIDER: keycloak-oidc
       OAUTH2_PROXY_OIDC_ISSUER_URL: ${KEYCLOAK_ISSUER}
       OAUTH2_PROXY_CLIENT_ID: deployer-apps
-      OAUTH2_PROXY_REDIRECT_URL: https://auth.${DOMAINE_INTERNE}/oauth2/callback
-      OAUTH2_PROXY_COOKIE_DOMAINS: .${DOMAINE_INTERNE}
-      OAUTH2_PROXY_WHITELIST_DOMAINS: .${DOMAINE_INTERNE}
+      # HOTE : app seule sur sa VM (vm.py). Retour de Keycloak à une adresse propre à cette app, que le relais public
+      # renvoie chez elle (vm-dediees/vps.sh) : le code de connexion passe sur le domaine de l'app, qui peut le lire,
+      # mais Keycloak ne l'échange qu'avec cette même adresse ; il n'ouvre donc aucune autre app, ni le tableau.
+      # Cookie : à elle seule aussi, .charlesmurgat.com étant partagé avec d'autres sites.
+      OAUTH2_PROXY_REDIRECT_URL: https://auth.${DOMAINE_INTERNE}/${HOTE:+vm/}${HOTE:-oauth2/callback}
+      OAUTH2_PROXY_COOKIE_DOMAINS: ${HOTE:-.${DOMAINE_INTERNE}}
+      OAUTH2_PROXY_WHITELIST_DOMAINS: ${HOTE:-.${DOMAINE_INTERNE}}
       OAUTH2_PROXY_COOKIE_NAME: _deployer
       OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
       OAUTH2_PROXY_REVERSE_PROXY: "true"
@@ -139,6 +143,7 @@ services:
     environment:
       CHAT_URL: http://${RELAIS_CHAT_IP}:${RELAIS_CHAT_PORT}
       DOMAINE: ${DOMAINE_INTERNE} # liens admis : vers l'app qui envoie, https://<app>.<domaine>
+      HOTE: ${HOTE:-} # adresse de l'app, seule sur sa VM (vm.py)
     command: ["python3", "-I", "/relais/relais.py"]
     labels:
       # Empreinte de relais.py posée par synchro.sh : un code changé recrée le conteneur, qui le relit.

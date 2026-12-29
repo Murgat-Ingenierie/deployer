@@ -43,18 +43,25 @@ dossier = tempfile.mkdtemp()
 table = os.path.join(dossier, "apps.json")
 TABLE_ESSAI = {"127.0.0.1/32": "factures", "127.0.0.2/32": "gmao"}
 json.dump(TABLE_ESSAI, open(table, "w"))
-port = port_libre()
 journal = open(os.path.join(dossier, "journal"), "w+")
-relais = subprocess.Popen([sys.executable, "-I", os.path.join(RACINE, "plateforme/relais-chat/relais.py")], stdout=journal,
-                          stderr=subprocess.STDOUT, env={"CHAT_URL": f"http://127.0.0.1:{chat.server_port}",
-                          "RELAIS_CHAT_TOKEN": JETON, "DOMAINE": "apps.charlesmurgat.com",
-                          "TABLE": table, "PORT": str(port), "MAX_DESTINATAIRE_HEURE": "3", "MAX_APP_HEURE": "100"})
-for _ in range(50):
-    try:
-        socket.create_connection(("127.0.0.1", port), timeout=1).close()
-        break
-    except OSError:
-        time.sleep(0.1)
+
+
+def lancer(**autres):
+    port = port_libre()
+    relais = subprocess.Popen([sys.executable, "-I", os.path.join(RACINE, "plateforme/relais-chat/relais.py")], stdout=journal,
+                              stderr=subprocess.STDOUT, env={"CHAT_URL": f"http://127.0.0.1:{chat.server_port}",
+                              "RELAIS_CHAT_TOKEN": JETON, "DOMAINE": "apps.charlesmurgat.com",
+                              "TABLE": table, "PORT": str(port), "MAX_DESTINATAIRE_HEURE": "3", "MAX_APP_HEURE": "100", **autres})
+    for _ in range(50):
+        try:
+            socket.create_connection(("127.0.0.1", port), timeout=1).close()
+            break
+        except OSError:
+            time.sleep(0.1)
+    return port, relais
+
+
+port, relais = lancer()
 
 ecarts = []
 
@@ -200,6 +207,15 @@ try:
     if statut != 411:
         ecarts.append("chunked")
     c.close()
+    relais.terminate()
+    relais.wait()
+    port, relais = lancer(HOTE="factures.charlesmurgat.com")  # app sur sa propre VM (vm.py)
+    attendu("app sortie : lien vers sa nouvelle adresse", 200, {**bon, "lien": "https://factures.charlesmurgat.com/factures/12?vue=1"})
+    if recus[-1][2].get("lien") != bon["lien"]:
+        ecarts.append("app sortie : le chat reçoit l'ancienne adresse, la seule qu'il admet")
+    attendu("app sortie : lien vers son ancienne adresse", 200, bon)
+    attendu("app sortie : lien vers une autre app sortie", 400, {**bon, "lien": "https://gmao.charlesmurgat.com/"})
+    attendu("app sortie : lien vers /oauth2/", 400, {**bon, "lien": "https://factures.charlesmurgat.com/oauth2/sign_out"})
 finally:
     relais.terminate()
     relais.wait()

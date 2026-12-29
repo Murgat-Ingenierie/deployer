@@ -17,7 +17,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 ETAT = "/etat/etat.json"
 DEPOT = "Murgat-Ingenierie/deployer"
-ACTIONS = {"desactiver", "reactiver", "supprimer"}
+ACTIONS = {"desactiver", "reactiver", "supprimer"}  # et « sortir » (vm.py), qui ne change rien au catalogue
 ADMINS = {e.lower() for e in os.environ.get("ADMINS", "").split()}
 # Comptes GitHub dont tout compte Keycloak peut publier un dépôt comme nouvelle app ; un autre dépôt
 # passe par un administrateur.
@@ -192,6 +192,8 @@ def statut_app(a):
     if not a.get("active"):
         return {**fiche, "statut": "pause", "message": "En pause : date de revue dépassée, à redéployer" if a.get("revue_depassee")
                 else "En pause, depuis le tableau de bord"}
+    if "injoignable" in (a.get("sante") or ""):  # app sur sa propre VM (etat.py) : cette VM, ou son adresse publique
+        return {**fiche, "statut": "panne", "message": a["sante"]}
     if a.get("etat") != "running":
         return {**fiche, "statut": "panne", "message": f"Arrêtée (conteneur {a.get('etat') or 'absent'})"}
     arretees = [f"{b['moteur']} ({b['etat']})" for b in a.get("bases") or [] if b.get("etat") not in (None, "running")]
@@ -380,6 +382,8 @@ class Tableau(SimpleHTTPRequestHandler):
             app = trouver(nom)
             if not app or not self.gere(app):
                 return self.json(403, {"erreur": "réservé à qui gère cette app et aux administrateurs du tableau"})
+            if (app.get("vm") or {}).get("en_service"):  # chargée par sa VM : relevé d'une minute
+                return self.json(200, app.get("import") or {})
             try:
                 return self.json(200, json.load(open(f"/etat/imports/{nom}.json")) if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", nom) else {})
             except (OSError, ValueError):
@@ -389,6 +393,14 @@ class Tableau(SimpleHTTPRequestHandler):
         if not FICHIERS.fullmatch(self.path):
             return self.json(404, {"erreur": "introuvable"})
         return super().do_GET()
+
+    def bloquee(self, app, reglage=True):
+        """Refuse un changement qui se perdrait sans un mot : app en cours de copie vers sa propre VM (vm.py), ou VM qui
+        ne répond pas (une pause ou une suppression, elles, restent notées sur GitHub)."""
+        if (app.get("vm") or {}).get("etape"):
+            return self.json(409, {"erreur": f"{app['nom']} est en train de passer sur sa propre VM : réessayer dans quelques minutes"})
+        if reglage and app.get("etat") == "injoignable":
+            return self.json(503, {"erreur": f"la VM de {app['nom']} ne répond pas : réessayer plus tard"})
 
     def importer(self):
         # Base à charger : le fichier arrive tel quel dans le corps de la requête, écrit au fil de l'eau
@@ -400,6 +412,8 @@ class Tableau(SimpleHTTPRequestHandler):
             return self.json(403, {"erreur": "réservé à qui gère cette app et aux administrateurs du tableau"})
         if not app or moteur not in [b.get("moteur") for b in app.get("bases") or []]:
             return self.json(400, {"erreur": "cette app ne déclare pas cette base de données (champ « base » de deploy.json)"})
+        if self.bloquee(app):
+            return
         try:
             taille = int(self.headers.get("Content-Length") or 0)
         except ValueError:
@@ -555,11 +569,23 @@ class Tableau(SimpleHTTPRequestHandler):
             return self.json(400, {"erreur": "app inconnue"})
         if not self.gere(app):
             return self.json(403, {"erreur": "réservé à qui gère cette app et aux administrateurs du tableau"})
+        if self.bloquee(app, self.path != "/action"):
+            return
         if self.path == "/secret":
             return self.secret(app, demande)
         if self.path == "/acces":
             return self.acces(app, demande)
         action = demande.get("action")
+        if action == "sortir":
+            if not self.admin():
+                return self.json(403, {"erreur": "réservé aux administrateurs du tableau de bord"})
+            try:
+                self.deposer({"nom": nom, "action": action})
+            except OSError as e:
+                print(f"demande impossible pour {nom} : {e}", flush=True)
+                return self.json(500, {"erreur": "le serveur n'a pas pu enregistrer la demande"})
+            print(f"{self.email()} sort {nom} sur sa propre VM", flush=True)
+            return self.json(202, {"ok": True})
         if action not in ACTIONS:
             return self.json(400, {"erreur": "action inconnue"})
         # Sans l'e-mail de la personne : le message du commit et la run sont publics (dépôt public).

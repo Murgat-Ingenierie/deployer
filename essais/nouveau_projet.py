@@ -6,6 +6,7 @@
 # 2. tableau.py : POST /projet (nom, noms pris, lien pour un projet à soi), projet noté une fois le
 #    dépôt créé, lien d'un Claude (/claude/… : marche à suivre, clé posée une seule fois), PR fusionnée d'un projet à
 #    vérifier, PR ouverte sans effet, « Déployer » réservé à son créateur, /etat.json ne montre que ses propres projets.
+#    App sur sa propre VM : réglages refusés pendant la copie ou si sa VM est muette, « sortir » aux administrateurs.
 # 3. demandes.py, etat.py et surveiller.py : à qui est le projet, qui peut ouvrir l'app, première PR fusionnée
 #    mise en ligne une seule fois, app supprimée jamais republiée.
 # 4. nom_du_depot.py : une nouvelle app porte le nom de son dépôt.
@@ -392,6 +393,17 @@ for nom in ("neuf", "rate"):
 t.suivre = vrai_suivre
 verifier("/suivi : un projet créé donne droit à son lien, pas un échec", t.PROJETS_CREES, {"claude-murgat/neuf"})
 verifier("/suivi : projet au nom invalide", appeler("GET", "/suivi?projet=..&depuis=1", None, {"X-Auth-Request-Email": MOI})[0], 400)
+
+# App sur sa propre VM (vm.py) : réglages refusés pendant la copie et si sa VM est muette ; sortie réservée aux administrateurs.
+agir = lambda chemin, email=MOI, **corps: appeler("POST", chemin, json.dumps({"nom": "geree", **corps}), {"X-Tableau": "1", "X-Auth-Request-Email": email})[0]  # noqa: E731
+for titre, app, codes in (("en cours de copie", {"vm": {"etape": "Copie des données"}}, [409, 409, 409, 409]),
+                          ("VM muette", {"vm": {"en_service": True}, "etat": "injoignable"}, [503, 503, 503, 202])):
+    courant.clear(), courant.update({**etat, "apps": [{**etat["apps"][1], "bases": [{"moteur": "mysql"}], "variables": [{"nom": "CLE"}], **app}]})
+    verifier(f"{titre} : clé, accès et base refusés, pause gardée par GitHub",
+             [agir("/secret", variable="CLE", valeur="x"), agir("/acces", acces=[MOI]), agir("/importer?nom=geree&moteur=mysql&fichier=a.sql"), agir("/action", action="desactiver")], codes)
+courant.clear(), courant.update(etat), deposes.clear()
+verifier("sortir : ni son gestionnaire, ni un inconnu ; un administrateur", (agir("/action", action="sortir"), agir("/action", AUTRE, action="sortir"), deposes[:],
+         agir("/action", "admin@exemple.fr", action="sortir"), deposes), (403, 403, [], 202, [{"nom": "geree", "action": "sortir"}]))
 serveur.shutdown()
 
 # --- 3. Le serveur -------------------------------------------------------------------------------------

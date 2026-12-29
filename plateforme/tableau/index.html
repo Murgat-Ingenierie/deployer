@@ -390,6 +390,8 @@
     reactiver: { bouton: 'Remettre en ligne', demande: 'Remise en ligne demandée', titre: n => `Remettre ${n} en ligne ?`,
                  texte: "L'app redémarre dans quelques secondes, à la même adresse." },
     secret: { bouton: 'Enregistrer', demande: 'Nouvelle valeur enregistrée' },
+    sortir: { bouton: 'Sortir sur sa propre VM', demande: 'Passage sur sa propre VM demandé', titre: n => `Sortir ${n} sur sa propre VM, à l'adresse ${n}.${etat.reglages.domaine_direct} ?`,
+              texte: "Une machine à elle seule est créée dans Proxmox, sur le nœud de préproduction ; un administrateur la migre ensuite à la main. L'app reste en ligne pendant sa préparation (une dizaine de minutes), puis s'arrête une à deux minutes, le temps de copier ses données : prévenir qui s'en sert d'enregistrer avant, et de la rouvrir ensuite. Son ancienne adresse renvoie à la nouvelle, et tout se gère toujours ici. Il n'y a pas de bouton pour revenir en arrière." },
     supprimer: { bouton: 'Supprimer', demande: 'Suppression demandée', titre: n => `Supprimer ${n} ?`,
                  texte: "L'app est retirée de la plateforme et son adresse ne répond plus. Ses données restent sur le serveur. Pour la retrouver, un administrateur du tableau la republie." },
   };
@@ -459,6 +461,7 @@
       const app = apps.find(a => a.nom === nom);
       const appliquee = d.action === 'supprimer' ? !app || app.forcage === 'supprimer'
         : d.action === 'desactiver' ? app && !app.active
+        : d.action === 'sortir' ? app && app.vm && new Date(etat.genere) > new Date(d.quand)
         : d.action === 'secret' ? app && (app.renseignees || []).includes(d.variable) && (new Date(app.cree) > new Date(d.quand) || depuis(d.quand) > 60)
         : app && app.active && app.sante === 'ok';
       if (appliquee || depuis(d.quand) > 15 * 60) delete demandes[nom];
@@ -475,6 +478,9 @@
       : app.pause_fiche ? "Mise en pause depuis le tableau de bord, et sa date de revue est passée : la redéployer, dans sa page, puis la remettre en ligne. Rien n'est effacé."
       : "Sa date de revue est passée : la plateforme l'a mise en pause. La redéployer, dans sa page, la remet en ligne pour 6 mois. Rien n'est effacé."];
     if (app.sante === 'ok') return ['En ligne', ''];
+    if (app.vm && app.vm.etape) return ['Arrêtée un instant', 'Elle passe sur sa propre VM : ses données sont en cours de copie.'];
+    if (app.sante === 'VM injoignable') return ['En panne', 'Sa VM ne répond plus, ou son disque est plein : un administrateur regarde dans Proxmox.'];
+    if (app.sante === 'adresse publique injoignable') return ['En panne', "L'app tourne sur sa VM, mais son adresse ne mène plus à la connexion : un administrateur regarde le relais public, son certificat et les services de cette VM."];
     if (app.sante === 'absente') return ['Pas démarrée', "Le serveur n'a pas pu la lancer : la raison est dans l'historique."];
     if (app.sante === 'ne répond pas') return ['En panne', "L'app ne répond plus."];
     if ((app.sante || '').startsWith('répond')) return ['En panne', `L'app répond par une erreur (${app.sante.replace('répond ', 'code ')}).`];
@@ -681,8 +687,13 @@
               changements));
         }
       }
-      if (demande) gerer.append(el('p', { class: 'avertissement' }, 'Une demande est déjà en cours pour cette app.'));
+      const vm = app.vm || {};
+      if (etat.moi.admin && vm.erreur) gerer.append(el('p', { class: 'avertissement' }, `Son passage sur sa propre VM n'a pas abouti : ${vm.erreur}. ${vm.en_service ? 'Ses données y sont déjà' : "L'app et ses données restent ici"} ; « ${VERBES.sortir.bouton} » reprend où il s'est arrêté.`));
+      if (vm.etape) gerer.append(el('p', { class: 'avertissement', role: 'status' }, `L'app passe sur sa propre VM. Étape en cours : ${vm.etape}. D'ici là, rien d'autre ne se change ici.`));
+      else if (demande) gerer.append(el('p', { class: 'avertissement' }, 'Une demande est déjà en cours pour cette app.'));
       else gerer.append(el('div', { class: 'gerer' },
+        etat.moi.admin && (etat.reglages || {}).vm_dediees && (vm.en_service ? vm.erreur : app.sante === 'ok') && !deploiementEnCours(app)
+          ? el('button', { type: 'button', class: 'bouton', dataset: { cle: 'sortir' }, onclick: () => confirmer(app, 'sortir') }, VERBES.sortir.bouton) : null,
         app.revue_depassee ? null : el('button', { type: 'button', class: 'bouton', dataset: { cle: 'pause' }, onclick: () => confirmer(app, app.active ? 'desactiver' : 'reactiver') },
           VERBES[app.active ? 'desactiver' : 'reactiver'].bouton),
         el('button', { type: 'button', class: 'bouton bouton--danger', dataset: { cle: 'supprimer' }, onclick: () => confirmer(app, 'supprimer') }, 'Supprimer')));
@@ -695,10 +706,12 @@
       gerer.append(el('p', { class: 'note' }, `Seuls ${app.gestionnaire ? `${app.gestionnaire}, qui la gère, et ` : ''}les administrateurs du tableau peuvent mettre cette app en pause, la supprimer ou choisir qui peut l'ouvrir. ${devenirAdmin()}`));
     }
 
-    const cpu = parseFloat(app.cpu) || 0;
+    const cpu = parseFloat(app.cpu) || 0, vm = app.vm && app.vm.en_service ? app.vm : null, disque = vm && (vm.disques || [])[0];
     const conso = panneau(
       app.active && mem ? jauge('Mémoire', `${taille(mem.usage)} sur ${taille(mem.limite)}`, mem.part) : el('p', { class: 'note' }, "L'app ne tourne pas : elle ne consomme rien."),
-      app.active && app.cpu ? jauge('Processeur', cpu < 1 ? "moins de 1 % d'un processeur" : `${entier.format(cpu)} % d'un processeur`, cpu, 'Une app a droit à un processeur au plus.') : null,
+      app.active && app.cpu ? jauge('Processeur', cpu < 1 ? "moins de 1 % d'un processeur" : `${entier.format(cpu)} % d'un processeur`, cpu / (vm && vm.processeurs || 1),
+        vm ? `Seule sur sa VM, elle a droit à ses ${vm.processeurs} processeurs.` : 'Une app a droit à un processeur au plus.') : null,
+      disque ? jauge('Disque de sa VM', `${taille(disque.utilise)} sur ${taille(disque.total)}`, disque.utilise / disque.total * 100) : null,
       el('div', { class: 'espace' }, faits([
         ['Données gardées', app.donnees ? taille(app.taille_donnees) : "aucune (l'app ne garde rien)"],
         app.image_taille ? ["Taille de l'app", taille(app.image_taille)] : null,
@@ -706,6 +719,7 @@
 
     const fiche = panneau(faits([
       ['Adresse', lienExterne(app.url, app.url.replace('https://', ''))],
+      vm ? ['Machine', `VM ${vm.vmid} (${vm.ip}), à elle seule`] : null,
       ["Qui peut l'ouvrir", !app.restreinte ? 'Tous les comptes Keycloak, après connexion'
         : app.acces ? pluriel(app.acces.length, 'compte choisi', 'comptes choisis') : `Quelques comptes choisis${app.peut_ouvrir ? ', dont le tien' : ''}`],
       app.techno ? ['Techno', app.techno] : null,
@@ -1389,7 +1403,7 @@
         el('td', { class: 'nombre detail' }, a.anciennes_octets ? `${taille(a.anciennes_octets)} (${a.anciennes})` : '—'),
         el('td', { class: 'nombre total' }, taille(a.octets))))))) : null;
 
-    const conso = [...(etat.apps || []).filter(a => a.active && a.memoire).map(a => ({ nom: a.nom, octets: octetsDocker(a.memoire) })),
+    const conso = [...(etat.apps || []).filter(a => a.active && a.memoire && !(a.vm || {}).en_service).map(a => ({ nom: a.nom, octets: octetsDocker(a.memoire) })),
                    ...services.filter(s => s.memoire).map(s => ({ nom: SERVICES[s.nom] || s.nom, octets: octetsDocker(s.memoire) }))]
       .filter(c => c.octets !== null).sort((a, b) => b.octets - a.octets);
     const qui = panneau(barres(conso));
@@ -1482,6 +1496,9 @@
         : "Aucun rôle reçu pour toi : vérifier que le client deployer-apps de Keycloak garde la portée « roles »."],
       [true, 'Apps publiques', `Sur la même adresse que les autres (<nom>.${r.domaine_interne || 'apps.charlesmurgat.com'}), ouvertes à tout Internet sans connexion.`],
       [r.keycloak, 'Connexion Keycloak des apps', r.keycloak ? `Les apps de *.${r.domaine_interne} demandent une connexion Keycloak.` : 'Pas branchée : seules quelques adresses du réseau passent.'],
+      [r.vm_dediees, 'Sortir une app sur sa propre VM', r.vm_dediees
+        ? `Depuis la page d'une app, un administrateur la fait passer sur une VM Proxmox à elle seule, à l'adresse <nom>.${r.domaine_direct}.`
+        : "Pas branché : installation unique, décrite dans le README de la plateforme (« Sortir une app sur sa propre VM »)."],
       [r.certificats_ovh, 'Certificats HTTPS automatiques', r.certificats_ovh ? "Obtenus et renouvelés seuls (Let's Encrypt, DNS OVH)." : 'Pas branchés : certificat auto-signé.'],
       [r.jeton_lecture, 'Lecture des dépôts privés', r.jeton_lecture ? 'Le serveur peut lire le code des apps privées sur GitHub.' : 'Pas branchée : seules les apps de dépôts publics se construisent.'],
     ].sort((a, b) => Boolean(a[0]) - Boolean(b[0])); // ce qui reste à faire d'abord
@@ -1554,7 +1571,7 @@
   }
   function confirmer(app, action) {
     const v = VERBES[action];
-    if (!etat.moi.actions_directes) {
+    if (!etat.moi.actions_directes && action !== 'sortir') {
       return dialogue(`${v.bouton} ${app.nom} : sur GitHub`, [
         el('p', {}, "Le tableau n'est pas encore relié à GitHub. La même demande s'y fait en quelques clics :"),
         el('ol', {}, el('li', {}, 'ouvrir « Gérer une app » sur GitHub ;'), el('li', {}, 'cliquer « Run workflow » ;'),
@@ -1563,7 +1580,8 @@
         [el('button', { value: 'fermer', class: 'bouton' }, 'Fermer'),
          lienExterne(`${DEPOT}/actions/workflows/gerer.yml`, 'Ouvrir « Gérer une app »', { class: 'bouton bouton--plein' })]);
     }
-    dialogue(v.titre(app.nom), [el('p', {}, v.texte)],
+    const vm = action === 'supprimer' && app.vm && app.vm.en_service ? app.vm : null;
+    dialogue(v.titre(app.nom), [el('p', {}, v.texte), ...(vm ? [el('p', {}, `Sa VM ${vm.vmid} reste allumée avec ses données : prévenir un administrateur, qui la retire dans Proxmox.`)] : [])],
       [el('button', { value: 'annuler', class: 'bouton' }, 'Annuler'),
        el('button', { value: 'ok', class: action === 'supprimer' ? 'bouton bouton--plein bouton--danger' : 'bouton bouton--plein' },
          action === 'supprimer' ? `Supprimer ${app.nom}` : v.bouton)],

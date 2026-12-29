@@ -1,6 +1,7 @@
 # Écrit l'état de la plateforme pour le tableau de bord : pour chaque app du catalogue, santé
 # (/healthz), conso (docker stats), techno (versions posées par l'image officielle) et fiche.
 # Lancé chaque minute par deployer-etat.timer, en root (accès à Docker) ; ne modifie rien d'autre.
+# Pour une app sortie sur sa propre VM (vm.py), ce qui tourne est relevé là-bas, par ce même script.
 import datetime, glob, json, os, re, socket, ssl, subprocess, time, urllib.error, urllib.request
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -134,7 +135,7 @@ def stockage(utilise, images_total, cache):
     r = subprocess.run(["du", "-sxc", "-B1", "/var/lib/containerd", "/var/lib/docker"], capture_output=True, text=True)
     reel = int(r.stdout.split()[-2]) if r.stdout.strip().endswith("total") else None
     autres["cache"] = max(0, reel - (images_total or 0)) if reel else (cache or 0)
-    liste = [{"nom": nom, "app": True, "retiree": not os.path.exists(os.path.join(RACINE, "catalogue", f"{nom}.json")),
+    liste = [{"nom": nom, "app": True, "retiree": not os.path.exists(os.path.join(RACINE, "catalogue", f"{nom}.json")) or bool(sortie_vm(nom).get("en_service")),
               "octets": a["images"] + a.get("donnees", 0) + a.get("base", 0), **a} for nom, a in apps.items()]
     liste = [c for c in liste if c["octets"] >= 1_000_000] + [{"cle": cle, "octets": octets} for cle, octets in autres.items()]
     liste.append({"cle": "systeme", "octets": max(0, utilise - sum(c["octets"] for c in liste))})
@@ -157,11 +158,62 @@ def systemd(unite, *proprietes):
     return dict(l.split("=", 1) for l in sortie.splitlines() if "=" in l)
 
 
+def sortie_vm(nom):
+    """Marque de vm.py : l'app a sa propre VM, ou s'y prépare ; {} sinon. Illisible, elle compte comme sortie (synchro.sh)."""
+    try:
+        vm = dict(json.load(open(f"/var/lib/deployer/vms/{nom}.json")))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, TypeError):
+        return {"en_service": True}
+    if vm.get("etape") and systemd(f"deployer-sortir-{nom}.service", "ActiveState").get("ActiveState") not in ("active", "activating"):
+        vm.update(etape=None, erreur="interrompu (serveur redémarré ?)")
+    return vm
+
+
+def lire_releve(texte, nom):
+    releve = json.loads(texte)
+    return next(a for a in releve["apps"] if a["nom"] == nom), releve
+
+
+def releve_vm(nom, url):
+    """L'app telle que sa VM la relève chaque minute, cette machine et son historique ; sans relevé récent, elle est en panne."""
+    # shortcut: une VM après l'autre, 3 s chacune ; en parallèle au-delà de dix apps sorties.
+    try:
+        r = subprocess.run(["/usr/bin/python3", "-I", f"{RACINE}/plateforme/vm.py", "etat", nom], capture_output=True, text=True, timeout=30)
+        app, releve = lire_releve(r.stdout, nom)
+        if time.time() - datetime.datetime.fromisoformat(releve["genere"]).timestamp() > 180:
+            raise ValueError("relevé arrêté")
+        if app["sante"] == "ok" and not mene_a_la_connexion(url):
+            app["sante"] = "adresse publique injoignable"
+        return app, {k: releve["serveur"][k] for k in ("processeurs", "memoire", "disques")}, [l for l in releve["evenements"][::-1] if f" {nom} : " in l]
+    except (OSError, ValueError, KeyError, TypeError, StopIteration, subprocess.SubprocessError):
+        pass
+    try:  # sa base et ses réglages sont toujours là-bas : ceux du relevé d'avant, plutôt que « pas de base », « à renseigner »
+        avant, _ = lire_releve(open(SORTIE).read(), nom)
+    except (OSError, ValueError, KeyError, TypeError, StopIteration):
+        avant = {}
+    return {**{k: avant[k] for k in ("bases", "renseignees", "acces") if k in avant}, "etat": "injoignable", "sante": "VM injoignable"}, {}, []
+
+
+def mene_a_la_connexion(url):
+    """Adresse publique d'une app sortie : relais, certificat et connexion compris. Sur la VM commune, leur panne coupe
+    aussi le tableau et se voit ; là, l'app répondrait encore à /healthz sans que personne puisse l'ouvrir."""
+    try:
+        urllib.request.build_opener(SansSuivre).open(url, timeout=5).close()
+    except urllib.error.HTTPError as e:
+        return e.code == 302
+    except OSError:
+        pass
+    return False
+
+
 conf = {}
-for ligne in open(os.path.join(RACINE, "plateforme", "config.env")):
-    if "=" in ligne and not ligne.lstrip().startswith("#"):
-        cle, valeur = ligne.strip().split("=", 1)
-        conf[cle] = valeur.strip('"')
+for chemin in (os.path.join(RACINE, "plateforme", "config.env"), "/etc/deployer/vm.env"):  # vm.env : VM d'une seule app (vm.py)
+    for ligne in open(chemin) if os.path.exists(chemin) else []:
+        if "=" in ligne and not ligne.lstrip().startswith("#"):
+            cle, valeur = ligne.strip().split("=", 1)
+            conf[cle] = valeur.strip('"')
 
 stats = {}
 for ligne in docker("stats", "--no-stream", "--format", "{{json .}}").splitlines():
@@ -171,19 +223,21 @@ for ligne in docker("stats", "--no-stream", "--format", "{{json .}}").splitlines
     except (ValueError, KeyError):
         pass
 
-apps = []
+apps, ailleurs = [], []  # ailleurs : historique des apps sorties, tenu par leur VM
 try:  # dépôt -> qui a lancé son premier déploiement depuis le tableau (demandes.py)
     deployeurs = json.load(open("/var/lib/deployer/deployeurs.json"))
 except (OSError, ValueError):
     deployeurs = {}
-for chemin in sorted(glob.glob(os.path.join(RACINE, "catalogue", "*.json"))):
+for chemin in sorted(glob.glob(os.path.join(RACINE, "catalogue", f"{conf.get('SEULE_APP', '*')}.json"))):
     try:
         fiche = json.load(open(chemin))
         nom = fiche["nom"]
     except (ValueError, KeyError, OSError):
         continue
     voie = fiche.get("voie")
-    hote = f"{nom}.{conf.get('DOMAINE_INTERNE')}"
+    vm = sortie_vm(nom)
+    sortie = bool(vm) and vm.get("en_service") is not False
+    hote = conf.get("HOTE") or f"{nom}.{conf.get('DOMAINE_DIRECT' if sortie else 'DOMAINE_INTERNE')}"
     # Même règle que synchro.sh : une demande du tableau compte jusqu'à ce que le catalogue dise pareil.
     actif, forcage = fiche.get("active") is not False, None
     try:
@@ -239,6 +293,15 @@ for chemin in sorted(glob.glob(os.path.join(RACINE, "catalogue", "*.json"))):
                 pass
     except (OSError, ValueError, KeyError, AttributeError):
         pass
+    if vm:
+        app["vm"] = {k: vm.get(k) for k in ("vmid", "ip", "etape", "erreur", "en_service")}
+    if sortie:
+        distante, machine, historique = releve_vm(nom, app["url"])
+        ailleurs += historique
+        if "renseignees" in distante:  # la liste et les réglages qui s'appliquent vraiment : ceux de sa VM
+            app.pop("acces", None), app.pop("renseignees")
+        apps.append({**distante, **app, "vm": {**app["vm"], **machine}})
+        continue
     app.update(conteneur(f"app-{nom}", stats))
     image = docker("inspect", "-f", "{{.Config.Image}}", f"app-{nom}").strip()
     app["image"], app["techno"] = image, techno(image) if image else ""
@@ -276,7 +339,8 @@ for nom in PLATEFORME:
 
 journal = subprocess.run(["journalctl", "-u", "deployer-synchro.service", "--since", "-7d", "-o", "cat", "--no-pager"],
                          capture_output=True, text=True, timeout=30).stdout
-evenements = [l for l in journal.splitlines() if re.match(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} ", l)][-80:]
+evenements = [l for l in journal.splitlines() if re.match(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} ", l)]
+evenements = sorted(evenements + ailleurs, key=lambda l: l[:19])[-80:]
 
 secrets = "/etc/deployer/secrets"
 
@@ -330,6 +394,8 @@ reglages = {
     "certificats_ovh": os.path.exists(f"{secrets}/traefik-ovh.env"),
     "jeton_lecture": os.path.exists(f"{secrets}/github-lecture.token"),
     "domaine_interne": conf.get("DOMAINE_INTERNE"),
+    "domaine_direct": conf.get("DOMAINE_DIRECT"),
+    "vm_dediees": os.path.exists(f"{secrets}/proxmox.env"),  # sortir une app sur sa propre VM (vm.py)
     "supervision": bool(conf.get("HEARTBEAT_URL")),
     "sauvegardes": os.path.exists("/etc/systemd/system/deployer-sauvegarde.timer"),
     "mises_a_jour_auto": any(l.startswith("GITHUB_TOKEN=") for l in lire_lignes(f"{secrets}/tableau.env")),
@@ -411,8 +477,9 @@ def surveiller_publication():
     minutes = int((time.time() - dernier) / 60)
     if (minutes >= 20) == arretee or not chat.get("CHAT_URL") or not chat.get("CHAT_TOKEN"):
         return
-    corps = {"event": "arret" if minutes >= 20 else "reprise", "app": "plateforme",
-             "dashboardUrl": f"https://tableau.{conf.get('DOMAINE_INTERNE')}/#/serveur"}
+    seule = conf.get("SEULE_APP")
+    corps = {"event": "arret" if minutes >= 20 else "reprise", "app": seule or "plateforme",
+             "dashboardUrl": f"https://tableau.{conf.get('DOMAINE_INTERNE')}/#/" + (f"apps/{seule}" if seule else "serveur")}
     if minutes >= 20:
         corps["minutes"] = minutes
     requete = urllib.request.Request(f"{chat['CHAT_URL'].rstrip('/')}/support/deploy", method="POST", data=json.dumps(corps).encode(),

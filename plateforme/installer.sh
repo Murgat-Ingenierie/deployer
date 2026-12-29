@@ -73,9 +73,12 @@ cat >/etc/systemd/system/deployer-isolement.service <<EOF
 [Unit]
 Description=Contrôle du pare-feu des conteneurs (essais/isolement.sh)
 After=docker.service deployer-parefeu.service
+# Machine neuve : pas avant un premier passage complet, il lui manquerait les conteneurs à joindre.
+ConditionPathExists=/var/lib/deployer/synchro-ok
 
 [Service]
 Type=oneshot
+EnvironmentFile=-/etc/deployer/vm.env
 ExecStart=/bin/sh -c 'bash $RACINE/essais/isolement.sh >/var/lib/deployer/isolement.txt 2>&1 || { python3 -I $RACINE/plateforme/alertes.py pare-feu "\$\$(grep -m 3 ÉCHEC /var/lib/deployer/isolement.txt)"; exit 1; }'
 EOF
 cat >/etc/systemd/system/deployer-isolement.timer <<'EOF'
@@ -129,3 +132,9 @@ systemctl daemon-reload
 systemctl enable --now deployer-parefeu.service deployer-synchro.timer deployer-etat.timer deployer-isolement.timer deployer-demandes.path >/dev/null 2>&1
 systemctl restart deployer-parefeu.service
 echo "plateforme installée"
+
+# Apps sorties sur leur propre VM (vm.py) : ces réglages et les secrets de la plateforme y sont remis aussi. Pas pendant
+# une sortie (« etape ») : si elle échouait au même moment, l'app se retrouverait aux deux endroits.
+for marque in $(grep -ls '"en_service": true' /var/lib/deployer/vms/*.json | xargs -r grep -l '"etape": null'); do
+  python3 -I "$RACINE/plateforme/vm.py" sortir "$(basename "$marque" .json)" || echo "$marque : VM pas remise à niveau, relancer ce script" >&2
+done

@@ -50,7 +50,7 @@ class SansSuivre(urllib.request.HTTPRedirectHandler):  # le jeton GitHub ne suit
 
 
 def liens(nom, f):
-    l = {"appUrl": f"https://{nom}.{DOMAINE}", "dashboardUrl": f"https://tableau.{DOMAINE}/#/apps/{nom}"}
+    l = {"appUrl": f"https://{os.environ.get('HOTE') or f'{nom}.{DOMAINE}'}", "dashboardUrl": f"https://tableau.{DOMAINE}/#/apps/{nom}"}
     if f.get("depot"):
         l["repoUrl"] = f"https://github.com/{f['depot']}"
     return l
@@ -59,6 +59,8 @@ def liens(nom, f):
 def envoyer(corps):
     if premier_passage:
         return  # premier passage : on prend l'état actuel pour acquis, sans tout annoncer
+    if os.environ.get("HOTE") and corps.get("detail"):  # app sur sa propre VM (vm.py) : c'est là qu'il faut regarder
+        corps["detail"] = court(f"VM de {os.environ['HOTE']} : {corps['detail']}")
     requete = urllib.request.Request(f"{chat['CHAT_URL'].rstrip('/')}/support/deploy", method="POST",
                                      data=json.dumps(corps).encode(),
                                      headers={"Authorization": f"Bearer {chat['CHAT_TOKEN']}", "Content-Type": "application/json"})

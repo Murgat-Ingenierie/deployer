@@ -13,7 +13,9 @@
 # - accès donné au Claude d'une app ou d'un projet (« relie ») : sa date, dans /var/lib/deployer/relies.json ; le tableau
 #   dit quand il a expiré ;
 # - PR fusionnée dans le dépôt d'une app ou d'un projet (« verifier », webhook GitHub reçu par le tableau) :
-#   surveiller.py vérifie sa nouvelle version tout de suite, et la met en ligne si elle est prête.
+#   surveiller.py vérifie sa nouvelle version tout de suite, et la met en ligne si elle est prête ;
+# - app à sortir sur sa propre VM (« sortir », administrateurs) : vm.py, à part lui aussi. Ensuite, ce qui touche
+#   cette app est transmis à sa VM, qui l'applique avec ce même script ; ici, seulement ce que le tableau affiche.
 # Lancé par deployer-demandes.path, en root. Le tableau (sans droits) ne fait que déposer des
 # fichiers JSON dans /var/lib/deployer/demandes ; tout est revérifié ici.
 import glob, json, os, re, subprocess, time
@@ -99,6 +101,23 @@ def poser_projet(nom, email):
         poser_acces(nom, {"acces": [email], "gestionnaire": email})
 
 
+def transmettre(nom, *fichiers):
+    """App sur sa propre VM (vm.py ; marque illisible : comme synchro.sh, elle l'est) : la demande part là-bas. VM
+    injoignable : erreur, et rien ne change ici non plus. Faux si l'app est sur cette VM."""
+    try:
+        if json.load(open(f"/var/lib/deployer/vms/{nom}.json")).get("en_service") is False:
+            return False
+    except FileNotFoundError:
+        return False
+    except ValueError:
+        pass
+    r = subprocess.run(["/usr/bin/python3", "-I", f"{RACINE}/plateforme/vm.py", "transmettre", nom, *fichiers],
+                       capture_output=True, text=True, timeout=600)  # base à charger : 1 Go au plus
+    if r.returncode:
+        raise ValueError(f"non reçue par sa VM : {r.stderr.strip()[-300:]}")
+    return True
+
+
 def noter_relie(nom):
     try:
         table = dict(json.load(open(RELIES)))
@@ -132,10 +151,19 @@ for chemin in glob.glob(f"{DEMANDES}/*.json"):
             noter_relie(nom)
             print(f"{nom} : accès donné à un Claude", flush=True)
             continue  # rien à publier : le relevé d'une minute suffit
+        elif action == "sortir":
+            r = subprocess.run(["systemd-run", f"--unit=deployer-sortir-{nom}", "--collect", "--quiet",
+                                "/usr/bin/python3", "-I", f"{RACINE}/plateforme/vm.py", "sortir", nom], capture_output=True, text=True, timeout=30)
+            if r.returncode:
+                raise ValueError(f"sortie impossible (déjà en cours ?) : {r.stderr.strip()[-200:]}")
+            print(f"{nom} : sortie sur sa propre VM lancée", flush=True)
+            continue  # rien à publier ici avant la bascule
         elif action == "secret":
-            poser_secret(nom, fiche, demande.get("variable"), demande.get("valeur"))
+            if not transmettre(nom, chemin):
+                poser_secret(nom, fiche, demande.get("variable"), demande.get("valeur"))
             print(f"{nom} : {demande['variable']} renseignée (valeur masquée)", flush=True)
         elif action in ("desactiver", "reactiver", "supprimer"):
+            transmettre(nom, chemin)
             with open(f"{FORCAGES}/{nom}.tmp", "w") as f:  # la dernière demande pour une app l'emporte
                 json.dump({"action": action, "quand": time.time()}, f)
             os.replace(f"{FORCAGES}/{nom}.tmp", f"{FORCAGES}/{nom}.json")
@@ -145,6 +173,7 @@ for chemin in glob.glob(f"{DEMANDES}/*.json"):
                                capture_output=True, text=True, timeout=75)  # au-delà, la synchro (5 min) prend le relais
             print((r.stdout + r.stderr).strip() or f"{nom} : vérifiée après une PR fusionnée, rien de nouveau", flush=True)
         elif action == "acces":
+            transmettre(nom, chemin)
             poser_acces(nom, demande)
             print(f"{nom} : accès ou gestionnaire changés", flush=True)
         elif action == "importer":
@@ -158,6 +187,18 @@ for chemin in glob.glob(f"{DEMANDES}/*.json"):
             if moteur not in ([base] if isinstance(base, str) else base or []):
                 os.remove(f"{DEMANDES}/{fichier}")
                 raise ValueError("cette app ne déclare pas cette base")
+            ailleurs = True
+            try:
+                # Envoi commencé avant la sortie : la base partirait à moitié chargée (vm.py fait le contrôle inverse).
+                if subprocess.run(["systemctl", "is-active", "--quiet", f"deployer-sortir-{nom}.service"]).returncode == 0:
+                    raise ValueError("l'app passe sur sa propre VM : renvoyer la base ensuite")
+                ailleurs = transmettre(nom, chemin, f"{DEMANDES}/{fichier}")
+            finally:
+                if ailleurs:
+                    os.remove(f"{DEMANDES}/{fichier}")
+            if ailleurs:
+                print(f"{nom} : {nom_fichier} envoyé à sa VM, qui le charge", flush=True)
+                continue
             r = subprocess.run(["systemd-run", f"--unit=deployer-import-{nom}", "--collect", "--quiet",
                                 "/usr/bin/python3", "-I", f"{RACINE}/plateforme/base.py", "importer", nom, moteur,
                                 f"{DEMANDES}/{fichier}", nom_fichier], capture_output=True, text=True, timeout=30)
