@@ -188,7 +188,8 @@ done
 
 if iptables -C FORWARD -j DOCKER-USER 2>/dev/null; then resultats+=$'\n== ok     FORWARD passe par DOCKER-USER'
 else resultats+=$'\n== ÉCHEC  FORWARD ne passe pas par DOCKER-USER'; fi
-if iptables -t nat -S DEPLOYER-DNS | grep -q DNAT; then resultats+=$'\n== ok     DNS du routeur redirigé'
+if iptables -t nat -S DEPLOYER-DNS | grep -q DNAT && iptables -t nat -C OUTPUT -j DEPLOYER-DNS 2>/dev/null; then
+  resultats+=$'\n== ok     DNS du routeur redirigé, pour la VM aussi'
 else resultats+=$'\n== ÉCHEC  DNS du routeur non redirigé'; fi
 # IPv6 local (fe80::, fc00::) : rien n'y répond qui prouverait le refus, on vérifie les règles.
 if ip6tables -S DEPLOYER-DEMONS | grep -q fe80::/10; then resultats+=$'\n== ok     IPv6 local refusé à dockerd'
