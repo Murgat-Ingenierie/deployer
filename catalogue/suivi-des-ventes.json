@@ -1,7 +1,7 @@
 {
   "nom": "suivi-des-ventes",
   "depot": "claude-murgat/suivi-des-ventes",
-  "commit": "b76d20f5dad493769efec5785fc4308ccee47622",
+  "commit": "4e64861edeedb7c783c85f4f8ca7f509f4f4bf1e",
   "voie": "auto",
   "donnees": true,
   "proprietaire": "MurgatAdmin",
