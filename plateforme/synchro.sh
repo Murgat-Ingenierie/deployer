@@ -18,9 +18,15 @@ SECRETS_APPS=$SECRETS/apps
 DONNEES=/srv/apps
 # shellcheck source=config.env
 . "$RACINE/plateforme/config.env" # DOMAINE_INTERNE, KEYCLOAK_ISSUER, HEARTBEAT_URL, GID_CONSTRUCTION, GID_APPS
-# VM d'une seule app (vm.py) : SEULE_APP et HOTE, son adresse ; exportés pour compose et alertes.py.
-# shellcheck source=/dev/null
-if [ -f /etc/deployer/vm.env ]; then set -a; . /etc/deployer/vm.env; set +a; fi
+# VM d'une seule app (vm.py) : SEULE_APP et HOTE, son adresse, et IP_VM, celle de la VM sur le réseau local, où l'app
+# répond aussi ; exportés pour compose et alertes.py.
+if [ -f /etc/deployer/vm.env ]; then
+  set -a
+  # shellcheck source=/dev/null
+  . /etc/deployer/vm.env
+  IP_VM=$(ip -4 route get 1.1.1.1 | grep -o 'src [0-9.]*' | cut -d' ' -f2)
+  set +a
+fi
 # shellcheck source=groupe.sh
 . "$RACINE/plateforme/groupe.sh" # groupes_origine : groupes d'une app lancée sous GID_APPS
 
@@ -109,6 +115,7 @@ EOF
 
 route() { # $1 nom ; toutes les apps passent par Keycloak
   local hote="Host(\`${HOTE:-$1.$DOMAINE_INTERNE}\`)" comptes=""
+  [ -n "${IP_VM:-}" ] && hote="($hote || Host(\`$IP_VM\`))"
   # Comptes choisis dans le tableau (vide : tous) : après la connexion, le tableau dit à Traefik si le
   # compte est dans la liste ; les autres voient à qui demander l'accès (403). Fichier illisible :
   # personne plutôt que tout le monde.
@@ -123,8 +130,18 @@ print(",".join(urllib.parse.quote(e, safe="@") for e in json.load(open(sys.argv[
   [ "$mode_prive" = keycloak ] && routeur "app-$1-oauth2" "$hote && PathPrefix(\`/oauth2/\`)" oauth2-proxy securite 1000
   # Retour de Keycloak d'une app sur sa propre VM (compose.yml) : sans le cookie de session, comme sur auth.<zone>.
   [ -n "${HOTE:-}" ] && routeur "app-$1-retour" "$hote && Path(\`/oauth2/callback\`)" oauth2-proxy "securite, sans-session" 1001
+  # Connexion commencée par l'adresse locale : Keycloak la rend au nom de l'app, seul qu'il connaisse ; elle finit là où
+  # elle a commencé (state d'oauth2-proxy : « nonce:adresse demandée », encodée), son cookie CSRF y est.
+  [ -n "${IP_VM:-}" ] && routeur "app-$1-retour-local" \
+    "Host(\`$HOTE\`) && Path(\`/oauth2/callback\`) && QueryRegexp(\`state\`, \`^[^:]+:https%3A%2F%2F${IP_VM//./[.]}%2F\`)" noop@internal adresse-locale 1002
+  [ -n "$comptes${IP_VM:-}" ] && echo "  middlewares:"
+  [ -n "${IP_VM:-}" ] && cat <<EOF
+    adresse-locale:
+      redirectRegex:
+        regex: "^https?://[^/]+/"
+        replacement: "https://$IP_VM/"
+EOF
   [ -n "$comptes" ] && cat <<EOF
-  middlewares:
     comptes-$1:
       forwardAuth:
         address: "http://deployer-tableau:8080/autoriser?app=$1&comptes=$comptes"
