@@ -42,10 +42,14 @@ lancer() { # $1 réseau, puis les cibles ; DNS_ESSAI : le --dns que synchro.sh d
   docker run --rm --network "$reseau" ${DNS_ESSAI:+--dns "$DNS_ESSAI"} --cap-drop ALL --user 65534 -v "$d/essai.sh:/essai.sh:ro" \
     --entrypoint sh "$image" /essai.sh "$@" 2>&1 || echo "ÉCHEC  contrôle impossible sur le réseau $reseau"
 }
+joindre() { # $1 UID, $2 adresse, $3 port : la connexion aboutit-elle ?
+  setpriv --reuid "$1" --regid "$1" --clear-groups timeout 5 bash -c "exec 3<>/dev/tcp/$2/$3" 2>/dev/null
+}
 
 docker network create audit-isolement >/dev/null
 passerelle=$(docker network inspect -f '{{range .IPAM.Config}}{{.Gateway}}{{end}}' audit-isolement)
-mapfile -t liste < <(cibles; echo "ferme $passerelle:22"; echo "ferme 172.16.1.34:8765"; for a in $relais_ips; do echo "ferme $a:8080"; done)
+mapfile -t liste < <(cibles; echo "ferme $passerelle:22"; for a in $relais_ips; do echo "ferme $a:8080"; done
+  awk '$1 !~ /^#/ && NF && $2 != "internet" {print "ferme " $2 ":" $3}' "$RACINE/parefeu-exceptions" | sort -u) # ouvertes à leur app seulement
 resultats=$'== réseau neuf\n'$(lancer audit-isolement "${liste[@]}")
 
 # Apps à exception : leurs lignes ouvertes, et Internet seulement par leurs lignes « internet » ; sans
@@ -59,7 +63,12 @@ for app in $(grep -vE '^[[:space:]]*(#|$)' "$RACINE/parefeu-exceptions" | awk '{
       e=ferme; grep -qx "internet ${c##*:}" <<<"$lignes" && e=ouvert; echo "$e $c"
     done
     if [ -n "$DNS_ESSAI" ]; then echo "ferme dns"; else echo "ouvert dns"; fi
-    awk '$1 != "internet" {print "ouvert " $1 ":" $2}' <<<"$lignes")
+    awk '$1 != "internet" && $2 != 9100 {print "ouvert " $1 ":" $2}' <<<"$lignes")
+  # Imprimante (9100) : éteinte, elle ne répond pas non plus à la VM, que rien ne retient ; ce n'est pas un échec.
+  for ip in $(awk '$2 == 9100 {print $1}' <<<"$lignes"); do
+    if joindre 0 "$ip" 9100; then liste+=("ouvert $ip:9100")
+    else resultats+=$'\n'"attention  app-$app : l'imprimante $ip ne répond pas, même à la VM (éteinte, ou changée d'adresse)"; fi
+  done
   resultats+=$'\n'"== app-$app ($(paste -sd, <<<"$lignes"))"$'\n'$(lancer "app-$app" "${liste[@]}")
   if [ -n "$DNS_ESSAI" ] && dns=$(docker inspect -f '{{json .HostConfig.Dns}}' "app-$app" 2>/dev/null) && [ "$dns" != '["127.0.0.1"]' ]; then
     resultats+=$'\n'"ÉCHEC  conteneur app-$app sans --dns 127.0.0.1 : DNS ouvert"
@@ -151,9 +160,6 @@ else resultats+=$'\n'"ÉCHEC  jeton de registre sur le réseau local pas refusé
 
 # Comptes de la VM autres que root (sessions SSH, Claude…) : ni réseau des conteneurs, ni données des
 # apps, ni accès à leurs processus (/proc : environnement, fichiers), ni ptrace hors de leurs descendants.
-joindre() { # $1 UID, $2 adresse, $3 port : la connexion aboutit-elle ?
-  setpriv --reuid "$1" --regid "$1" --clear-groups timeout 5 bash -c "exec 3<>/dev/tcp/$2/$3" 2>/dev/null
-}
 tableau_ip=$(ip_de deployer-tableau)
 # Le refus ne prouve quelque chose que si root, lui, joint le tableau.
 if [ -z "$tableau_ip" ] || ! joindre 0 "$tableau_ip" 8080; then

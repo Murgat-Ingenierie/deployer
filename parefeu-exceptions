@@ -8,3 +8,7 @@ factures 172.16.1.34 8765
 # factures : notifications web push (Google, Mozilla, Apple) et annuaire Keycloak (auth.charlesmurgat.com).
 factures internet 443
 suivisub 172.16.1.34 8765
+# gmao : son imprimante d'étiquettes, à l'adresse réglée dans les paramètres de l'app ; si elle change, corriger les deux.
+gmao 172.16.3.12 9100
+# gmao : annuaire Keycloak (auth.charlesmurgat.com).
+gmao internet 443
