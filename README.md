@@ -222,8 +222,8 @@ adresse ; relais, sauvegarde de nuit et tableau la retrouvent sur l'un ou l'autr
 
 **Depuis le réseau local**, l'app s'ouvre aussi par l'adresse IP de sa VM (ligne « Machine » de sa page), toujours derrière
 Keycloak : son trafic ne passe alors plus par le relais. Le navigateur y signale un certificat inconnu, aucune autorité n'en
-délivrant pour une adresse privée. La connexion, elle, passe toujours par Internet. Une app qui n'admet que son nom (« hôtes
-autorisés ») refuse cette adresse. Essai : `bash essais/adresse_locale.sh`.
+délivrant pour une adresse privée. La connexion, elle, passe par Internet, sauf sur un poste réglé comme dans « Au bureau, sans
+Internet ». Une app qui n'admet que son nom (« hôtes autorisés ») refuse cette adresse. Essai : `bash essais/adresse_locale.sh`.
 
 Ensuite, rien ne change pour la personne qui la gère : PR fusionnée, tableau, clés, accès, « Charger une base », alertes.
 Sa VM fait tourner cette même plateforme, limitée à elle par `/etc/deployer/vm.env` (`SEULE_APP`, `HOTE`) : son trafic et sa
