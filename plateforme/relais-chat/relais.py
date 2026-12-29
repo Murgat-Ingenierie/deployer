@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 CHAT_URL = os.environ.get("CHAT_URL", "").rstrip("/")
 JETON = os.environ.get("RELAIS_CHAT_TOKEN", "")
 DOMAINE = os.environ.get("DOMAINE", "")  # adresse des apps : https://<app>.<DOMAINE>
+HOTE = os.environ.get("HOTE", "")  # adresse de l'app quand elle a sa propre VM (vm.py)
 TABLE = os.environ.get("TABLE", "/table/apps.json")
 PORT = int(os.environ.get("PORT", "8080"))
 MAX_APP_HEURE = int(os.environ.get("MAX_APP_HEURE", "100"))  # messages par app et par heure
@@ -92,8 +93,11 @@ def valider(app, donnees):  # (message pour le chat, None) ou (None, raison du r
         if not isinstance(lien, str) or len(lien) > LIEN_MAX or not LIEN.fullmatch(lien):
             return None, f"lien : adresse de {LIEN_MAX} caractères au plus, caractères d'URL seulement (sans espace ni guillemet)"
         p = urllib.parse.urlsplit(lien)
+        if HOTE and p.netloc == HOTE:  # app sur sa propre VM : le chat n'admet que son ancienne adresse, qui y renvoie
+            p = p._replace(netloc=f"{app}.{DOMAINE}")
+            lien = p.geturl()
         if not DOMAINE or p.scheme != "https" or p.netloc != f"{app}.{DOMAINE}":
-            return None, f"lien : seulement vers l'app elle-même (https://{app}.{DOMAINE}/…)"
+            return None, f"lien : seulement vers l'app elle-même (https://{HOTE or f'{app}.{DOMAINE}'}/…)"
         if "oauth2" in urllib.parse.unquote(p.path).lower():  # connexion et déconnexion de la plateforme
             return None, "lien : pas vers /oauth2/ (connexion de la plateforme)"
         message["lien"] = lien

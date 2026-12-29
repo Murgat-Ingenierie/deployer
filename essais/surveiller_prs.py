@@ -458,6 +458,14 @@ with tempfile.TemporaryDirectory() as dossier:
         image["valeur"] = conteneur_vu
         verifier(f"publiée, conteneur {conteneur_vu[0] or 'absent'} : échec", issue({"nom": "essai", "commit": NOUVEAU_EN_LIGNE}), "echec")
         verifier(f"publiée, conteneur {conteneur_vu[0] or 'absent'} : message", (attendu in dit(), "pas pu" in dit()), (True, True))
+    # App sur sa propre VM (vm.py) : d'après le relevé, jamais d'après un conteneur d'ici.
+    for releve, attendu, mot in (({"image": f"local/essai:{NOUVEAU_EN_LIGNE[:12]}", "etat": "running", "sante": "ok"}, "en ligne", "en ligne"),
+                                 ({"etat": "injoignable", "sante": "VM injoignable"}, "echec", "ne répond plus")):
+        messages.clear()
+        lancement()
+        apps["essai"] = {"gestionnaire": "gabin@exemple.fr", "vm": {"en_service": True}, **releve}
+        verifier(f"sur sa VM, {releve['sante']}", (issue({"nom": "essai", "commit": NOUVEAU_EN_LIGNE}), mot in dit()), (attendu, True))
+    apps["essai"] = {"gestionnaire": "gabin@exemple.fr"}
     messages.clear()
     lancement(quand=time.time() - 46 * 60)
     runs["liste"] = []

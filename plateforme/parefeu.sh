@@ -26,6 +26,9 @@ set -eu
 RACINE=$(cd "$(dirname "$0")/.." && pwd)
 . "$RACINE/plateforme/config.env" # IP_ENTREPRISE, GID_CONSTRUCTION
 DNS_PUBLIC=1.1.1.1
+# Carte réseau de la VM (ens18, ou eth0 nommée par cloud-init) : la seule qui a un matériel derrière, à la
+# différence des ponts et des cartes de Docker.
+carte=$(ls -d /sys/class/net/*/device | head -n 1 | cut -d/ -f5)
 interdits="10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 $IP_ENTREPRISE"
 routeur=$(awk '/^nameserver/ && $2 !~ /:/ {print $2}' /etc/resolv.conf) # IPv4 : une adresse IPv6 ferait échouer tout iptables-restore
 # Le chemin d'un cgroup est résolu au chargement de la règle : rechargée à chaque passage, la
@@ -44,9 +47,9 @@ if [ "${1:-}" != avant ]; then
     id=$(docker network inspect -f '{{.Id}}' "app-$app" 2>/dev/null) || continue # app pas encore lancée
     pont="br-${id:0:12}"
     if [ "$ip" = internet ]; then
-      sorties+="-A DOCKER-USER -i $pont -o ens18 -p tcp --dport $port -j RETURN"$'\n'
+      sorties+="-A DOCKER-USER -i $pont -o $carte -p tcp --dport $port -j RETURN"$'\n'
     else
-      locales+="-A DOCKER-USER -i $pont -o ens18 -d $ip -p tcp --dport $port -j RETURN"$'\n'
+      locales+="-A DOCKER-USER -i $pont -o $carte -d $ip -p tcp --dport $port -j RETURN"$'\n'
     fi
     [[ " $ponts " == *" $pont "* ]] || ponts+="$pont "
   done < <(grep -vE '^[[:space:]]*(#|$)' "$RACINE/parefeu-exceptions" 2>/dev/null || true)
@@ -62,7 +65,7 @@ ip_valide() { # quatre nombres de 0 à 255, sans zéro en tête
   for o in "${BASH_REMATCH[@]:1}"; do [ "$o" -le 255 ] || return 1; done
 }
 if ip_valide "${RELAIS_CHAT_IP:-}" && [[ "${RELAIS_CHAT_PORT:-}" =~ ^[1-9][0-9]{0,4}$ ]] && [ "$RELAIS_CHAT_PORT" -le 65535 ]; then
-  locales+="-A DOCKER-USER -i $PONT_RELAIS -o ens18 -d $RELAIS_CHAT_IP -p tcp --dport $RELAIS_CHAT_PORT -j RETURN"$'\n'
+  locales+="-A DOCKER-USER -i $PONT_RELAIS -o $carte -d $RELAIS_CHAT_IP -p tcp --dport $RELAIS_CHAT_PORT -j RETURN"$'\n'
 elif [ -n "${RELAIS_CHAT_IP:-}${RELAIS_CHAT_PORT:-}" ]; then
   echo "config.env : RELAIS_CHAT_IP ou RELAIS_CHAT_PORT invalide, le relais ne joint pas le chat" >&2
 fi
@@ -91,13 +94,13 @@ regles=$(
   echo "-A DOCKER-USER -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN"
   printf '%s' "$locales"
   for reseau in $interdits; do
-    echo "-A DOCKER-USER -o ens18 -d $reseau -j DROP"
+    echo "-A DOCKER-USER -o $carte -d $reseau -j DROP"
   done
   # Apps à exception : Internet fermé, sauf leurs lignes « internet » (après les interdits : une
   # telle ligne ne rouvre jamais le réseau local).
   printf '%s' "$sorties"
   for pont in $ponts; do
-    echo "-A DOCKER-USER -i $pont -o ens18 -j DROP"
+    echo "-A DOCKER-USER -i $pont -o $carte -j DROP"
   done
   echo "-A DOCKER-USER -j RETURN"
   for m in "${demons[@]}"; do
@@ -106,7 +109,7 @@ regles=$(
       echo "-A DEPLOYER-DEMONS $m -d $dns -p tcp --dport 53 -j RETURN"
     done
     for reseau in $interdits; do
-      echo "-A DEPLOYER-DEMONS $m -o ens18 -d $reseau -j REJECT"
+      echo "-A DEPLOYER-DEMONS $m -o $carte -d $reseau -j REJECT"
     done
   done
   echo "COMMIT"
@@ -131,8 +134,8 @@ regles6=$(
   echo "-A DEPLOYER-HOTE -i br-+ -j DROP"
   comptes
   for m in "${demons[@]}"; do
-    echo "-A DEPLOYER-DEMONS $m -o ens18 -d fe80::/10 -j REJECT"
-    echo "-A DEPLOYER-DEMONS $m -o ens18 -d fc00::/7 -j REJECT"
+    echo "-A DEPLOYER-DEMONS $m -o $carte -d fe80::/10 -j REJECT"
+    echo "-A DEPLOYER-DEMONS $m -o $carte -d fc00::/7 -j REJECT"
   done
   echo "COMMIT"
 )

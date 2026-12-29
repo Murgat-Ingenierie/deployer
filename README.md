@@ -208,6 +208,65 @@ dépose une demande « verifier » que `demandes.py` applique aussitôt (`survei
 d'autre n'est cru du message : `surveiller.py` revérifie tout sur GitHub. Sans le secret, `/github`
 répond 503 et seule la synchro (5 minutes) repère les fusions.
 
+## Sortir une app sur sa propre VM
+
+Page d'une app dans le tableau, **Sortir sur sa propre VM** (administrateurs) : la plateforme lui crée une VM sur le
+nœud Proxmox `preprod` (Debian 13, 2 processeurs, 4 Go de mémoire, 32 Go de disque plus ses données) et l'y installe à
+l'adresse `https://<nom>.charlesmurgat.com`. L'app reste en ligne pendant la préparation (une dizaine de minutes), puis
+s'arrête une à deux minutes, le temps de copier ses données. Son ancienne adresse renvoie à la nouvelle. Si elle ne fait pas
+ses preuves là-bas (`/healthz`, puis la page de connexion à l'adresse publique), elle repart sur la VM commune, où ses données
+n'ont pas bougé ; la page de l'app dit pourquoi, et le même bouton reprend où il s'était arrêté.
+
+**De `preprod` à `app`** : à la main dans Proxmox, « Migrer » sur sa VM, même allumée. Rien d'autre à changer : elle garde son
+adresse ; relais, sauvegarde de nuit et tableau la retrouvent sur l'un ou l'autre nœud.
+
+Ensuite, rien ne change pour la personne qui la gère : PR fusionnée, tableau, clés, accès, « Charger une base », alertes.
+Sa VM fait tourner cette même plateforme, limitée à elle par `/etc/deployer/vm.env` (`SEULE_APP`, `HOTE`) : son trafic et sa
+connexion ne passent plus par la VM commune, qui ne garde que le tableau et les mises en ligne. L'app a droit à tous les
+processeurs de sa VM et à sa mémoire moins 1,5 Go (jamais moins que ce que demande son `deploy.json`) : pour l'agrandir,
+changer la VM dans Proxmox et la redémarrer (une base garde sa limite de 512 Mo). Code : `plateforme/vm.py` ; essais :
+`python3 -I essais/vm.py`.
+
+**À vérifier dans l'app avant de la sortir** : ce qui retient son ancienne adresse (hôtes autorisés, connexion ou webhook d'un
+service extérieur ; les liens déjà envoyés restent bons grâce au renvoi) et les machines du bureau qu'elle joint, si elles
+n'acceptent que l'adresse de la VM commune. Ce qu'elle garde dans le navigateur (brouillons, installation PWA) ne suit pas :
+c'est lié à l'adresse.
+
+**Installation, une fois**, depuis une copie de ce dépôt :
+
+1. Keycloak, client `deployer-apps`, « Valid redirect URIs » : ajouter `https://auth.apps.charlesmurgat.com/vm/*` (garder
+   l'existante). Chaque app sortie a ainsi sa propre adresse de retour : un code de connexion qu'elle recevrait n'ouvre
+   aucune autre app.
+2. Réserver la plage `VM_ADRESSES` de `plateforme/config.env` (rien d'autre dedans, ni DHCP).
+3. Proxmox (compte limité au groupe « deployer », image de Debian sur `preprod`, sauvegarde chaque nuit) et relais, depuis le
+   nœud `app`, que joint le VPS ; l'accès part droit à la VM commune, sans s'afficher :
+   `cat plateforme/config.env plateforme/vm-dediees/noeud.sh | ssh root@172.16.1.186 bash | ssh murgat@172.16.1.213 sudo tar -C /etc/deployer/secrets -x`
+4. VPS (certificat `*.charlesmurgat.com`, relais) :
+   `cat plateforme/config.env plateforme/vm-dediees/vps.sh | ssh ubuntu@51.77.222.190 sudo bash`
+
+Le bouton apparaît dans la minute. Chemin d'une requête : VPS, nœud `app` (port 8088, à ces apps seulement ; adresse de chaque
+VM du groupe « deployer » relevée dans Proxmox chaque minute), puis Traefik de la VM. L'enregistrement DNS de chaque app est créé
+chez OVH à sa sortie. Après la première, lancer une fois la sauvegarde `deployer-vms` dans Proxmox pour la voir aboutir.
+
+**Ce qui se fait à la main**, en root sur la VM commune ou dans Proxmox :
+
+- Secret de la plateforme changé (`oauth2-proxy.env`, `github-lecture.token`, `chat.env`, `relais-chat.env`) :
+  `bash /srv/deployer/plateforme/installer.sh`, comme après un changement de ce script, met aussi à niveau la VM de chaque app sortie.
+- Entrer sur la VM d'une app : `ssh -i /etc/deployer/secrets/vm.cle root@<son adresse>` (dans sa page du tableau).
+- L'ancienne copie des données reste dans `/srv/apps/<nom>`, figée : l'effacer une fois l'app installée dans ses habitudes.
+- Revenir sur la VM commune : `python3 -I /srv/deployer/plateforme/vm.py revenir <nom>`. L'app s'arrête, le temps de rapporter
+  ses données ; si la copie rate, elle repart sur sa VM. Son adresse en `.apps` remarche, l'autre répond 404.
+- Restaurer la VM d'une app : sous le même numéro, sans cocher « Unique » (elle changerait de clés ssh, et la VM commune ne lui
+  parlerait plus). Détruite entre-temps, elle a quitté le groupe « deployer » : l'y remettre, sa sauvegarde et son adresse en dépendent.
+- Supprimer l'app, revenir sur la VM commune ou renoncer après un échec laisse sa VM allumée. Protéger sa dernière sauvegarde
+  (Proxmox redonnera son numéro), détruire la VM (option « Protection » à ôter), puis effacer l'enregistrement DNS et
+  `/var/lib/deployer/vms/<nom>.*`.
+- **VM commune restaurée d'une sauvegarde d'avant la sortie** : la marque `/var/lib/deployer/vms/<nom>.json`, qui dit où tourne
+  l'app, manque, et l'app repart ici sur d'anciennes données. La réécrire aussitôt (valeurs dans Proxmox), puis lancer la synchro :
+  `{"nom": "gmao", "hote": "gmao.charlesmurgat.com", "vmid": 119, "ip": "172.16.1.220", "etape": null, "erreur": null, "en_service": true}`.
+  Sauvegarde d'avant la toute première sortie : `/etc/deployer/secrets/vm.cle` manque aussi. En garder une copie hors de cette
+  VM ; sinon, poser une nouvelle clé sur la VM de chaque app par `qm guest exec`, dans Proxmox.
+
 ## Apps faites avec le socle
 
 **Le socle n'est plus proposé** (28 décembre 2026) : il tenait les nouvelles apps à Python ou à Next.js. Son code
@@ -434,7 +493,8 @@ Actions en écriture).
   `actualiser_socle.sh` : socle d'une app remis à celui de ce dépôt, avant ces contrôles.
   `ecrire_rapport.sh` : leur rapport, dans le dépôt privé de l'app.
 - `catalogue/<app>.json` : une fiche par app publiée.
-- `plateforme/` : ce qui tourne sur la VM (Traefik, oauth2-proxy, script de publication, pare-feu).
+- `plateforme/` : ce qui tourne sur la VM (Traefik, oauth2-proxy, script de publication, pare-feu) ;
+  `vm-dediees/` : relais et Proxmox des apps sorties sur leur propre VM, à lancer une fois.
 - `parefeu-exceptions` : les seules machines du réseau local qu'une app peut joindre, « app ip
   port » par ligne ; une app listée perd Internet, sauf les ports rouverts par une ligne
   « app internet port » (elle ne peut pas servir de pont entre Internet et le réseau local). Sinon,

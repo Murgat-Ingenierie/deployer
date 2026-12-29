@@ -18,6 +18,9 @@ SECRETS_APPS=$SECRETS/apps
 DONNEES=/srv/apps
 # shellcheck source=config.env
 . "$RACINE/plateforme/config.env" # DOMAINE_INTERNE, KEYCLOAK_ISSUER, HEARTBEAT_URL, GID_CONSTRUCTION, GID_APPS
+# VM d'une seule app (vm.py) : SEULE_APP et HOTE, son adresse ; exportés pour compose et alertes.py.
+# shellcheck source=/dev/null
+if [ -f /etc/deployer/vm.env ]; then set -a; . /etc/deployer/vm.env; set +a; fi
 # shellcheck source=groupe.sh
 . "$RACINE/plateforme/groupe.sh" # groupes_origine : groupes d'une app lancée sous GID_APPS
 
@@ -105,7 +108,7 @@ EOF
 }
 
 route() { # $1 nom ; toutes les apps passent par Keycloak
-  local hote="Host(\`$1.$DOMAINE_INTERNE\`)" comptes=""
+  local hote="Host(\`${HOTE:-$1.$DOMAINE_INTERNE}\`)" comptes=""
   # Comptes choisis dans le tableau (vide : tous) : après la connexion, le tableau dit à Traefik si le
   # compte est dans la liste ; les autres voient à qui demander l'accès (403). Fichier illisible :
   # personne plutôt que tout le monde.
@@ -118,6 +121,8 @@ print(",".join(urllib.parse.quote(e, safe="@") for e in json.load(open(sys.argv[
   # /oauth2/ sur l'adresse de l'app : /oauth2/userinfo, et /oauth2/sign_out qui ferme la session de
   # la plateforme et celle de Keycloak. Priorité haute : passe avant les règles de l'app.
   [ "$mode_prive" = keycloak ] && routeur "app-$1-oauth2" "$hote && PathPrefix(\`/oauth2/\`)" oauth2-proxy securite 1000
+  # Retour de Keycloak d'une app sur sa propre VM (compose.yml) : sans le cookie de session, comme sur auth.<zone>.
+  [ -n "${HOTE:-}" ] && routeur "app-$1-retour" "$hote && Path(\`/oauth2/callback\`)" oauth2-proxy "securite, sans-session" 1001
   [ -n "$comptes" ] && cat <<EOF
   middlewares:
     comptes-$1:
@@ -295,6 +300,14 @@ PY
     journal "$nom : en pause, date de revue dépassée ($revue) : un redéploiement la remet en ligne"
   fi
   [ -n "$actif" ] || return 0 # en pause (ou suppression demandée) : retirée, fiche et données gardées
+  case "$sorties" in *" $nom "*) return 0 ;; esac # publiée par sa propre VM (vm.py)
+  # Seule sur sa VM : toute la machine, moins 1,5 Go pour sa base et la plateforme (par pas de 256 Mo, pour
+  # qu'un noyau mis à jour ne recrée pas l'app).
+  local cpus=1 place=0
+  if [ -n "${SEULE_APP:-}" ]; then
+    cpus=$(nproc) place=$((($(awk '/^MemTotal/ {print $2}' /proc/meminfo) / 1024 - 1536) / 256 * 256))
+    [ "$place" -le "$memoire" ] || memoire=$place
+  fi
   voulues+="$nom "
   # Route d'abord : un retrait d'accès s'applique même quand la nouvelle version ne se construit pas.
   route "$nom" | ecrire "$ROUTES/app-$nom.yml"
@@ -346,7 +359,8 @@ PY
   chat=()
   [ -n "$relais_chat" ] && [[ " ${CHAT_APPS:-} " == *" $nom "* ]] && chat=(-e "CHAT_RELAIS_URL=http://relais-chat:8080")
   empreinte=$({ echo "$id"; cat "$1"; [ -f "$secrets" ] && sha256sum <"$secrets"; [ -z "${dns[*]}" ] || echo "${dns[*]}"
-    [ -z "${lance_par[*]}" ] || echo "${lance_par[*]}"; [ -z "${chat[*]}" ] || echo "${chat[*]}"; } | sha256sum | cut -c1-16)
+    [ -z "${lance_par[*]}" ] || echo "${lance_par[*]}"; [ -z "${chat[*]}" ] || echo "${chat[*]}"
+    [ -z "${SEULE_APP:-}" ] || echo "$memoire $cpus"; } | sha256sum | cut -c1-16)
   # Nouveau réseau : ses exceptions de pare-feu (parefeu-exceptions) avant le premier démarrage.
   docker network inspect "app-$nom" >/dev/null 2>&1 || { docker network create "app-$nom" >/dev/null && "$RACINE/plateforme/parefeu.sh"; }
   docker network connect "app-$nom" traefik 2>/dev/null || true
@@ -361,11 +375,11 @@ PY
   if [ "$(docker inspect -f '{{index .Config.Labels "deployer.empreinte"}}' "app-$nom" 2>/dev/null)" != "$empreinte" ]; then
     args=(--name "app-$nom" --network "app-$nom" --restart unless-stopped
       --read-only --tmpfs /tmp:rw,size=64m --cap-drop ALL --security-opt no-new-privileges
-      --memory "${memoire}m" --cpus 1 --pids-limit 256 -e PORT=8080
+      --memory "${memoire}m" --cpus "$cpus" --pids-limit 256 -e PORT=8080
       --label "deployer.app=$nom" --label "deployer.empreinte=$empreinte" "${dns[@]}" "${lance_par[@]}")
     [ -f "$secrets" ] && args+=(--env-file "$secrets")
     # Adresse publique de l'app ; -e l'emporte sur une valeur posée dans le tableau.
-    args+=(-e "APP_URL=https://$nom.$DOMAINE_INTERNE" "${envbase[@]}" "${chat[@]}")
+    args+=(-e "APP_URL=https://${HOTE:-$nom.$DOMAINE_INTERNE}" "${envbase[@]}" "${chat[@]}")
     if [ -n "$donnees" ]; then
       args+=(-v "$DONNEES/$nom/data:/data")
     fi
@@ -414,6 +428,29 @@ $(tls "relue.$DOMAINE_INTERNE")
         replacement: 'https://\${1}.\${2}'
         permanent: true
 EOF
+# Apps sorties sur leur propre VM (vm.py) : plus publiées ici, leur ancienne adresse renvoie à la nouvelle.
+# Une marque illisible compte comme une sortie : relancée ici, l'app repartirait sur d'anciennes données.
+sorties=" " regle=""
+for f in /var/lib/deployer/vms/*.json; do
+  [ -e "$f" ] || continue
+  grep -q '"en_service": false' "$f" && continue
+  nom=$(basename "$f" .json)
+  sorties+="$nom " regle+="${regle:+ || }Host(\`$nom.$DOMAINE_INTERNE\`)"
+done
+if [ -n "$regle" ]; then
+  ecrire "$ROUTES/sorties.yml" <<EOF
+http:
+  routers:
+$(routeur sorties "$regle" noop@internal sorties)
+  middlewares:
+    sorties:
+      redirectRegex:
+        regex: '^https?://([a-z0-9-]+)\.${DOMAINE_INTERNE//./\\.}/(.*)$'
+        replacement: 'https://\${1}.$DOMAINE_DIRECT/\${2}'
+EOF
+else
+  rm -f "$ROUTES/sorties.yml"
+fi
 # En-têtes de sécurité sur les réponses de toutes les apps (HTTPS imposé, pas de devinette de type,
 # pas d'intégration dans un site tiers).
 # Les en-têtes d'identité venus du navigateur sont effacés : seul oauth2-proxy les pose ensuite.
@@ -532,7 +569,7 @@ RELAIS_CODE=$(cat "$RACINE"/plateforme/relais-chat/*.py | sha256sum | cut -c1-16
 [ -z "$relais_chat" ] || relais_branchements
 
 # 3. Chaque app du catalogue ; une app en erreur ne bloque pas les autres.
-for fiche in "$RACINE"/catalogue/*.json; do
+for fiche in "$RACINE"/catalogue/${SEULE_APP:-*}.json; do
   [ -e "$fiche" ] || continue
   publier "$fiche" || erreurs=1
 done
@@ -570,8 +607,9 @@ fi
 
 # 5. Nouvelles versions : un nouveau commit sur le dépôt d'une app est signalé au tableau ; si son
 #    dernier commit vient d'une PR fusionnée, il part en ligne tout seul et son gestionnaire est
-#    prévenu dans le chat (aussi lancé aussitôt par un webhook GitHub, via demandes.py).
-python3 -I "$RACINE/plateforme/surveiller.py" || erreurs=1
+#    prévenu dans le chat (aussi lancé aussitôt par un webhook GitHub, via demandes.py). La VM commune
+#    s'en charge aussi pour les apps qui ont leur propre VM.
+[ -n "${SEULE_APP:-}" ] || python3 -I "$RACINE/plateforme/surveiller.py" || erreurs=1
 # Annonces dans le salon support-dev du chat : app en ligne, échec.
 python3 -I "$RACINE/plateforme/alertes.py" || erreurs=1
 

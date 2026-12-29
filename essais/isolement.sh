@@ -8,11 +8,12 @@ set -u
 RACINE=$(cd "$(dirname "$0")/.." && pwd)
 . "$RACINE/plateforme/config.env" # GID_CONSTRUCTION
 image=$(docker inspect -f '{{.Config.Image}}' deployer-redis) # busybox (nc, nslookup), déjà sur la VM
+vm_ip=$(ip -4 route get 1.1.1.1 2>/dev/null | grep -o 'src [0-9.]*' | cut -d' ' -f2)
 ip_de() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$1" | awk '{print $1}'; }
 # Cibles « attendu adresse:port » (ou « attendu dns »), attendu = ouvert ou ferme. Le DNS du routeur
 # est redirigé vers 1.1.1.1 (vérifié à la fin) : une connexion à 172.16.0.1:53 aboutit donc, chez 1.1.1.1.
 interdites="172.16.0.1:80 172.16.0.1:443 172.16.1.34:22 172.16.1.186:443 172.16.1.32:8080 172.16.1.212:443
-172.16.1.30:4000 172.16.1.213:22 10.212.255.1:22 92.103.41.246:80 92.103.41.246:53
+172.16.1.30:4000 $vm_ip:22 10.212.255.1:22 92.103.41.246:80 92.103.41.246:53
 $(ip_de deployer-redis):6379 $(ip_de deployer-tableau):8080 $(ip_de oauth2-proxy):4180"
 # Relais vers le chat, s'il tourne : fermé à tous, sauf aux apps de CHAT_APPS (par leur réseau, plus bas).
 # Un réseau neuf ne joint aucune de ses adresses, pas même celles qu'il a sur le réseau d'une app listée.
@@ -106,7 +107,7 @@ except OSError:
 fi
 
 # Les RUN d'un Dockerfile tournent en root avec les capacités par défaut, sur docker0.
-printf 'FROM %s\nCOPY essai.sh /essai.sh\nRUN sh /essai.sh "ferme 172.16.1.34:8765" "ferme 172.16.1.213:22" "ferme 10.212.255.1:22" "ferme 172.16.0.1:80" "ferme 92.103.41.246:80" "ouvert dns"\n' "$image" >"$d/Dockerfile"
+printf 'FROM %s\nCOPY essai.sh /essai.sh\nRUN sh /essai.sh "ferme 172.16.1.34:8765" "ferme %s:22" "ferme 10.212.255.1:22" "ferme 172.16.0.1:80" "ferme 92.103.41.246:80" "ouvert dns"\n' "$image" "$vm_ip" >"$d/Dockerfile"
 resultats+=$'\n== construction d\'image\n'$(docker build --no-cache --progress=plain -t audit-isolement "$d" 2>&1 | grep -oE '(ok|ÉCHEC)  .*')
 # ADD <url> est téléchargé par dockerd lui-même, depuis la VM et non depuis un conteneur.
 for url in http://172.16.1.34:8765/ http://172.16.0.1/; do
@@ -151,7 +152,6 @@ if iptables -C OUTPUT -j DEPLOYER-COMPTES 2>/dev/null && ip6tables -C OUTPUT -j 
   resultats+=$'\n== ok     règle des comptes branchée (IPv4 et IPv6)'
 else resultats+=$'\n== ÉCHEC  règle des comptes non branchée sur OUTPUT (IPv4 ou IPv6)'; fi
 # Les ports publiés (Traefik, 443) restent ouverts aux comptes : leurs navigateurs et outils y passent.
-vm_ip=$(ip -4 route get 1.1.1.1 2>/dev/null | grep -o 'src [0-9.]*' | cut -d' ' -f2)
 if [ -n "$vm_ip" ] && joindre 65534 "$vm_ip" 443; then resultats+=$'\n== ok     443 de la VM ouvert aux comptes non root'
 else resultats+=$'\n== ÉCHEC  443 de la VM ('"${vm_ip:-sans adresse}"') fermé aux comptes non root'; fi
 for dossier in /srv/apps /var/lib/deployer/sources; do

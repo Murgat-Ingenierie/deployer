@@ -318,8 +318,11 @@ def suivre_lancement(fiche, jeton_actions, apps):
     # Publiée = sa fiche est au catalogue : la VM a remplacé l'ancien conteneur, ou va le faire.
     publiee = isinstance(en_ligne, str) and en_ligne != lancement.get("avant")
     premiere, lien = lancement.get("avant") is None, lien_tableau(nom)
-    image, etat_conteneur = conteneur(nom)
-    if publiee and (pause or (image == f"local/{nom}:{en_ligne[:12]}" and etat_conteneur == "running" and repond(nom))):
+    app = apps.get(nom) or {}
+    ailleurs = (app.get("vm") or {}).get("en_service")  # sur sa propre VM (vm.py) : d'après le relevé d'une minute
+    image, etat_conteneur = (app.get("image"), app.get("etat")) if ailleurs else conteneur(nom)
+    if publiee and (pause or (image == f"local/{nom}:{en_ligne[:12]}" and etat_conteneur == "running"
+                              and (app.get("sante") == "ok" if ailleurs else repond(nom)))):
         fin, texte = "en ligne", f"Nouvelle version de {nom} en ligne" + (f", avec {titres(lancement.get('prs'))}" if titres(lancement.get("prs")) else "") \
             + ". Elle est partie automatiquement après la fusion de la PR." + (" L'app reste en pause." if pause else "")
         if premiere:
@@ -334,9 +337,10 @@ def suivre_lancement(fiche, jeton_actions, apps):
         elif not publiee:
             texte = (f"La mise en ligne automatique de {nom} a échoué : l'ancienne version reste en ligne. "
                      f"Les administrateurs sont prévenus ; {apres_echec(nom, lancement)}")
+        elif etat_conteneur == "injoignable":
+            texte = f"La machine de {nom} ne répond plus : la nouvelle version s'y installera à son retour. Prévenir un administrateur."
         elif image == f"local/{nom}:{en_ligne[:12]}":
             # (pas d'alerte aux administrateurs ici : le serveur n'a rien vu d'anormal)
-            app = apps.get(nom) or {}
             manquent = [v["nom"] for v in app.get("variables") or [] if v.get("obligatoire") and v["nom"] not in (app.get("renseignees") or [])]
             texte = (f"{nom} est installée, mais il lui manque : {', '.join(manquent)}. À renseigner dans sa page du tableau, "
                      "« Clés et réglages » : elle redémarre ensuite toute seule."
