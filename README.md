@@ -281,21 +281,28 @@ ouvre une app sans Internet dès que son DNS y envoie trois noms :
 - celui de l'app, `<nom>.charlesmurgat.com`, ou `<nom>.apps.charlesmurgat.com` si elle est sur la VM commune ;
 - `auth.charlesmurgat.com` (Keycloak) et `auth.apps.charlesmurgat.com` (retour de la connexion).
 
-**Pour quelques postes fixes** : une ligne dans leur fichier `hosts` (Windows, en administrateur :
-`C:\Windows\System32\drivers\etc\hosts`), un nom de plus par app. Pas sur un portable : hors du bureau, ces adresses ne
-répondraient plus.
+**Réglage** : ces noms vont dans le DNS du bureau, celui du routeur Meraki. Tous les postes passent alors par le réseau local,
+Internet ou pas ; dehors, rien ne change. Meraki n'a pas d'écran pour ça, seulement une API. Dans un terminal, sur un poste du
+bureau, pour chaque app à ajouter :
 
-    172.16.1.186 blood-web.charlesmurgat.com auth.charlesmurgat.com auth.apps.charlesmurgat.com
+    python3 plateforme/vm-dediees/dns-bureau.py blood-web.charlesmurgat.com
 
-**Pour tout le bureau** : les mêmes noms dans le DNS du routeur Meraki, par son API (« Local DNS », firmware 19.1 ou plus, DHCP
-sur « Proxy to upstream DNS »). Pas sur un réseau qui ne joint pas `172.16.1.186` (invités) : ces noms n'y répondraient plus.
+La commande demande une clé d'API (tableau de bord Meraki, Organization > API & Webhooks > API keys and access), montre ce qu'elle
+va écrire et attend un accord. Cette clé a tous les droits de son administrateur et n'expire pas : la révoquer ensuite.
+`--retirer` ramène tout le bureau au DNS public. Essais : `python3 -I essais/dns_bureau.py`.
+
+- Un poste peut garder l'ancienne adresse jusqu'à un jour ; le redémarrer suffit.
+- Un poste qui n'a pas le DNS du bureau (réglé à la main, VPN) continue de passer par Internet.
+- Un réseau qui ne joint pas `172.16.1.186` (Wi-Fi d'invités) n'ouvrirait plus ces adresses, ni donc la connexion d'aucune app.
+- Pour essayer sans gêner personne, sur un poste Linux : `sudo ip route del default` lui coupe Internet mais pas le réseau du
+  bureau, `sudo ip route add default via 172.16.0.1` le lui rend.
 
 Pendant une coupure, restent fermés l'accès de l'extérieur, les mises en ligne et ce que l'app va chercher sur Internet
 (l'annuaire Keycloak de `ANNUAIRE_APPS` et du tableau compris : ils y vont par l'adresse publique).
 
 Les VM ne dépendent pas de ce DNS : oauth2-proxy joint Keycloak par ce relais (`RELAIS_LOCAL`, `config.env`), et ne joint que
-lui ; les apps, elles, gardent les adresses publiques (`parefeu.sh`). Relais fermé ou certificat périmé, plus aucune app ne
-s'ouvrirait : `essais/isolement.sh` contrôle les deux chaque jour, et le dit dans support-dev.
+lui ; les apps et les outils de la plateforme gardent les adresses publiques (`parefeu.sh`). Relais fermé ou certificat périmé,
+plus aucune app ne s'ouvrirait : `essais/isolement.sh` contrôle les deux chaque jour, et le dit dans support-dev.
 
 **Installation, une fois** (faite le 29 décembre 2026) :
 `cat plateforme/config.env plateforme/vm-dediees/relais-local.sh | ssh root@172.16.1.186 bash`. Au premier passage, elle s'arrête et

@@ -55,6 +55,12 @@ cat >/etc/apache2/sites-available/apps-locales.conf <<EOF
 # Relais HTTPS du bureau : Keycloak et les apps du deployer aux mêmes adresses que par le VPS, sans passer par Internet. Chaque
 # demande va au site de ce nœud que le VPS joint par le tunnel. Écrit par plateforme/vm-dediees/relais-local.sh.
 SSLProtocol -all +TLSv1.2 +TLSv1.3
+# Adresse tapée sans https : même renvoi que sur le VPS. Lui arrive par le tunnel, sur les sites « *:80 ».
+<VirtualHost $RELAIS_LOCAL:80>
+    ServerName auth.$DOMAINE_DIRECT
+    RewriteEngine on
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [END,R=permanent]
+</VirtualHost>
 <VirtualHost *:443>
     ServerName auth.$DOMAINE_DIRECT
     SSLEngine on

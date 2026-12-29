@@ -4,7 +4,7 @@
 # - aucun accès aux réseaux privés (réseau du bureau, VPN…) ni à l'adresse publique du bureau
 #   (IP_ENTREPRISE : la box du bureau y répond comme sur le réseau local) ;
 # - aucun accès à la VM elle-même (SSH…), en IPv4 comme en IPv6 ;
-# - DNS des conteneurs et des constructions : le routeur du bureau est remplacé par un résolveur public ;
+# - DNS des conteneurs, des constructions et de la VM : le routeur du bureau est remplacé par un résolveur public ;
 # - mêmes interdits pour dockerd et containerd, qui téléchargent depuis la VM elle-même ce qu'un
 #   Dockerfile demande (ADD <url>, FROM, dépôt git), et pour le client « docker build » (jetons des
 #   registres) : seul le DNS du routeur leur reste ouvert, et un refus immédiat (REJECT) fait
@@ -122,17 +122,15 @@ regles=$(
     done
   done
   echo "COMMIT"
-  # Seuls les conteneurs passent par PREROUTING pour joindre le DNS du routeur (l'hôte passe par OUTPUT).
+  # Les conteneurs passent par PREROUTING pour joindre le DNS du routeur, la VM par OUTPUT. Il peut donner à Keycloak et aux
+  # apps leur adresse locale (README, « Au bureau, sans Internet ») : fermée aux apps, dont dockerd demande les noms, et
+  # trompeuse pour vm.py et etat.py, qui veulent l'adresse publique.
   echo "*nat"
   echo ":DEPLOYER-DNS - [0:0]"
-  echo ":DEPLOYER-DNS-DEMONS - [0:0]"
   for dns in $routeur; do
     echo "-A DEPLOYER-DNS -d $dns -p udp --dport 53 -j DNAT --to-destination $DNS_PUBLIC"
     echo "-A DEPLOYER-DNS -d $dns -p tcp --dport 53 -j DNAT --to-destination $DNS_PUBLIC"
   done
-  # Les noms demandés par une app le sont par dockerd, depuis la VM : redirigés aussi. Le DNS interne du bureau donnerait à
-  # Keycloak son adresse locale (README, « Au bureau, sans Internet »), fermée aux apps.
-  for m in "${demons[@]}"; do echo "-A DEPLOYER-DNS-DEMONS $m -j DEPLOYER-DNS"; done
   echo "COMMIT"
 )
 # IPv6 : le réseau du bureau n'a que des adresses locales (fe80::, fc00::), joignables par la VM.
@@ -165,4 +163,4 @@ ip6tables -w -C OUTPUT -j DEPLOYER-DEMONS 2>/dev/null || ip6tables -w -I OUTPUT 
 iptables -w -C OUTPUT -j DEPLOYER-COMPTES 2>/dev/null || iptables -w -I OUTPUT -j DEPLOYER-COMPTES
 ip6tables -w -C OUTPUT -j DEPLOYER-COMPTES 2>/dev/null || ip6tables -w -I OUTPUT -j DEPLOYER-COMPTES
 iptables -w -t nat -C PREROUTING -j DEPLOYER-DNS 2>/dev/null || iptables -w -t nat -I PREROUTING -j DEPLOYER-DNS
-iptables -w -t nat -C OUTPUT -j DEPLOYER-DNS-DEMONS 2>/dev/null || iptables -w -t nat -I OUTPUT -j DEPLOYER-DNS-DEMONS
+iptables -w -t nat -C OUTPUT -j DEPLOYER-DNS 2>/dev/null || iptables -w -t nat -I OUTPUT -j DEPLOYER-DNS
