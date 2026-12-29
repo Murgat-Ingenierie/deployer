@@ -18,7 +18,8 @@
 #   au réseau local ne peut pas servir de pont avec Internet. Le DNS n'en dépend pas : le résolveur
 #   intégré de Docker le fait depuis la VM (dockerd vers le routeur) ; sans ligne « internet »,
 #   synchro.sh le coupe au conteneur de l'app (--dns 127.0.0.1) ;
-# - relais vers le chat (pont br-relais-chat) : le serveur du chat seulement (config.env).
+# - relais vers le chat (pont br-relais-chat) : le serveur du chat seulement (config.env) ;
+# - connexion (oauth2-proxy, pont br-keycloak) : le relais HTTPS du bureau seulement, qui mène à Keycloak.
 # Tout est remplacé d'un seul coup (iptables-restore) : aucun instant sans règles.
 # « parefeu.sh avant » : lancé par Docker juste avant son démarrage (ExecStartPre), sans les
 # exceptions (elles demandent Docker) : au redémarrage de la VM, aucun conteneur ne tourne sans règles.
@@ -70,6 +71,14 @@ elif [ -n "${RELAIS_CHAT_IP:-}${RELAIS_CHAT_PORT:-}" ]; then
   echo "config.env : RELAIS_CHAT_IP ou RELAIS_CHAT_PORT invalide, le relais ne joint pas le chat" >&2
 fi
 ponts+="$PONT_RELAIS "
+# Connexion : oauth2-proxy (pont nommé dans compose.yml) ne joint que Keycloak, par le relais HTTPS du bureau. Posé aussi
+# « avant » : après un redémarrage, il ne démarre pas sans Keycloak.
+if ip_valide "${RELAIS_LOCAL:-}"; then
+  locales+="-A DOCKER-USER -i br-keycloak -o $carte -d $RELAIS_LOCAL -p tcp --dport 443 -j RETURN"$'\n'
+else
+  echo "config.env : RELAIS_LOCAL invalide, plus personne ne peut se connecter aux apps" >&2
+fi
+ponts+="br-keycloak "
 
 # Comptes de la VM autres que root : refus de toute connexion qu'ils ouvrent vers un conteneur, sauf
 # vers un port publié (DNAT : Traefik). Les paquets sans processus (réponses du noyau) ne sont pas

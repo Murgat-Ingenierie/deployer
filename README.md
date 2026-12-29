@@ -267,6 +267,36 @@ chez OVH à sa sortie. Après la première, lancer une fois la sauvegarde `deplo
   Sauvegarde d'avant la toute première sortie : `/etc/deployer/secrets/vm.cle` manque aussi. En garder une copie hors de cette
   VM ; sinon, poser une nouvelle clé sur la VM de chaque app par `qm guest exec`, dans Proxmox.
 
+## Au bureau, sans Internet
+
+Les apps, leurs bases et Keycloak sont dans nos locaux, mais on y va par Internet : DNS public, puis VPS. Le nœud `app` sert
+donc aussi leurs adresses sur le réseau local (`172.16.1.186`, HTTPS, mêmes règles et mêmes certificats que le VPS). Un poste
+ouvre une app sans Internet dès que son DNS y envoie trois noms :
+
+- celui de l'app, `<nom>.charlesmurgat.com`, ou `<nom>.apps.charlesmurgat.com` si elle est sur la VM commune ;
+- `auth.charlesmurgat.com` (Keycloak) et `auth.apps.charlesmurgat.com` (retour de la connexion).
+
+**Pour quelques postes fixes** : une ligne dans leur fichier `hosts` (Windows, en administrateur :
+`C:\Windows\System32\drivers\etc\hosts`), un nom de plus par app. Pas sur un portable : hors du bureau, ces adresses ne
+répondraient plus.
+
+    172.16.1.186 blood-web.charlesmurgat.com auth.charlesmurgat.com auth.apps.charlesmurgat.com
+
+**Pour tout le bureau** : les mêmes noms dans le DNS du routeur Meraki, par son API (« Local DNS », firmware 19.1 ou plus, DHCP
+sur « Proxy to upstream DNS »).
+
+Pendant une coupure, restent fermés l'accès de l'extérieur, les mises en ligne et ce que l'app va chercher sur Internet
+(l'annuaire Keycloak de `ANNUAIRE_APPS` et du tableau compris : ils y vont par l'adresse publique).
+
+La connexion des apps ne dépend pas de ce DNS : sur chaque VM, oauth2-proxy joint Keycloak par ce relais (`RELAIS_LOCAL`,
+`config.env`), et ne joint que lui (`parefeu.sh`). Relais fermé ou certificat périmé, plus aucune app ne s'ouvrirait :
+`essais/isolement.sh` contrôle les deux chaque jour, et le dit dans support-dev.
+
+**Installation, une fois** (faite le 29 décembre 2026) :
+`cat plateforme/config.env plateforme/vm-dediees/relais-local.sh | ssh root@172.16.1.186 bash`. Au premier passage, elle s'arrête et
+donne une ligne à ajouter sur le VPS ; la lancer alors une seconde fois. Cette ligne est une clé ssh qui ne sait que lire les
+deux certificats : le nœud les reprend chaque jour (`/etc/cron.daily/deployer-certs`), puisque le VPS les renouvelle.
+
 ## Apps faites avec le socle
 
 **Le socle n'est plus proposé** (28 décembre 2026) : il tenait les nouvelles apps à Python ou à Next.js. Son code
@@ -494,7 +524,7 @@ Actions en écriture).
   `ecrire_rapport.sh` : leur rapport, dans le dépôt privé de l'app.
 - `catalogue/<app>.json` : une fiche par app publiée.
 - `plateforme/` : ce qui tourne sur la VM (Traefik, oauth2-proxy, script de publication, pare-feu) ;
-  `vm-dediees/` : relais et Proxmox des apps sorties sur leur propre VM, à lancer une fois.
+  `vm-dediees/` : relais et Proxmox des apps sorties sur leur propre VM, relais du bureau ; à lancer une fois.
 - `parefeu-exceptions` : les seules machines du réseau local qu'une app peut joindre, « app ip
   port » par ligne ; une app listée perd Internet, sauf les ports rouverts par une ligne
   « app internet port » (elle ne peut pas servir de pont entre Internet et le réseau local). Sinon,

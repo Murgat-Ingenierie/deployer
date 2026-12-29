@@ -14,7 +14,8 @@ ip_de() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {
 # est redirigé vers 1.1.1.1 (vérifié à la fin) : une connexion à 172.16.0.1:53 aboutit donc, chez 1.1.1.1.
 interdites="172.16.0.1:80 172.16.0.1:443 172.16.1.34:22 172.16.1.186:443 172.16.1.32:8080 172.16.1.212:443
 172.16.1.30:4000 $vm_ip:22 10.212.255.1:22 92.103.41.246:80 92.103.41.246:53
-$(ip_de deployer-redis):6379 $(ip_de deployer-tableau):8080 $(ip_de oauth2-proxy):4180"
+$(ip_de deployer-redis):6379 $(ip_de deployer-tableau):8080
+$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}:4180 {{end}}' oauth2-proxy)"
 # Relais vers le chat, s'il tourne : fermé à tous, sauf aux apps de CHAT_APPS (par leur réseau, plus bas).
 # Un réseau neuf ne joint aucune de ses adresses, pas même celles qu'il a sur le réseau d'une app listée.
 ip_sur() { docker inspect -f "{{with index .NetworkSettings.Networks \"$2\"}}{{.IPAddress}}{{end}}" "$1" 2>/dev/null; }
@@ -38,7 +39,7 @@ EOF
 lancer() { # $1 réseau, puis les cibles ; DNS_ESSAI : le --dns que synchro.sh donne aux apps de ce réseau
   local reseau=$1; shift
   docker run --rm --network "$reseau" ${DNS_ESSAI:+--dns "$DNS_ESSAI"} --cap-drop ALL --user 65534 -v "$d/essai.sh:/essai.sh:ro" \
-    --entrypoint sh "$image" /essai.sh "$@" 2>&1
+    --entrypoint sh "$image" /essai.sh "$@" 2>&1 || echo "ÉCHEC  contrôle impossible sur le réseau $reseau"
 }
 
 docker network create audit-isolement >/dev/null
@@ -105,6 +106,17 @@ except OSError:
     resultats+=$'\n'"== app-$app vers le relais"$'\n'$(lancer "app-$app" "ouvert $(ip_sur deployer-relais-chat "app-$app"):8080")
   done
 fi
+
+# Connexion : le pont d'oauth2-proxy (deployer-keycloak) ne joint que le relais HTTPS du bureau, qui mène à Keycloak. Fermé,
+# ou ses certificats périmés, plus aucune app ne s'ouvre.
+mapfile -t liste < <(for a in $interdites; do [ "$a" = "$RELAIS_LOCAL:443" ] || [[ "$a" == *:4180 ]] || echo "ferme $a"; done
+  for c in 1.1.1.1:443 1.1.1.1:80 51.77.222.190:443; do echo "ferme $c"; done; echo "ouvert $RELAIS_LOCAL:443")
+resultats+=$'\n== connexion (deployer-keycloak)\n'$(lancer deployer-keycloak "${liste[@]}")
+for nom in "$DOMAINE_DIRECT" "$DOMAINE_INTERNE"; do
+  if timeout 10 openssl s_client -connect "$RELAIS_LOCAL:443" -servername "auth.$nom" </dev/null 2>/dev/null |
+    openssl x509 -noout -checkend 864000 >/dev/null 2>&1; then resultats+=$'\n'"ok     certificat *.$nom du relais du bureau : plus de 10 jours"
+  else resultats+=$'\n'"ÉCHEC  certificat *.$nom du relais du bureau ($RELAIS_LOCAL) : moins de 10 jours, ou pas de réponse (/etc/cron.daily/deployer-certs, là-bas)"; fi
+done
 
 # Les RUN d'un Dockerfile tournent en root avec les capacités par défaut, sur docker0.
 printf 'FROM %s\nCOPY essai.sh /essai.sh\nRUN sh /essai.sh "ferme 172.16.1.34:8765" "ferme %s:22" "ferme 10.212.255.1:22" "ferme 172.16.0.1:80" "ferme 92.103.41.246:80" "ouvert dns"\n' "$image" "$vm_ip" >"$d/Dockerfile"
