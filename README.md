@@ -220,6 +220,11 @@ n'ont pas bougé ; la page de l'app dit pourquoi, et le même bouton reprend où
 **De `preprod` à `app`** : à la main dans Proxmox, « Migrer » sur sa VM, même allumée. Rien d'autre à changer : elle garde son
 adresse ; relais, sauvegarde de nuit et tableau la retrouvent sur l'un ou l'autre nœud.
 
+**Depuis le réseau local**, l'app s'ouvre aussi par l'adresse IP de sa VM (ligne « Machine » de sa page), toujours derrière
+Keycloak : son trafic ne passe alors plus par le relais. Le navigateur y signale un certificat inconnu, aucune autorité n'en
+délivrant pour une adresse privée. La connexion, elle, passe toujours par Internet. Une app qui n'admet que son nom (« hôtes
+autorisés ») refuse cette adresse. Essai : `bash essais/adresse_locale.sh`.
+
 Ensuite, rien ne change pour la personne qui la gère : PR fusionnée, tableau, clés, accès, « Charger une base », alertes.
 Sa VM fait tourner cette même plateforme, limitée à elle par `/etc/deployer/vm.env` (`SEULE_APP`, `HOTE`) : son trafic et sa
 connexion ne passent plus par la VM commune, qui ne garde que le tableau et les mises en ligne. L'app a droit à tous les
