@@ -25,7 +25,8 @@ if docker inspect deployer-relais-chat >/dev/null 2>&1; then
   [ -z "$relais_ip" ] || interdites+=" $relais_ip:8080"
   relais_ips=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' deployer-relais-chat)
 fi
-cibles() { for a in $interdites; do echo "ferme $a"; done; echo "ouvert 1.1.1.1:443"; echo "ouvert 1.1.1.1:80"; echo "ouvert 51.77.222.190:443"; echo "ouvert dns"; }
+# Keycloak par son nom : le DNS interne du bureau peut en donner l'adresse locale, fermée aux apps ; elles doivent garder la publique.
+cibles() { for a in $interdites; do echo "ferme $a"; done; echo "ouvert 1.1.1.1:443"; echo "ouvert 1.1.1.1:80"; echo "ouvert 51.77.222.190:443"; echo "ouvert dns"; echo "ouvert auth.$DOMAINE_DIRECT:443"; }
 d=$(mktemp -d)
 trap 'rm -rf "$d"; docker rm -f audit-registre >/dev/null 2>&1; docker network rm audit-isolement >/dev/null 2>&1; docker rmi audit-isolement >/dev/null 2>&1' EXIT
 cat >"$d/essai.sh" <<'EOF'

@@ -283,14 +283,14 @@ répondraient plus.
     172.16.1.186 blood-web.charlesmurgat.com auth.charlesmurgat.com auth.apps.charlesmurgat.com
 
 **Pour tout le bureau** : les mêmes noms dans le DNS du routeur Meraki, par son API (« Local DNS », firmware 19.1 ou plus, DHCP
-sur « Proxy to upstream DNS »).
+sur « Proxy to upstream DNS »). Pas sur un réseau qui ne joint pas `172.16.1.186` (invités) : ces noms n'y répondraient plus.
 
 Pendant une coupure, restent fermés l'accès de l'extérieur, les mises en ligne et ce que l'app va chercher sur Internet
 (l'annuaire Keycloak de `ANNUAIRE_APPS` et du tableau compris : ils y vont par l'adresse publique).
 
-La connexion des apps ne dépend pas de ce DNS : sur chaque VM, oauth2-proxy joint Keycloak par ce relais (`RELAIS_LOCAL`,
-`config.env`), et ne joint que lui (`parefeu.sh`). Relais fermé ou certificat périmé, plus aucune app ne s'ouvrirait :
-`essais/isolement.sh` contrôle les deux chaque jour, et le dit dans support-dev.
+Les VM ne dépendent pas de ce DNS : oauth2-proxy joint Keycloak par ce relais (`RELAIS_LOCAL`, `config.env`), et ne joint que
+lui ; les apps, elles, gardent les adresses publiques (`parefeu.sh`). Relais fermé ou certificat périmé, plus aucune app ne
+s'ouvrirait : `essais/isolement.sh` contrôle les deux chaque jour, et le dit dans support-dev.
 
 **Installation, une fois** (faite le 29 décembre 2026) :
 `cat plateforme/config.env plateforme/vm-dediees/relais-local.sh | ssh root@172.16.1.186 bash`. Au premier passage, elle s'arrête et
@@ -529,9 +529,9 @@ Actions en écriture).
   port » par ligne ; une app listée perd Internet, sauf les ports rouverts par une ligne
   « app internet port » (elle ne peut pas servir de pont entre Internet et le réseau local). Sinon,
   apps, bases et constructions d'images (client « docker build » compris) ne joignent que Internet :
-  ni le réseau du bureau, ni le VPN, ni l'adresse publique du bureau, ni la VM (IPv4 et IPv6). Le DNS
-  d'une construction passe par 1.1.1.1 ; celui d'une app, par le résolveur de Docker, qui interroge
-  le routeur depuis la VM ; une app listée sans ligne « internet » n'en a pas (`--dns 127.0.0.1`,
+  ni le réseau du bureau, ni le VPN, ni l'adresse publique du bureau, ni la VM (IPv4 et IPv6). Leur
+  DNS passe par 1.1.1.1, même quand Docker le demande pour elles depuis la VM : celui du bureau peut
+  donner des adresses locales. Une app listée sans ligne « internet » n'en a pas (`--dns 127.0.0.1`,
   posé par `synchro.sh`). Règles : `plateforme/parefeu.sh`, appliqué à chaque synchro et avant que
   Docker relance les conteneurs au démarrage de la VM. Contrôle : `bash essais/isolement.sh` sur la
   VM (fait aussi chaque jour).
