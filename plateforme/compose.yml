@@ -47,9 +47,10 @@ services:
       # renvoie chez elle (vm-dediees/vps.sh) : le code de connexion passe sur le domaine de l'app, qui peut le lire,
       # mais Keycloak ne l'échange qu'avec cette même adresse ; il n'ouvre donc aucune autre app, ni le tableau.
       # Cookie : à elle seule aussi, .charlesmurgat.com étant partagé avec d'autres sites.
+      # IP_VM : adresse de cette VM sur le réseau local, où l'app s'ouvre aussi (synchro.sh, route).
       OAUTH2_PROXY_REDIRECT_URL: https://auth.${DOMAINE_INTERNE}/${HOTE:+vm/}${HOTE:-oauth2/callback}
-      OAUTH2_PROXY_COOKIE_DOMAINS: ${HOTE:-.${DOMAINE_INTERNE}}
-      OAUTH2_PROXY_WHITELIST_DOMAINS: ${HOTE:-.${DOMAINE_INTERNE}}
+      OAUTH2_PROXY_COOKIE_DOMAINS: ${HOTE:-.${DOMAINE_INTERNE}}${IP_VM:+,${IP_VM}}
+      OAUTH2_PROXY_WHITELIST_DOMAINS: ${HOTE:-.${DOMAINE_INTERNE}}${IP_VM:+,${IP_VM}}
       OAUTH2_PROXY_COOKIE_NAME: _deployer
       OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
       OAUTH2_PROXY_REVERSE_PROXY: "true"
