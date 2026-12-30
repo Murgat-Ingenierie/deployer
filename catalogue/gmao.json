@@ -1,7 +1,7 @@
 {
   "nom": "gmao",
   "depot": "claude-murgat/gmao",
-  "commit": "e69b85ce9223d9ef5ac74d6d1859efd7bed7b17b",
+  "commit": "b7c3fc009eb233afb5ec4635cbc8d449739a60c0",
   "voie": "auto",
   "donnees": true,
   "proprietaire": "MurgatAdmin",
@@ -65,6 +65,18 @@
       "secret": true,
       "obligatoire": false,
       "description": "fourni par la plateforme"
+    },
+    {
+      "nom": "ANTHROPIC_API_KEY",
+      "secret": true,
+      "obligatoire": false,
+      "description": "clé API Claude (console.anthropic.com, payante à l'usage) pour le dialogue de la page Support ; vide : le message part tel quel dans une issue"
+    },
+    {
+      "nom": "SUPPORT_GITHUB_TOKEN",
+      "secret": true,
+      "obligatoire": false,
+      "description": "jeton GitHub fin créé par claude-murgat, limité au dépôt claude-murgat/gmao et au droit « Issues : lecture et écriture » ; il crée les tickets du support ; vide : support fermé"
     },
     {
       "nom": "DATA_DIR",
