@@ -1,7 +1,7 @@
 {
   "nom": "suivi-projets-pisciculture",
   "depot": "claude-murgat/suivi-projets-pisciculture",
-  "commit": "1e6c9dea051c6abf776f9fb8f4377a81700912fd",
+  "commit": "98066b47e6312558a9b4039714ba7795b0940ec6",
   "voie": "auto",
   "donnees": true,
   "proprietaire": "MurgatAdmin",
