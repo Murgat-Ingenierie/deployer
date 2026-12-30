@@ -1,7 +1,7 @@
 {
   "nom": "blood-web",
   "depot": "claude-murgat/blood-web",
-  "commit": "d639c98ec28f9c755f9350e86fd1dd7bcb08749a",
+  "commit": "70c6da93d109e16efcf0d44056e9534a1acea49c",
   "voie": "auto",
   "donnees": false,
   "proprietaire": "MurgatAdmin",
@@ -10,5 +10,5 @@
   "base": "mysql",
   "base_initiale": [],
   "recharger_base": null,
-  "revue_avant": "2027-06-29"
+  "revue_avant": "2027-06-30"
 }
