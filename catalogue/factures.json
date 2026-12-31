@@ -1,7 +1,7 @@
 {
   "nom": "factures",
   "depot": "claude-murgat/factures",
-  "commit": "158d83d40987b7809750b44ca8872d91931a046a",
+  "commit": "3aeb0113ad549b84c6f895af2be4343469994426",
   "voie": "auto",
   "donnees": true,
   "proprietaire": "MurgatAdmin",
@@ -101,5 +101,5 @@
   "base": "mysql",
   "base_initiale": [],
   "recharger_base": null,
-  "revue_avant": "2027-06-29"
+  "revue_avant": "2027-07-01"
 }
